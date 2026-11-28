@@ -4087,3 +4087,13 @@ Result: BUG-101, BUG-119, BUG-097, BUG-393 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4654 passed, 2 skipped
 Commit: (this commit) fix(validation): bank efficiency ratio, managed care's gross-profit check, the empty-record currency, revenue's README (BUG-101, -393, -097, -119)
 Since review 42: 3 units (review 43 due).
+
+## Iteration 265: 2026-11-29: code review 43; fix (BUG-062, -394, -396), the user's decision
+Picked: code review 43 (scope e9ef417..dade07d, `qa/evidence/review43.txt`): 0 Critical, 0 Important, 4 Minor -> BUG-398 (M1+M4), BUG-399 (M3), a note on BUG-269 (M2). Then the vintage1 worker's option D, the user's choice over E.
+Did: an identity's figures of a year (revenue's, the balance sheet's) are read from filings on its lead's basis.
+- RED: RED 10 failed, 7 passed on HEAD's src; GREEN. Mutants 19 of 19 killed (vintage1); bug392 12/12, valid1 28/28, valid2-b393 7/7
+- User approved: GL median_base 151.39 -> 139.86, CINF median_bear 146.52 -> 142.71; 0 verdicts, labels. New BUG-400 (CCI cost of revenue part).
+Result: BUG-062, BUG-394, BUG-396 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4671 passed, 2 skipped
+Commit: (this commit) fix(parser): a year's identity is read from filings on one basis (BUG-062, -394, -396); review 43
+Since review 43: 1 unit.

@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 376
+**Open:** P0 0 · P1 0 · P2 1 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 379
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -533,12 +533,13 @@ Impact today: no valuation input in the 10-FY window (the EPS and share-count ch
 
 Fix: the parser still lets the latest filing win, except where its figure for a year is a tagging error of the one every earlier filing reported under the same tag: its negative, that figure times 10^3 or more, or a zero of a total (total and current assets and liabilities, equity). Then the year's own net change in cash decides for its three cash-flow sections (they must sum to it with the earlier figures and not with the later ones, under any of the four FX and discontinued-operations conventions), and the two years on each side decide the rest: for a sign flip every one of them has the earlier sign; for a scale or a zero the earlier figure is within a factor of ten of their median and the later one isn't. x10 and x100 are left alone (10:1 splits restate by exactly that), and so is a later zero of a line item (T-Mobile's history replaced MetroPCS's after the reverse merger; Prologis's FY2018 lease liability was off the balance sheet before ASC 842). Each figure put back is a run warning ("SEC EDGAR: STX FY2022 dividends_per_share is 2.77, as earlier filings report; the filing of 2024-08-02 reports 2.77e+06, which looks like a tagging error (scale x10^6)"), and the quarterly ladder reads it too, so a fourth quarter is the restored year less nine months and the year-end balance-sheet checkpoint matches. Over the 143 cached filers it puts back 14 figures at 12 (`qa/evidence/iter51-bug061-repairs.txt`, each triaged): AMD FY2021's investing and financing cash flows, STX FY2022's dividend, BAC FY2008's total assets, BRK-B FY2008's and MRK FY2010's share counts, and sign flips at GE, PEP, RTX, WMT, WELL, DE and NOW whose neighbouring years all side with the earlier filings; it keeps BRK-B FY2010's, STX FY2023-24's, TSLA FY2016's and LLY's later corrections, the 10:1 restatements, and NEE's and PG's re-signed years. Records: 14 of 143 annual and 13 quarterly digests change, no vintages (`qa/evidence/iter51-bug061-impact-parser.txt`); through the fetcher offline, AMD's TTM cash flows, STX's TTM dividends, MRK's TTM share counts (negative before), WELL's and WMT's taxes, BAC's 2008 ROA and WMT's 2009 ROIC (25.1% to 16.5%) change (`qa/evidence/iter51-bug061-impact-records.txt`). Valuations: no input changes, by construction (`qa/evidence/iter51-bug061-impact-valuation.txt`). Twelve mutants each fail a test. The user's stored copy keeps the old figures until the tickers are re-collected (L20).
 ### BUG-062 [P3][VALID] A year's fields can come from different filings, restated and not, and break its own identities
-Status: OPEN
-Found: iteration 47 via VALID-02 (`qa/evidence/iter47-{valid-sweep-real,vintage-flips,valid-triage}.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 265; applied at the user's decision, 2026-11-29)
+Found: iteration 47 via VALID-02 (`qa/evidence/iter47-{valid-sweep-real,vintage-flips,valid-triage}.txt`) | Fixed: (this commit) | Regression tests: tests/test_read_together.py (17 new); RED 10 failed, 7 passed on HEAD's src
 Repro: the most recently filed value wins per field, so MSFT FY2016 pairs equity of $83.090B (restated for ASC 606, the opening balance of the FY2018 10-K's equity statement) with assets of $193.468B and liabilities of $121.471B (last filed, unrestated, in the FY2017 10-K): assets miss liabilities + equity by $11.1B (5.7%). Likewise CRM FY2017, INTU FY2016-17 and NOW FY2016 (ASC 606), and DHR FY2017-18 (gross profit restated for continuing operations after the Envista split, revenue and cost of revenue not).
 Expected: a year's figures consistent with one another (for instance each statement taken from the latest filing that reports it whole), or the mix flagged.   Actual: per-field latest values.
 Impact: older years' identities and ratios; no valuation input in the window.
 
+Fix (iteration 265, `qa/evidence/vintage1-investigation.txt`, `qa/evidence/vintage1-verify-mine.txt`): option D at the user's decision (E, the revenue identity alone, measured: 0 valuation moves). xbrl_parser._TOGETHER / XBRLParser._read_together, at the end of _annual_periods: revenue's cost of revenue and gross profit, and total assets' liabilities, equity and minority interest, read a year's figure only from a filing whose own lead agrees (_AGREE) with the one kept (tag rank, then the latest, among those; none if none gives it; a figure within _AGREE of the re-read stays); total assets first from the filings giving the rest of the balance sheet, where any does; dropped or replaced fields lose their repair note. As-of snapshots replay it on each day's facts (as-of oracle 0 diffs). Census of 502: gross-profit findings 129 -> 104, balance-sheet 99 -> 51, none added; financials_annual 342 rows at 152 tickers; vintages, quarters, TTM identical. User approved the moves: GL median_base 151.39 -> 139.86 (still expensive), CINF median_bear 146.52 -> 142.71; 0 verdicts, owner-earnings verdicts, labels; AFL/GL FY2020-21 equity now the pre-LDTI balance sheets' (P/B band moves). Residuals: leads aren't re-read (SNPS FY2022 revenue 5.082B stays, its three figures now one filing's); 25 years read NCI-inclusive equity with minority interest dropped (MMM FY2013, COST FY2014, HON FY2016); other identities and quarters still field by field; CCI cost of revenue: BUG-400.
 ### BUG-063 [P3][VALID] `minority_interest` misses common non-controlling-interest tags (BX)
 Status: VERIFIED (iteration 261)
 Found: iteration 47 via VALID-02 (`qa/evidence/iter47-{valid-sweep-real,vintage-flips,valid-triage}.txt`) | Fixed: (this commit) | Regression tests: tests/test_noncontrolling_interest.py, tests/test_quality_filed_lines.py, tests/test_integrity.py; 24 failing first
@@ -2671,10 +2672,11 @@ Expected: managed-care cost of revenue that includes medical costs, or the check
 
 Fix (iteration 264, `qa/evidence/valid2-investigation.txt`, `qa/evidence/valid2-verify-mine.txt`): quality's gross-profit check: where the identity misses, the year's 10-K medical costs (PolicyholderBenefitsAndClaimsIncurredNet, else ...HealthCare) count beside cost of revenue, against the revenue or any revenue figure that 10-K gives, within 1%. Sweep of 502 filers: 5 findings removed (CNC FY2021-25), 0 added; CNC quality_score 75 -> 90. The parser's cost of revenue is unchanged: BUG-397.
 ### BUG-394 [P3][VALID] SNPS FY2022 cost of revenue comes from an older filing than its revenue and gross profit
-Status: OPEN
-Found: the valid1 worker (iteration 260, `qa/evidence/valid1-investigation.txt` sec. 8; BUG-062's kind) | Fixed: | Regression test:
+Status: VERIFIED (iteration 265; applied at the user's decision, 2026-11-29)
+Found: the valid1 worker (iteration 260, `qa/evidence/valid1-investigation.txt` sec. 8; BUG-062's kind) | Fixed: (this commit) | Regression tests: tests/test_read_together.py; RED 10 failed, 7 passed on HEAD's src
 Repro: SNPS FY2022 cost of revenue 898M from an earlier vintage beside a restated revenue and gross profit (implying 1,363.8M).
 Expected: one filing's figures for the year.   Actual: mixed vintages; the gross-profit check fires.
+Fix (iteration 265, `qa/evidence/vintage1-investigation.txt`, `qa/evidence/vintage1-verify-mine.txt`): with BUG-062 (see its Fix paragraph).
 ### BUG-395 [P3][VAL] BUG-390 dates a spread quarter by its year's first 10-K, but the spread can come from a later 10-K: AVGO's FY2023-24 are read a year early
 Status: VERIFIED (iteration 263; applied at the user's decision, 2026-11-28)
 Found: code review 42 (`qa/evidence/review42.txt`, Minor 1; BUG-390's fix incomplete, not a regression) | Fixed: (this commit) | Regression tests: tests/test_valuation_spread_known.py (review 42's probe adopted); 10 failing first
@@ -2683,15 +2685,31 @@ Expected: no 10-K figure before its filing day (BUG-390's own Expected).   Actua
 Fix direction: known from the first vintage whose D&A agrees with the year's stored quarters (or store the parser's fact_y filed day), else known on no day; measure the moves first.
 Fix (iteration 263, `qa/evidence/bug395-investigation.txt`, `qa/evidence/bug395-verify-mine.txt`): direction (b) done properly ((a) measured and rejected: 20 of 123 spread years still early). `_da_bases` names the supplier, the first 10-K for the year giving every D&A figure the spread's own 10-K gives (within _AGREE); stored in the new financials_quarterly.source_filings (464 quarters, 47 KB); the history dates the quarter from it (a DB from between 7dbc9bb and this keeps BUG-390's date until its next collection). Spread look-ahead 139 -> 58 trailing years; standard look-ahead 0. User approved the moves: 0 medians, verdicts, owner-earnings verdicts; label SWK below -> above (140.65 -> 85.27); 244 months empty at 24 tickers. Residuals: KKR/BR/MRSH/TTWO 10-Q comparatives (11 trailing years), AXON FY2023 (4; needs a per-day re-parse).
 ### BUG-396 [P3][VALID] YUM FY2015 pairs the restated post-spin revenue with pre-spin cost of revenue: gross margin -45.8%
-Status: OPEN
-Found: the bug392 worker (iteration 262, residual R1; BUG-062's kind) | Fixed: | Regression test:
+Status: VERIFIED (iteration 265; applied at the user's decision, 2026-11-29)
+Found: the bug392 worker (iteration 262, residual R1; BUG-062's kind) | Fixed: (this commit) | Regression tests: tests/test_read_together.py; RED 10 failed, 7 passed on HEAD's src
 Repro: since BUG-392 YUM FY2015 revenue reads the 2017 10-K's restated 6.418B (after the Yum China spin-off; before it read company sales 11.145B, a part of 13.105B), while cost of revenue keeps the pre-spin 9.359B, so derived gross profit is -2.941B and gross margin -45.8%. No valuation moves.
 Expected: one filing's figures for the year.   Actual: per-field latest values from filings on different bases.
+Fix (iteration 265, `qa/evidence/vintage1-investigation.txt`, `qa/evidence/vintage1-verify-mine.txt`): with BUG-062 (see its Fix paragraph).
 ### BUG-397 [P2][VALID] Managed care's gross margin leaves out its medical costs: UNH 88-90%, ELV 89-92% (Yahoo 20.0%, 26.4%)
 Status: OPEN (needs the user: moves gross margins, Piotroski gross_margin_up, Beneish GMI, the gross_margin_decline warning)
 Found: the valid2 worker (iteration 264, `qa/evidence/valid2-investigation.txt`, BUG-393's alternative) | Fixed: | Regression test:
 Repro: UNH, ELV, CI, CVS store cost of revenue without medical costs, so derived gross profit is far too high and the gross-profit check passes. Stored gross margin vs Yahoo vs with medical costs (FY2025): UNH 88-90% / 20.0% / 18.5%; ELV 89-92% / 26.4% / 14.9%; CI 22-33% / 9.1% / 9.3%; CVS 39-45% / 13.7% / 13.8%. HUM tags no cost of revenue; MOH isn't cached.
 Expected: cost of revenue includes medical costs (benefits and claims) at managed-care filers.   Actual: product or service cost alone.
+### BUG-398 [P3][VALID] The bank efficiency ratio's revenue fallback takes a revenue below the net interest income
+Status: OPEN
+Found: code review 43 (M1, M4) | Fixed: | Regression test:
+Repro: since BUG-101, where no noninterest income is filed, sector_metrics.bank_metrics divides by any positive revenue (sector_metrics.py:46-50); revenue 6e9 beside NII 10e9 and noninterest expense 9e9 gives 1.5, under the ratio-bounds limit 2.0. No stored bank has the shape. Also docs/superpowers/specs/2026-06-24-sector-aware-metrics-design.md:107 gives the formula without the fallback.
+Expected: the fallback only where revenue >= the net interest income.   Actual: any revenue above 0.
+### BUG-399 [P3][DOCS] The filed-line checks say "the year's 10-K" where they read the latest annual report giving the date
+Status: OPEN
+Found: code review 43 (M3) | Fixed: | Regression test:
+Repro: README.md:2170 and quality.py comments (:64, :218, :236) say the other cost of revenue, temporary equity and medical costs come from the year's 10-K; `_filed` reads the latest annual report giving that period end (a test pins it).
+Expected: the wording says what the code does.   Actual: it says the year's own 10-K.
+### BUG-400 [P3][VALID] CCI's cost of revenue is a part (services only) since its restated filings
+Status: OPEN
+Found: the vintage1 worker (iteration 265, residual; BUG-393's kind) | Fixed: | Regression test:
+Repro: CCI FY2023-25 cost_of_revenue reads the restated filing's services-only cost (107M, 304M), as FY2025 did before BUG-062's fix; its gross margin reads far too high. CCI Piotroski 6 -> 5 moved with it.
+Expected: the whole cost of revenue (site rental and services).   Actual: the services part.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
@@ -2828,6 +2846,7 @@ Repro: src/validation/integrity.py's _OUTLIER_EXCLUDE holds short_term_debt (BUG
 Expected: a higher threshold for the field, or skipping only the spikes the maturities explain.   Actual: no check.
 
 Fix (iteration 261): see BUG-063's entry (one set).
+Note (code review 43, M2): a x1000 scale error that lands under the nearby long-term debt is still excused (3e6 -> 3e9 -> 3e6 beside 10e9 of long-term debt gives no finding); all 16 real >=100x spikes in the DB are genuine maturities. A deliberate trade-off, accepted.
 ### BUG-270 [P3][VAL] `_restated_between` has no maximum split ratio, and three of BUG-173's boundaries are unpinned
 Status: VERIFIED (iteration 228)
 Found: code review 21 (M-6, M-1) | Fixed: (this commit) | Regression tests: tests/test_valuation_inputs.py, test_valuation_history_inputs.py, test_valuation_oracle_seam.py; 29 failing first

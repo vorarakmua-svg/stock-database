@@ -2591,6 +2591,21 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   the net interest income plus the noninterest income its own filing tags for the period is
   a part of a bank's revenue (the contract revenue of some of its fees) and isn't read: the
   year or quarter takes the two's sum, as derived for a bank that tags no revenue.
+- **One basis per identity.** Each field of a fiscal year takes its first tag, then its latest
+  annual report, but an identity's figures are read together (BUG-062): cost of revenue and gross
+  profit only from an annual report whose own revenue for the year agrees (within 0.5%) with the
+  revenue the year keeps, liabilities, equity and the non-controlling interests only from one whose
+  total assets agree with the year's. A later report that restates one of them alone (MSFT's FY2018
+  10-K gives FY2016 equity restated for ASC 606 in its equity statement, but not that year's assets)
+  is so not read beside the others' older figures: FY2016 keeps the FY2017 10-K's equity, which its
+  balance sheet closes with. Where no such report gives the field, the year has none, and a
+  derivation may make it (YUM's FY2015 revenue, as restated after the Yum China spin-off, comes with
+  no cost of revenue, so it has no gross profit, rather than -45.8%). Total assets themselves are
+  read from the reports that give one of the balance sheet's other fields for the year, where one
+  does: a later 10-K can give an old year's assets alone in its notes (UPS's of 2016, FY2013's
+  $35.553B, beside the $36.212B its balance sheets gave with their equity). Revenue stays the latest
+  report's, which restates its income statement whole. Other fields, and the quarters, are read field
+  by field.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before
@@ -2783,9 +2798,9 @@ had been filed by D?" (for backtests), with **one rule**: the view of a fiscal y
 annual record the collection builds from the companyfacts filed on or before D. A fact is known
 from its `filed` day on (the same day included); a fact with no filing day is never known. The
 gate is the only as-of rule: every rule of the annual record above (tag ranks, set-asides, the
-repair of a later filing's tagging error, share scale, derivations, validation, a year not yet
-ended) applies as it stood on D, to the filings known then, so the view holds no figure filed
-after D, and no rule of its own.
+repair of a later filing's tagging error, an identity's figures read on one basis, share scale,
+derivations, validation, a year not yet ended) applies as it stood on D, to the filings known
+then, so the view holds no figure filed after D, and no rule of its own.
 
 The record can change only on a day a fact was filed, so a collection replays it on the facts
 known on each of the company's filing days (every form's, 10-Qs and 8-Ks too, and the reports

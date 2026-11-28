@@ -1816,6 +1816,14 @@ _MIN_SCALE_ERROR = 3
 _NEIGHBOUR_YEARS = 2
 #: Figures within this fraction of each other agree (filings round differently).
 _AGREE = 0.005
+#: The identities whose figures of a year are read from filings on one basis (``XBRLParser._read_together``;
+#: BUG-062): each one's lead, the fields that read a figure only where their filing gives the lead as the record
+#: keeps it, and whether the lead itself is read from a filing that gives one of them, where one does (a balance
+#: sheet: a later report gives an old year's assets alone in its notes) or as every field is (an income statement:
+#: a later report restates its years' whole, and one without a cost line has none). Revenue - cost of revenue =
+#: gross profit; assets = liabilities + equity + the non-controlling interests.
+_TOGETHER = (("revenue", ("cost_of_revenue", "gross_profit"), False),
+             ("total_assets", ("total_liabilities", "total_equity", "minority_interest"), True))
 #: A year's cash-flow sections, which its net change in cash checks.
 _CASH_SECTIONS = ("operating_cash_flow", "investing_cash_flow", "financing_cash_flow")
 #: Totals no company reports as zero (BAC's 2011 10-K put FY2008's total assets at 0).
@@ -2288,8 +2296,9 @@ class XBRLParser:
     ) -> Dict[str, Dict[str, Dict[str, Any]]]:
         """Every filing's view of each annual period: ``{fiscal_year: {accn: period}}``.
 
-        Unlike :meth:`extract_annual_financials` (which collapses to the latest-filed
-        value per period), this keeps one period dict per *filing* (accession), so a
+        Unlike :meth:`extract_annual_financials` (which collapses to one value per field
+        and period, the latest filed under the best tag, an identity's figures read on one
+        basis), this keeps one period dict per *filing* (accession), so a
         restated year retains both its original and restated vintages. Reads the
         already-fetched ``companyfacts`` (every historical instance carries its own
         ``accn``/``filed``); no extra network. Annual reports (10-K, 20-F, 40-F) only.
@@ -3113,16 +3122,90 @@ class XBRLParser:
         with a later filing's tagging errors put right. A year holds its own period's
         figures alone (``_year_ends``, BUG-341)."""
         key = self._annual_key(us_gaap)
+        aside = self._aside(us_gaap)
         data = self._resolve_canonical(
             us_gaap,
             form_set=_ANNUAL_FORMS,
             valid_fn=self._is_full_year,
             period_key_fn=key,
             quarterly=False,
-            set_aside=self._aside(us_gaap),
+            set_aside=aside,
         )
         self._restore_agreed_figures(us_gaap, data, key)
+        self._read_together(us_gaap, data, key, aside)
         return data
+
+    def _read_together(self, us_gaap: Dict[str, Any], data: Dict[Any, Dict[str, Any]], period_key_fn,
+                       unread: FrozenSet[Tuple[str, str, Any]]) -> None:
+        """Read the figures of each identity (``_TOGETHER``) of a year from filings on one basis (BUG-062).
+
+        Each field takes its own best figure (tag rank, then the latest filing), so a year could pair a restated
+        figure with others its restating filing doesn't give: MSFT's FY2016 equity of $83.090B restated for ASC 606
+        (the opening balance of its FY2018 10-K's equity statement) beside the $193.468B of assets and $121.471B of
+        liabilities its FY2017 10-K gave last, which then missed assets = liabilities + equity by $11.1B; YUM's FY2015
+        revenue as its 2018 10-K restated it after the Yum China spin-off (6.418B) beside the pre-spin cost of revenue
+        of its 2016 10-K (9.359B): a gross margin of -45.8%.
+
+        So an identity's other fields read a year's figure only from a filing whose own figure for the identity's
+        lead agrees (``_AGREE``) with the one the record keeps, the filing then standing on the lead's basis; among
+        those filings, by tag rank and then the latest, as every field is read (MSFT's FY2016 equity is its FY2017
+        10-K's $71.997B, which closes the balance sheet). Where none of them gives the field, the year has none, and a
+        derivation may make it from the figures kept (YUM's FY2015 cost of revenue: none of the filings that give
+        6.418B gives one). Total assets, the balance sheet's lead, are read first from the filings that give one of
+        its other fields for the year, where one does: a later 10-K gives an old year's assets alone in its notes
+        (UPS's of 2016, FY2013's $35.553B, beside the $36.212B its 10-Ks of 2014 and 2015 gave with their equity and
+        non-controlling interests). A figure from such a filing stays as read, a repair included, and so does one
+        that agrees with the figure they give (a later equity statement's $5,131M for LRCX's FY2012 beside its
+        10-K's $5,132M); a year without the lead, or whose lead no filing gives as kept, reads its fields as before."""
+        def by_tag(key: str) -> List[Tuple[str, Dict[Any, List[Tuple[str, float, str, Dict[str, str]]]]]]:
+            return [(tag, self._annual_filings(us_gaap, _FIELDS[key], tag, period_key_fn, unread))
+                    for tag in _FIELDS[key].tags]
+
+        def read_from(key: str, figures: List[Tuple[str, Dict[Any, List[Tuple[str, float, str, Dict[str, str]]]]]],
+                      fy: Any, accns: Set[str], drop: bool) -> None:
+            """Read *fy*'s *key* from the filings *accns* where its figure's filing is none of them: by tag rank,
+            then the latest; with none of them giving it, none if *drop*, else the figure as read."""
+            period = data[fy]
+            source = period.get("_source_filings", {}).get(key)
+            if not accns or source is None or source.get("accn") in accns:
+                return
+            read = next(((tag, on_basis[-1]) for tag, filings in figures
+                         for on_basis in [[f for f in filings.get(fy, []) if f[3]["accn"] in accns]] if on_basis),
+                        None)
+            if read is not None and _agree(read[1][1], float(period[key])):
+                return  # the same figure on that basis, but for rounding: it stays as read
+            if read is None and not drop:
+                return
+            if read is None:
+                del period[key], period["_source_tags"][key], period["_source_filings"][key]
+            else:
+                tag, (_, value, _, filing) = read
+                period[key], period["_source_tags"][key], period["_source_filings"][key] = value, tag, filing
+            if period.get("_repairs"):
+                period["_repairs"] = [r for r in period["_repairs"] if r["field"] != key]
+
+        for lead, others, whole in _TOGETHER:
+            if whole:
+                giving: Dict[Any, Set[str]] = defaultdict(set)  # each year's filings that give one of *others*
+                for key in others:
+                    for _, filings_by_year in by_tag(key):
+                        for fy, filings in filings_by_year.items():
+                            giving[fy].update(filing["accn"] for *_, filing in filings)
+                figures = by_tag(lead)
+                for fy, accns in giving.items():
+                    if fy in data:
+                        read_from(lead, figures, fy, accns, drop=False)
+            agreeing: Dict[Any, Set[str]] = defaultdict(set)
+            for _, filings_by_year in by_tag(lead):
+                for fy, filings in filings_by_year.items():
+                    kept = data.get(fy, {}).get(lead)
+                    if isinstance(kept, (int, float)):
+                        agreeing[fy].update(filing["accn"] for _, value, _, filing in filings
+                                            if _agree(value, float(kept)))
+            for key in others:
+                figures = by_tag(key)
+                for fy, accns in agreeing.items():
+                    read_from(key, figures, fy, accns, drop=True)
 
     def _annual_filings(self, us_gaap: Dict[str, Any], field: Any, tag: str, period_key_fn,
                         unread: FrozenSet[Tuple[str, str, Any]] = frozenset()
