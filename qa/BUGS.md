@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 36 · NEEDS-USER 0 · Decided: 8 · Verified: 372
+**Open:** P0 0 · P1 0 · P2 1 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 376
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -804,11 +804,12 @@ Expected: an own figure fills only a quarter that exists, as the fill loop does.
 
 Fix (iteration 255, `qa/evidence/shares1-investigation.txt`): an own 3-month share count makes a quarter only where its ladder steps one quarter (80-100 days); otherwise it fills and dates a quarter the filings hold. Share-only quarters removed: ADI 2011-02-04, GS 2008-05-30, IP/PNC/RTX/SYK 2008-06-30, WAT 2018-09-30 (ADI's TTMs were restored by BUG-249). DB copies (502 re-collected): financials_annual, the as-of snapshots, valuations, metrics, per-share, scores identical; 0 medians, verdicts, owner-earnings verdicts, historical values, labels. Look-ahead 0.
 ### BUG-097 [P3][VALID] The empty-record explanation loses the currency when one filing isn't in it (BUG-077)
-Status: OPEN
-Found: iteration 62 by code review 9 (M3), re-run in iteration 63 (`qa/evidence/iter63-review9-rerun.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 264)
+Found: iteration 62 by code review 9 (M3), re-run in iteration 63 (`qa/evidence/iter63-review9-rerun.txt`) | Fixed: (this commit) | Regression tests: tests/test_xbrl_parser.py (3 new); RED 6 failed, 438 passed on HEAD's src
 Repro: synthetic companyfacts of a CNY 20-F reporter with one dollar-majority 6-K, or with one filing that tags only share counts: on 51091ce the explanation reads "its annual-report facts give no full fiscal year of a mapped concept", where fea2b70 said "it reports in CNY (20-F, 6-K), which isn't converted to dollars". No cached filer has this shape. A regression of 0b061c0.
 Expected: the currency named when every annual report is in it.   Actual: as above.
 
+Fix (iteration 264, `qa/evidence/valid2-investigation.txt`, `qa/evidence/valid2-verify-mine.txt`): the empty-record explanation names the currency when every annual-report filing (10-K/20-F/40-F accession) is in another currency, so a dollar 6-K or a share-count-only filing no longer hides it; _reporting_currency removed. Census of 504 cached filers: 0 explanations change.
 ### BUG-098 [P3][STORE] Two first runs at once after an upgrade: the loser's whole batch fails on a duplicate column, and only a log line says so
 Status: VERIFIED (iteration 233)
 Found: iteration 62 by code review 9 (M4), re-run in iteration 63 (`qa/evidence/iter63-review9-rerun.txt`) | Fixed: (this commit) | Regression tests: tests/test_store_carry_and_served_day.py (new); 13 failing first
@@ -835,11 +836,12 @@ Notes: the derivations otherwise hold: across the 126 filers' annual and quarter
 
 Fix: `_total_liabilities` takes out the non-controlling interest too: total assets less `total_equity` less `minority_interest`, except beside equity filed under `total_equity`'s fallback tag, `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest`, which already holds it (VZ FY2012); equity of no recorded tag is the parent's, as the field defines it. Temporary (redeemable) equity has no field and stays in, as before. Two tests RED on a26e1a7, one guard, four mutants each failing a test (`qa/evidence/iter73-bug100-{red,green,mutants}.txt`). Over the 126 cached filers collected offline by both versions, 2,769 cells change in 25 tickers (266 annual, 1,018 quarterly, 971 TTM, 514 vintage), each a derived total liabilities less exactly its period's minority interest, nothing else; 13 annual figures move by more than 5% (AMD FY2009 -12.8%, INTC FY2025 -12.4%), and 16 tickers' latest year changes (INTC $97.15B to $85.07B, WMT $185.05B to $178.78B, DIS $87.64B to $82.90B). Against each filer's own figures, the 12 latest years checked now equal its liabilities-and-equity total less its equity including the NCI, to the dollar. Quality's balance identity, which adds the NCI, flags none of the 120 annual periods with reported liabilities beside equity including it (`iter73-bug100-impact.txt`). The web app on a scratch database collected offline shows INTC's FY2025 total liabilities at $85.07B and DIS's at $82.90B in the API and the statements tab (`iter73-bug100-app.txt`).
 ### BUG-101 [P3][VALID] SCHW has no efficiency ratio: the bank formula needs a noninterest-income tag SCHW doesn't file
-Status: OPEN
-Found: iteration 69 via VALID-08 (`qa/evidence/iter69-bankfields.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 264)
+Found: iteration 69 via VALID-08 (`qa/evidence/iter69-bankfields.txt`) | Fixed: (this commit) | Regression tests: tests/test_sector_metrics.py (3 new); RED 6 failed, 438 passed on HEAD's src
 Repro: `sector_metrics.bank_metrics` divides noninterest expense by net interest income + noninterest income. SCHW files no `NoninterestIncome`, so its efficiency ratio is empty for FY2023-25, although its revenue is its total net revenue ($23.92B for FY2025, as at the banks that file both, where revenue is their sum within 0.5%: BAC, C, COF, GS, JPM, MS, USB, WFC) and its noninterest expense is filed ($12.46B).
 Expected: 52.1% for FY2025 (noninterest expense / net revenue).   Actual: NULL.
 
+Fix (iteration 264, `qa/evidence/valid2-investigation.txt`, `qa/evidence/valid2-verify-mine.txt`): sector_metrics.bank_metrics: where no noninterest income is filed beside the net interest income, the efficiency ratio's denominator is the revenue (above 0). 38 metrics_annual rows gain a ratio: SCHW FY2007-25 (FY2025 52.1%), STT FY2007-15, RJF FY2009-16 and FY2021-22. Residual: RJF's stored revenue is gross Revenues, so its ratios read 1.2-2.2 points low against net revenue (FY2022 79.4% vs 81.6%).
 ### BUG-102 [P1][VAL] BUG-093's refusal misses a split after a collection whose quote failed, or all of whose Yahoo requests did: the refresh puts the new price beside old-basis valuations
 Status: VERIFIED (iteration 72)
 Found: iteration 70 by code review 10 (C1), re-run in iteration 71 (`qa/evidence/iter71-review10-rerun.txt`) | Fixed: iteration 72 (see LOG) | Regression tests: `tests/test_web_quote_refresh.py::test_a_refresh_after_a_split_the_stored_price_predates_keeps_the_stored_quote` (three cases), with guards `::test_a_refresh_after_a_collection_that_priced_the_split_saves_the_quote`, `::test_a_split_yahoo_lists_late_is_refused_after_a_refresh_saved_before_it`, `::test_a_latest_snapshot_without_a_price_leaves_a_stored_split_alone` and `::test_a_ticker_without_a_stored_price_is_checked_against_its_last_collection`
@@ -978,11 +980,12 @@ Impact: the JSON's dividend history after every run whose dividend request fails
 
 Fix: the JSON merge counts a handler's failure alone, `{"error": ...}`, as nothing the run got (`json_exporter._is_empty`), so the section keeps the earlier data, as every other section a run didn't get does (BUG-018); the run's warning still says the dividends weren't refreshed. Only the dividend history comes back in that shape from a full collection. One test RED on f87638f (the file's history became `{'error': 'boom'}`); three mutants, each failing it (`qa/evidence/iter82-bug118-{red,green,mutants}.txt`). Code review 11's scenario through the real fetcher and exporters: after the run whose dividends' request failed, FILER.json keeps its 46 payments (0 before) (`iter82-bug118-e2e.txt`). The kept payments are the earlier run's, on the split basis Yahoo served them on, and the JSON keeps no served day (lead L26).
 ### BUG-119 [P3][VALID] Revenue's rules differ from the README twice: the tax-inclusive contract tag outranks net sales, and a negative total gives way to a part
-Status: OPEN
-Found: iteration 78 by code review 11 (M1, M2), re-run in iteration 79 (`qa/evidence/iter79-review11-rerun.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 264)
+Found: iteration 78 by code review 11 (M1, M2), re-run in iteration 79 (`qa/evidence/iter79-review11-rerun.txt`) | Fixed: (this commit) | Regression tests: tests/test_xbrl_parser.py (2 new, pinning the code's behaviour); RED 6 failed, 438 passed on HEAD's src
 Repro: code review 11's `bug099_synthetic.py` on a399dc0. (A) The README (`:577`) and `xbrl_parser.py:116` say `RevenueFromContractWithCustomerIncludingAssessedTax` fills only a year with no other figure, but it is fourth in revenue's tag order (`canonical.py:85`), ahead of `SalesRevenueNet` and `SalesRevenueGoodsNet`, and outside the set-aside: at $74.953B beside either at $26.685B, revenue reads $74.953B. (B) The README (`:575`) says only a zero total gives way, but the code checks `value <= 0 < against`: `Revenues` of -$0.349B beside $2.0B of contract revenue, with no operating lines, reads $2.000B (an income statement adding up to the total keeps -$0.349B).
 Expected: code and README agree.   Actual: as above. Impact: none today (only TJX FY2017-18 take the tax-inclusive tag beside another figure, and the two are equal; no cached filer has a negative total beside a positive part).
 
+Fix (iteration 264, `qa/evidence/valid2-investigation.txt`, `qa/evidence/valid2-verify-mine.txt`): docs to the code: moving the tax-inclusive tag last was built and measured (129 census records: KHC and GRMN lose their recast figures, BKR Q2 2017 goes to -3.064B) and rejected. The README, the _REVENUE_WITH_TAXES comment and the _revenue_parts_shown docstring now state the real tag order, and the README says a total at or below zero gives way (the code's `value <= 0 < against`). Census: 0 changes.
 ### BUG-120 [P3][STORE] An earlier filing's vintage takes the revenue a later filing's restatement decides (look-ahead)
 Status: VERIFIED (iteration 217)
 Found: iteration 78 by code review 11 (M3), re-run in iteration 79 (`qa/evidence/iter79-review11-rerun.txt`) | Fixed: the as-of snapshots merge (iteration 217) | Regression tests: tests/test_asof_reader.py, tests/test_annual_snapshots.py, qa/oracle/asof_oracle.py
@@ -2661,11 +2664,12 @@ Expected: the total revenue (6.268B FY2024).   Actual: `Revenues` 5.657B (a part
 
 Fix (iteration 262, `qa/evidence/bug392-investigation.txt`, `qa/evidence/bug392-verify-mine.txt`): xbrl_parser._revenue_parts_shown (in `_aside`): a revenue figure is not read where the same filing tags, for the same period, another revenue figure its own cost of revenue + gross profit (or operating income + operating expenses) add up to within _AGREE, and the figure is more than _AGREE below it (larger figures stay: SNA, CAT). Census 72 records at 7 filers (NTAP, BSX, GEN, XYL, TRGP, JCI, YUM); 8 Yahoo-covered NTAP cells now exact (0 before). On DB copies: 0 medians, verdicts, owner-earnings verdicts, labels (GEN historical value 40.67 -> 40.36, still below); NTAP P/S 4.733 -> 4.264 (Yahoo 4.273), composite 62 -> 64. Three existing single-filing tests reshaped to the two-filing cases they came from (GE, DELL, 25% gap). Residual: BUG-396 (YUM FY2015).
 ### BUG-393 [P3][VALID] CNC's cost_of_revenue holds only product cost beside its medical costs
-Status: OPEN
-Found: the valid1 worker (iteration 260, `qa/evidence/valid1-investigation.txt` sec. 8) | Fixed: | Regression test:
+Status: VERIFIED (iteration 264)
+Found: the valid1 worker (iteration 260, `qa/evidence/valid1-investigation.txt` sec. 8) | Fixed: (this commit) | Regression tests: tests/test_quality_filed_lines.py (8 new); RED 6 failed, 438 passed on HEAD's src
 Repro: CNC FY2021-25 cost_of_revenue about 2.7B (product cost) beside about 146B of medical costs (managed care), so revenue less cost of revenue is far above any gross profit and the gross-profit check fires.
 Expected: managed-care cost of revenue that includes medical costs, or the check aware of it.   Actual: product cost alone.
 
+Fix (iteration 264, `qa/evidence/valid2-investigation.txt`, `qa/evidence/valid2-verify-mine.txt`): quality's gross-profit check: where the identity misses, the year's 10-K medical costs (PolicyholderBenefitsAndClaimsIncurredNet, else ...HealthCare) count beside cost of revenue, against the revenue or any revenue figure that 10-K gives, within 1%. Sweep of 502 filers: 5 findings removed (CNC FY2021-25), 0 added; CNC quality_score 75 -> 90. The parser's cost of revenue is unchanged: BUG-397.
 ### BUG-394 [P3][VALID] SNPS FY2022 cost of revenue comes from an older filing than its revenue and gross profit
 Status: OPEN
 Found: the valid1 worker (iteration 260, `qa/evidence/valid1-investigation.txt` sec. 8; BUG-062's kind) | Fixed: | Regression test:
@@ -2683,6 +2687,11 @@ Status: OPEN
 Found: the bug392 worker (iteration 262, residual R1; BUG-062's kind) | Fixed: | Regression test:
 Repro: since BUG-392 YUM FY2015 revenue reads the 2017 10-K's restated 6.418B (after the Yum China spin-off; before it read company sales 11.145B, a part of 13.105B), while cost of revenue keeps the pre-spin 9.359B, so derived gross profit is -2.941B and gross margin -45.8%. No valuation moves.
 Expected: one filing's figures for the year.   Actual: per-field latest values from filings on different bases.
+### BUG-397 [P2][VALID] Managed care's gross margin leaves out its medical costs: UNH 88-90%, ELV 89-92% (Yahoo 20.0%, 26.4%)
+Status: OPEN (needs the user: moves gross margins, Piotroski gross_margin_up, Beneish GMI, the gross_margin_decline warning)
+Found: the valid2 worker (iteration 264, `qa/evidence/valid2-investigation.txt`, BUG-393's alternative) | Fixed: | Regression test:
+Repro: UNH, ELV, CI, CVS store cost of revenue without medical costs, so derived gross profit is far too high and the gross-profit check passes. Stored gross margin vs Yahoo vs with medical costs (FY2025): UNH 88-90% / 20.0% / 18.5%; ELV 89-92% / 26.4% / 14.9%; CI 22-33% / 9.1% / 9.3%; CVS 39-45% / 13.7% / 13.8%. HUM tags no cost of revenue; MOH isn't cached.
+Expected: cost of revenue includes medical costs (benefits and claims) at managed-care filers.   Actual: product or service cost alone.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

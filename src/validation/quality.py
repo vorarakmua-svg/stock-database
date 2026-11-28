@@ -58,6 +58,12 @@ _GROSS_PROFIT_TOL = 0.01
 # (``xbrl_parser.temporary_equity``, BUG-114), and a cost a filer deducts from revenue beside its cost of revenue to
 # reach gross profit: MO's excise taxes on products (BUG-115: $3.574B for 2024 beside its $6.077B cost of sales).
 _OTHER_COST_OF_REVENUE = ("OtherCostOfOperatingRevenue",)
+# And managed care's medical costs, net of reinsurance (BUG-393): its gross profit is its premium and service revenue
+# less medical costs and its cost of revenue (cost of services). CNC's 10-K for 2023: $140.095B of contract revenue
+# less $118.894B of medical costs and $3.564B of cost of services is its $17.637B, where its revenue ($153.999B) also
+# holds premium tax revenue. Against the revenue or any revenue figure the year's 10-K gives.
+_MEDICAL_COSTS = ("PolicyholderBenefitsAndClaimsIncurredNet", "PolicyholderBenefitsAndClaimsIncurredHealthCare")
+_REVENUE_TAGS = next(f.tags for f in CANONICAL_FIELDS if f.key == "revenue")
 
 # Cash-outflow fields the extractor normalizes to positive magnitudes.
 _NONNEGATIVE_FIELDS = ("capex", "dividends_paid", "share_repurchases", "debt_repaid")
@@ -237,6 +243,13 @@ def assess_annual(annual: Dict[str, Dict[str, Any]],
             if missed:
                 other = _filed(facts, _OTHER_COST_OF_REVENUE, period.get("period_end"), year=True)
                 missed = other is None or abs(gross - (revenue - cogs - other)) / abs(revenue) > _GROSS_PROFIT_TOL
+            if missed:
+                medical = _filed(facts, _MEDICAL_COSTS, period.get("period_end"), year=True)
+                if medical is not None:
+                    figures = [revenue] + [_filed(facts, (tag,), period.get("period_end"), year=True)
+                                           for tag in _REVENUE_TAGS]
+                    missed = not any(figure is not None and abs(gross - (figure - cogs - medical)) / abs(revenue)
+                                     <= _GROSS_PROFIT_TOL for figure in figures)
             if missed:
                 report.findings.append(
                     Finding(LOW, "gross_profit_mismatch",

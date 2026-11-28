@@ -149,7 +149,7 @@ def _revenue_parts_shown(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, A
     contract revenue of $6.268B, its cost of revenue and gross profit making the second (and its 10-Qs likewise).
     Only below: a larger figure can be a total with revenue outside the gross profit (SNA's and CAT's `Revenues`
     with their financial services revenue, beside net sales). Contract revenue including excise taxes shows nothing
-    and is shown nothing, as it only fills a period with no other figure (BUG-119). One filing's figures alone, so a
+    and is shown nothing, as the tag order alone settles it (``_REVENUE_WITH_TAXES``). One filing's figures alone, so a
     restatement in another filing stays with the tag order (``_revenue_set_aside``), and no record reads a later
     filing's evidence."""
     figures = {tag: _by_fact(us_gaap, "revenue", (tag,)) for tag in _FIELDS["revenue"].tags
@@ -220,21 +220,6 @@ def _ranks_last(set_aside: FrozenSet[Tuple[str, str, Any]], field: Any, tag: str
 def _in_dollars(periods: Iterable[Dict[str, Any]]) -> bool:
     """Whether any period holds a dollar figure, not just share counts."""
     return any(_DOLLAR_FIELDS & period.keys() for period in periods)
-
-
-def _reporting_currency(us_gaap: Dict[str, Any]) -> Optional[str]:
-    """The currency most of the filer's monetary facts are in.
-
-    A filer reporting in another currency also tags a US$ convenience
-    translation of some figures (TSM: 4,624 TWD facts beside 1,010 USD ones),
-    so a few USD facts don't make a dollar record.
-    """
-    counts: Dict[str, int] = defaultdict(int)
-    for tag in us_gaap.values():
-        for unit, entries in tag.get("units", {}).items():
-            if re.fullmatch(r"[A-Z]{3}", unit):
-                counts[unit] += len(entries)
-    return max(counts, key=lambda unit: counts[unit]) if counts else None
 
 
 def _foreign_filings(us_gaap: Dict[str, Any]) -> Dict[str, str]:
@@ -1842,8 +1827,10 @@ _NEVER_ZERO = frozenset({"total_assets", "current_assets", "total_liabilities",
 #: Two of a year's revenue figures this far apart can't both be its revenue (BUG-099); closer
 #: ones are a restatement or a presentation, which the tag order settles.
 _REVENUE_GAP = 1.25
-#: Contract revenue including excise taxes only fills a year with no other revenue figure
-#: (PM's $75.0B for FY2016 beside $26.7B net of the taxes).
+#: Contract revenue including excise taxes isn't weighed against a year's other revenue figures, nor they against it:
+#: the tag order settles it, after the contract revenue net of the taxes (PM's $26.7B for FY2016 beside $75.0B) and
+#: before the sales tags (BUG-119), where later 10-Ks tag recast revenue beside the net sales first reported (KHC's
+#: 10-K of 2019: $26.300B for FY2016 beside $26.487B).
 _REVENUE_WITH_TAXES = "RevenueFromContractWithCustomerIncludingAssessedTax"
 
 
@@ -2096,8 +2083,15 @@ def explain_no_annual_financials(facts: Optional[Dict[str, Any]],
         report = "20-F" if us_gaap_forms & _FOREIGN_FORMS else "10-K"
         since = f" (its filings listed from {first_filing})" if first_filing else ""
         return f"it has filed no annual report ({report}) yet{since}"
-    if not _dollar_filings(taxonomies["us-gaap"]):
-        return (f"it reports in {_reporting_currency(taxonomies['us-gaap'])} ({', '.join(sorted(us_gaap_forms))}), "
+    # Every annual report in another currency (BUG-097): a dollar 6-K or a filing of share counts alone beside them
+    # leaves no dollar record either.
+    us_gaap = taxonomies["us-gaap"]
+    foreign = _foreign_filings(us_gaap)
+    annual = {entry.get("accn") or "" for tag in us_gaap.values() for unit in tag.get("units", {}).values()
+              for entry in unit if entry.get("form") in _ANNUAL_FORMS}
+    if annual <= foreign.keys():
+        currencies = sorted({foreign[accn] for accn in annual})
+        return (f"it reports in {', '.join(currencies)} ({', '.join(sorted(us_gaap_forms))}), "
                 "which isn't converted to dollars")
     return "its annual-report facts give no full fiscal year of a mapped concept"
 

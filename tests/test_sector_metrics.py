@@ -77,6 +77,29 @@ def test_bank_efficiency_ratio_requires_both_revenue_components():
     assert m["efficiency_ratio"] is None
 
 
+def test_bank_efficiency_ratio_without_noninterest_income_reads_the_revenue():
+    # BUG-101: SCHW files no NoninterestIncome; its revenue is its total net revenue, $23.921B for FY2025 beside
+    # noninterest expense of $12.462B and net interest income of $11.750B: 52.1%, not empty.
+    m = bank_metrics({"revenue": 23.921e9, "net_interest_income": 11.750e9, "noninterest_expense": 12.462e9})
+    assert m["efficiency_ratio"] == pytest.approx(12.462 / 23.921)
+    assert round(m["efficiency_ratio"], 3) == 0.521
+
+
+def test_bank_efficiency_ratio_prefers_the_two_components_to_the_revenue():
+    m = bank_metrics({"revenue": 100.0, "net_interest_income": 50.0, "noninterest_income": 30.0,
+                      "noninterest_expense": 48.0})
+    assert m["efficiency_ratio"] == 48.0 / 80.0
+
+
+def test_bank_efficiency_ratio_needs_the_net_interest_income_beside_the_revenue():
+    # No net interest income: nothing shows the revenue is a bank's net revenue, so no ratio (as before).
+    assert bank_metrics({"revenue": 80.0, "noninterest_expense": 48.0})["efficiency_ratio"] is None
+    # Nor a revenue at or below zero.
+    for revenue in (0.0, -5.0):
+        assert bank_metrics({"revenue": revenue, "net_interest_income": 50.0,
+                             "noninterest_expense": 48.0})["efficiency_ratio"] is None
+
+
 def test_apply_sector_bank_adds_and_suppresses():
     metrics = {
         "roic": 0.20, "inventory_turnover": 5.0, "ebitda": 100.0,

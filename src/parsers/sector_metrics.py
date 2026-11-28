@@ -39,11 +39,14 @@ def bank_metrics(financials: Dict[str, Any]) -> Dict[str, Optional[float]]:
     if nii is not None and total_assets and total_assets > 0:
         nim = nii / total_assets
 
+    # Noninterest expense over net revenue: net interest income plus noninterest income, else, where no noninterest
+    # income is filed, beside the net interest income, the revenue (BUG-101). At the banks that file both, their
+    # revenue is the two's sum within 0.5% (BAC, C, COF, GS, JPM, MS, USB, WFC); SCHW files no NoninterestIncome and
+    # its revenue is its net revenue ($23.921B for FY2025, 52.1% with its $12.462B of noninterest expense).
     efficiency_ratio: Optional[float] = None
-    if (noninterest_expense is not None and nii is not None
-            and noninterest_income is not None):
-        revenue = nii + noninterest_income
-        if revenue > 0:
+    if noninterest_expense is not None and nii is not None:
+        revenue = nii + noninterest_income if noninterest_income is not None else _f(financials, "revenue")
+        if revenue is not None and revenue > 0:
             efficiency_ratio = noninterest_expense / revenue
 
     loan_to_deposit: Optional[float] = None

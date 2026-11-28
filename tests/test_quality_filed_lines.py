@@ -136,6 +136,60 @@ def test_a_gross_profit_that_holds_without_the_line_still_holds():
     assert "gross_profit_mismatch" not in _codes(assess_annual({"2024": year}, facts=facts))
 
 
+def _cnc(**overrides):
+    # CNC FY2023: revenues 153.999B (with premium tax revenue), cost of services 3.564B (its cost of revenue), gross
+    # profit 17.637B: its premium and service revenue (contract revenue, 140.095B) less medical costs (118.894B) and
+    # the cost of services.
+    year = {"period_end": "2023-12-31", "revenue": 153.999e9, "cost_of_revenue": 3.564e9, "gross_profit": 17.637e9,
+            "net_income": 2.702e9, "operating_cash_flow": 0.154e9, "total_assets": 76.889e9,
+            "total_liabilities": 50.946e9, "total_equity": 25.756e9, "minority_interest": 0.187e9}
+    year.update(overrides)
+    return year
+
+
+_CNC_K10 = dict(fy=2023, fp="FY", form="10-K", filed="2024-02-20")
+_CNC_YEAR = ("2023-01-01", "2023-12-31")
+
+
+def _cnc_facts(medical_tag="PolicyholderBenefitsAndClaimsIncurredNet", medical=118.894e9, contract=140.095e9,
+               **extra):
+    entries = {"Revenues": [usd(153.999e9, *_CNC_YEAR, **_CNC_K10)],
+               "RevenueFromContractWithCustomerExcludingAssessedTax": [usd(contract, *_CNC_YEAR, **_CNC_K10)],
+               medical_tag: [usd(medical, *_CNC_YEAR, **_CNC_K10)]}
+    entries.update(extra)
+    return _facts(entries)
+
+
+@pytest.mark.parametrize("medical_tag", ["PolicyholderBenefitsAndClaimsIncurredNet",
+                                         "PolicyholderBenefitsAndClaimsIncurredHealthCare"])
+def test_managed_cares_medical_costs_explain_its_gross_profit(medical_tag):
+    # BUG-393: CNC's FY2021-25 were flagged, its cost of revenue (cost of services) beside ~$146B of medical costs.
+    facts = _cnc_facts(medical_tag)
+    assert "gross_profit_mismatch" not in _codes(assess_annual({"2023": _cnc()}, facts=facts))
+    assert "gross_profit_mismatch" in _codes(assess_annual({"2023": _cnc()}))
+
+
+def test_medical_costs_against_the_revenue_itself_explain_a_gross_profit_too():
+    # Without premium tax revenue, the revenue is the premium and service revenue.
+    year = _cnc(revenue=140.095e9)
+    facts = _facts({"PolicyholderBenefitsAndClaimsIncurredNet": [usd(118.894e9, *_CNC_YEAR, **_CNC_K10)]})
+    assert "gross_profit_mismatch" not in _codes(assess_annual({"2023": year}, facts=facts))
+
+
+@pytest.mark.parametrize("facts", [
+    _cnc_facts(medical=110.0e9),                       # medical costs that leave a gap
+    _cnc_facts(contract=150.0e9),                      # a revenue figure the gross profit isn't made from
+    _cnc_facts(medical_tag="PolicyholderBenefitsAndClaimsIncurredGross"),   # gross of reinsurance: not the cost
+    _facts({"PolicyholderBenefitsAndClaimsIncurredNet": [usd(118.894e9, "2023-10-01", "2023-12-31", **_CNC_K10)],
+            "RevenueFromContractWithCustomerExcludingAssessedTax": [usd(140.095e9, *_CNC_YEAR, **_CNC_K10)]}),
+    _facts({"PolicyholderBenefitsAndClaimsIncurredNet": [usd(118.894e9, *_CNC_YEAR, fy=2024, fp="Q1", form="10-Q",
+                                                             filed="2024-04-26")],
+            "RevenueFromContractWithCustomerExcludingAssessedTax": [usd(140.095e9, *_CNC_YEAR, **_CNC_K10)]}),
+])
+def test_medical_costs_that_dont_make_the_gross_profit_leave_it_flagged(facts):
+    assert "gross_profit_mismatch" in _codes(assess_annual({"2023": _cnc()}, facts=facts))
+
+
 def _bx_facts():
     """BX's 10-K for 2025 as companyfacts: equity with and without its non-controlling interests, and its redeemable
     ones between liabilities and equity."""

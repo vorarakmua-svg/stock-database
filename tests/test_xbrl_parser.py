@@ -2863,6 +2863,40 @@ def test_a_filer_reporting_in_another_currency_with_dollar_convenience_figures_g
     assert explain_no_annual_financials(facts) == "it reports in CNY (20-F), which isn't converted to dollars"
 
 
+def _cny_20f_filer(**extra):
+    """A CNY 20-F filer's FY2023-25 facts, each year's 20-F with a US$ convenience figure, plus *extra* tags."""
+    cny = {2023: 9.0e11, 2024: 9.4e11, 2025: 9.96e11}
+    return {"facts": {"us-gaap": {
+        "Revenues": {"units": {**_fiscal_years("CNY", cny), **_fiscal_years("USD", {2025: 1.37e11})}},
+        "NetIncomeLoss": {"units": _fiscal_years("CNY", {fy: v / 8 for fy, v in cny.items()})},
+        **extra}}}
+
+
+def test_an_empty_record_names_the_currency_beside_a_dollar_6k():
+    # BUG-097 (code review 9, M3): one 6-K with more USD facts than CNY ones is a dollar filing, so the explanation
+    # lost the currency (0b061c0 named it only where no dollar filing was left). Every annual report is in CNY.
+    facts = _cny_20f_filer(OperatingIncomeLoss={"units": {"USD": [
+        usd(3.0e10, start="2025-01-01", end="2025-06-30", fy=2025, fp="Q2", form="6-K", filed="2025-08-20")]}})
+    assert XBRLParser().extract_annual_financials(facts) == {}
+    assert explain_no_annual_financials(facts) == "it reports in CNY (20-F, 6-K), which isn't converted to dollars"
+
+
+def test_an_empty_record_names_the_currency_beside_a_filing_of_share_counts_alone():
+    # BUG-097: a filing without monetary facts is in no other currency, so it kept a "dollar" filing too.
+    facts = _cny_20f_filer(WeightedAverageNumberOfDilutedSharesOutstanding={"units": {"shares": [
+        usd(2.4e10, start="2025-01-01", end="2025-03-31", fy=2025, fp="Q1", form="10-Q", filed="2025-05-10")]}})
+    assert XBRLParser().extract_annual_financials(facts) == {}
+    assert explain_no_annual_financials(facts) == "it reports in CNY (10-Q, 20-F), which isn't converted to dollars"
+
+
+def test_an_empty_record_with_a_dollar_annual_report_names_no_currency():
+    # A 10-K in dollars beside the CNY 20-Fs: not every annual report is in another currency, so the reason is the last.
+    facts = _cny_20f_filer(OperatingIncomeLoss={"units": {"USD": [
+        usd(2.5e8, start="2025-10-01", end="2025-12-31", fy=2025, form="10-K", filed="2026-02-20")]}})
+    assert XBRLParser().extract_annual_financials(facts) == {}
+    assert explain_no_annual_financials(facts) == "its annual-report facts give no full fiscal year of a mapped concept"
+
+
 def test_a_filer_reporting_in_another_currency_keeps_no_share_only_quarters():
     # BUG-071: a CAD 10-Q filer's quarters held nothing but share counts while its annual record was dropped.
     q = [usd(v, start=s, end=e, fy=2025, fp=fp, form="10-Q", filed=f) for v, s, e, fp, f in [
@@ -3605,8 +3639,8 @@ def test_a_zero_revenue_gives_way_to_a_positive_one():
 
 def test_revenue_stays_net_of_excise_taxes_the_filer_also_reports():
     # PM reports its revenue both net of excise taxes ($26.7B for FY2016) and including them ($75.0B, under the
-    # contract-revenue tag that includes assessed taxes). The second only fills a year with no other figure, even
-    # where the income statement adds up to it (its expenses then including the taxes).
+    # contract-revenue tag that includes assessed taxes). The first ranks ahead of the second, and the second isn't
+    # weighed against it, even where the income statement adds up to it (its expenses then including the taxes).
     annual = _annual(*_one_year(2016, "2017-02-15", RevenueFromContractWithCustomerExcludingAssessedTax=26.685e9,
                                 RevenueFromContractWithCustomerIncludingAssessedTax=74.953e9,
                                 OperatingExpenses=64.050e9, OperatingIncomeLoss=10.903e9))
@@ -3749,12 +3783,38 @@ def test_a_statement_adding_up_to_no_figure_leaves_the_tag_order(gross_profit):
 
 
 def test_revenue_including_excise_taxes_shows_no_part():
-    # Contract revenue including excise taxes only fills a period with no other figure, even where the filing's
+    # Contract revenue including excise taxes isn't weighed against the period's other figures, even where the filing's
     # operating lines add up to it (BUG-119): the figure net of the taxes beside it isn't a part.
     annual = _annual(*_one_year(2016, "2017-02-15", Revenues=26.685e9,
                                 RevenueFromContractWithCustomerIncludingAssessedTax=29.0e9,
                                 OperatingExpenses=18.097e9, OperatingIncomeLoss=10.903e9))
     assert _revenue_of(annual["2016"]) == (26.685e9, "Revenues")
+
+
+@pytest.mark.parametrize("tag", ["SalesRevenueNet", "SalesRevenueGoodsNet"])
+def test_revenue_including_excise_taxes_ranks_ahead_of_the_sales_tags(tag):
+    # BUG-119: the README said the tag including the taxes only fills a year with no other figure; it ranks fourth,
+    # ahead of the sales tags, and isn't weighed against them, however far apart. Filers' later 10-Ks tag their recast
+    # revenue for 2016-17 under it beside the net sales first reported (KHC's 10-K of 2019: $26.300B for FY2016 beside
+    # $26.487B), so the order reads the later figure. Ranked last, it gave way in 27 years of 17 cached filers (to the
+    # first-reported figures at KHC, GRMN and EXPE), and BKR's quarters read a zero year-to-date net sales (Q2 2017 at
+    # -$3.064B).
+    annual = _annual(*_one_year(2016, "2017-02-15", **{tag: 26.685e9},
+                                RevenueFromContractWithCustomerIncludingAssessedTax=74.953e9))
+    assert _revenue_of(annual["2016"]) == (74.953e9, "RevenueFromContractWithCustomerIncludingAssessedTax")
+
+
+def test_a_negative_total_gives_way_to_a_positive_part_where_the_statement_shows_neither():
+    # BUG-119: the README said only a zero gives way; the rule is a figure at or below zero, 25% or more from a positive
+    # one, where the year's income statement adds up to neither (`Revenues` of -$0.349B beside $2.000B of contract
+    # revenue). With operating lines adding up to the total, the total stays.
+    annual = _annual(*_one_year(2020, "2021-02-26", Revenues=-0.349e9,
+                                RevenueFromContractWithCustomerExcludingAssessedTax=2.0e9))
+    assert _revenue_of(annual["2020"]) == (2.0e9, "RevenueFromContractWithCustomerExcludingAssessedTax")
+    annual = _annual(*_one_year(2020, "2021-02-26", Revenues=-0.349e9,
+                                RevenueFromContractWithCustomerExcludingAssessedTax=2.0e9,
+                                OperatingExpenses=1.0e9, OperatingIncomeLoss=-1.349e9))
+    assert _revenue_of(annual["2020"]) == (-0.349e9, "Revenues")
 
 
 def test_net_revenue_is_no_noninterest_income():

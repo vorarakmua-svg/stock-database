@@ -2169,7 +2169,9 @@ Every company is scored by a **sector-aware** data-quality pass
 COGS; where the record's figures miss, the lines no canonical field holds count too, read from the run's
 companyfacts as the year's 10-K gives them: temporary equity between liabilities and equity, redeemable
 non-controlling interests and preferred stock (S&P Global's $4.9B, BUG-114), and a cost deducted beside cost of
-revenue (Altria's excise taxes, BUG-115)), sign conventions, and year-over-year continuity. The result is stored under
+revenue (Altria's excise taxes, BUG-115), or managed care's medical costs, from its revenue or any revenue figure
+the 10-K gives (Centene's premium and service revenue less medical costs and cost of services, BUG-393)), sign
+conventions, and year-over-year continuity. The result is stored under
 `data_quality` (score 0–100 + findings) and surfaced by `python diagnose.py TICKER`.
 
 ### Cross-sector coverage
@@ -2573,19 +2575,22 @@ pipeline is designed so this never breaks ingestion or silently loses data:
 - **Firm variability is resolved** by ordered candidate-tag lists in
   `src/mappings/canonical.py` (both revenue tags → `revenue`).
 - **One revenue figure per year.** Revenue takes the first of its tags a year has, the
-  totals first (`Revenues`, then revenue net of interest expense, then the contract-revenue
-  and sales tags). Of two figures for a year 25% or more apart, one the year's income
-  statement doesn't add up to (operating income plus operating expenses, or cost of revenue
-  plus gross profit) gives way to one it does; where it adds up to neither, a zero gives way
-  to a positive figure, and one below the year's cost of revenue to one that isn't. Whatever
-  the gap, a figure more than 0.5% below another revenue figure its own filing tags for the
-  period, one that filing's cost of revenue plus gross profit (or operating income plus
-  operating expenses) add up to, is a part of the revenue and isn't read (NTAP's `Revenues`
-  of $5.66B for FY2024 beside its $6.27B). Revenue
-  including excise taxes only fills a year with no other figure. A revenue figure under 0.8
-  of the net interest income plus the noninterest income its own filing tags for the period
-  is a part of a bank's revenue (the contract revenue of some of its fees) and isn't read:
-  the year or quarter takes the two's sum, as derived for a bank that tags no revenue.
+  totals first (`Revenues`, then revenue net of interest expense, then contract revenue
+  excluding and then including excise taxes, then the sales tags). Of two figures for a year
+  25% or more apart, one the year's income statement doesn't add up to (operating income
+  plus operating expenses, or cost of revenue plus gross profit) gives way to one it does;
+  where it adds up to neither, a figure at or below zero gives way to a positive one, and
+  one below the year's cost of revenue to one that isn't. Whatever the gap, a figure more
+  than 0.5% below another revenue figure its own filing tags for the period, one that
+  filing's cost of revenue plus gross profit (or operating income plus operating expenses)
+  add up to, is a part of the revenue and isn't read (NTAP's `Revenues` of $5.66B for FY2024
+  beside its $6.27B). Contract revenue including excise taxes isn't weighed against the
+  other figures, nor they against it: the tag order alone settles it (PM's $26.7B for
+  FY2016, net of the taxes, beside $75.0B; KHC's FY2016 as its 10-K of 2019 recast it,
+  $26.30B, beside the $26.49B of net sales first reported). A revenue figure under 0.8 of
+  the net interest income plus the noninterest income its own filing tags for the period is
+  a part of a bank's revenue (the contract revenue of some of its fees) and isn't read: the
+  year or quarter takes the two's sum, as derived for a bank that tags no revenue.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

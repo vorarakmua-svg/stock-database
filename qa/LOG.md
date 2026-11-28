@@ -4077,3 +4077,13 @@ Result: BUG-395 VERIFIED.
 Gates: ruff ✓ mypy ✓ pytest 4637 passed, 2 skipped
 Commit: (this commit) fix(valuation): a spread quarter is known from the 10-K that supplies it (BUG-395)
 Since review 42: 2 units.
+
+## Iteration 264: 2026-11-28: fix (BUG-101, -119, -097, -393)
+Picked: the valid2 worker's four sets (small VALID group).
+Did: bank efficiency ratio from revenue without noninterest income; README to revenue's real rules; the empty-record currency; managed care's medical costs in the gross-profit check.
+- RED: RED 6 failed, 438 passed on HEAD's src; GREEN. Mutants 17 of 17 killed (valid2-b101/119/097/393)
+- 0 medians, verdicts, owner-earnings verdicts, labels: applied without the user per the loop's rules. New BUG-397 (P2, managed care gross margin; needs the user).
+Result: BUG-101, BUG-119, BUG-097, BUG-393 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4654 passed, 2 skipped
+Commit: (this commit) fix(validation): bank efficiency ratio, managed care's gross-profit check, the empty-record currency, revenue's README (BUG-101, -393, -097, -119)
+Since review 42: 3 units (review 43 due).
