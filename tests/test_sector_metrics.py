@@ -100,6 +100,25 @@ def test_bank_efficiency_ratio_needs_the_net_interest_income_beside_the_revenue(
                              "noninterest_expense": 48.0})["efficiency_ratio"] is None
 
 
+def test_bank_efficiency_ratio_reads_no_revenue_below_the_net_interest_income():
+    # BUG-398: a revenue below the net interest income can't be the net revenue that holds it (code review 43:
+    # 6e9 beside 10e9 made 1.5, under the ratio bounds' 2.0); no ratio, as before BUG-101.
+    assert bank_metrics({"revenue": 6.0e9, "net_interest_income": 10.0e9,
+                         "noninterest_expense": 9.0e9})["efficiency_ratio"] is None
+    # A revenue the net interest income alone makes is one.
+    m = bank_metrics({"revenue": 10.0e9, "net_interest_income": 10.0e9, "noninterest_expense": 9.0e9})
+    assert m["efficiency_ratio"] == 0.9
+    # Beside a net interest income below zero (MS's FY2012, -$0.205B), the revenue stands.
+    m = bank_metrics({"revenue": 26.178e9, "net_interest_income": -0.205e9, "noninterest_expense": 20.0e9})
+    assert m["efficiency_ratio"] == pytest.approx(20.0 / 26.178)
+    # But no revenue at or below zero makes one, whatever the net interest income beside it.
+    assert bank_metrics({"revenue": -5.0, "net_interest_income": -10.0,
+                         "noninterest_expense": 48.0})["efficiency_ratio"] is None
+    # The two components stand whatever their sum (a noninterest loss), as before.
+    m = bank_metrics({"net_interest_income": 50.0, "noninterest_income": -10.0, "noninterest_expense": 30.0})
+    assert m["efficiency_ratio"] == 0.75
+
+
 def test_apply_sector_bank_adds_and_suppresses():
     metrics = {
         "roic": 0.20, "inventory_turnover": 5.0, "ebitda": 100.0,

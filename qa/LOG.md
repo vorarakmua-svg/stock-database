@@ -4097,3 +4097,13 @@ Result: BUG-062, BUG-394, BUG-396 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4671 passed, 2 skipped
 Commit: (this commit) fix(parser): a year's identity is read from filings on one basis (BUG-062, -394, -396); review 43
 Since review 43: 1 unit.
+
+## Iteration 266: 2026-11-29: fix (BUG-398, -399)
+Picked: the mc1 worker's small sets (review 43, M1/M3/M4); its BUG-397 set (with BUG-400) waits on the full measurement and the user.
+Did: the bank efficiency ratio's revenue fallback needs revenue >= NII; the filed-line comments say what `_filed` reads.
+- RED: RED 1 failed, 17 passed on HEAD's src; GREEN. Mutants mc1-b398 3/3, valid2-b101 4/4, valid2-b393 7/7 killed
+- 0 medians, verdicts, labels: applied without the user per the loop's rules.
+Result: BUG-398, BUG-399 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4672 passed, 2 skipped
+Commit: (this commit) fix(metrics): the bank revenue fallback needs revenue at or above NII; filed-line wording (BUG-398, -399)
+Since review 43: 2 units.

@@ -53,15 +53,16 @@ REQUIRED_BY_SECTOR: Dict[str, tuple] = {
 _BALANCE_TOL = 0.02
 _GROSS_PROFIT_TOL = 0.01
 
-# Lines no canonical field holds, which the identities read from the run's companyfacts as the year's annual report
-# gives them, where the record's figures alone miss: temporary equity between liabilities and equity
-# (``xbrl_parser.temporary_equity``, BUG-114), and a cost a filer deducts from revenue beside its cost of revenue to
-# reach gross profit: MO's excise taxes on products (BUG-115: $3.574B for 2024 beside its $6.077B cost of sales).
+# Lines no canonical field holds, which the identities read from the run's companyfacts as the latest annual report
+# giving the year's end gives them (``_filed``), where the record's figures alone miss: temporary equity between
+# liabilities and equity (``xbrl_parser.temporary_equity``, BUG-114), and a cost a filer deducts from revenue beside
+# its cost of revenue to reach gross profit: MO's excise taxes on products (BUG-115: $3.574B for 2024 beside its
+# $6.077B cost of sales).
 _OTHER_COST_OF_REVENUE = ("OtherCostOfOperatingRevenue",)
 # And managed care's medical costs, net of reinsurance (BUG-393): its gross profit is its premium and service revenue
 # less medical costs and its cost of revenue (cost of services). CNC's 10-K for 2023: $140.095B of contract revenue
 # less $118.894B of medical costs and $3.564B of cost of services is its $17.637B, where its revenue ($153.999B) also
-# holds premium tax revenue. Against the revenue or any revenue figure the year's 10-K gives.
+# holds premium tax revenue. Against the revenue or any revenue figure that annual report gives.
 _MEDICAL_COSTS = ("PolicyholderBenefitsAndClaimsIncurredNet", "PolicyholderBenefitsAndClaimsIncurredHealthCare")
 _REVENUE_TAGS = next(f.tags for f in CANONICAL_FIELDS if f.key == "revenue")
 
@@ -215,8 +216,8 @@ def assess_annual(annual: Dict[str, Dict[str, Any]],
         liabilities = _num(period, "total_liabilities")
         equity = _num(period, "total_equity")
         nci = _num(period, "minority_interest") or 0.0
-        # Where they miss, the temporary equity the year's 10-K gives between liabilities and equity counts too
-        # (BUG-114).
+        # Where they miss, the temporary equity the latest annual report giving the year's end gives between
+        # liabilities and equity counts too (BUG-114).
         liabilities_reported = source_tags.get("total_liabilities") != "derived"
         if (liabilities_reported and assets and liabilities is not None
                 and equity is not None and assets != 0):
@@ -233,8 +234,8 @@ def assess_annual(annual: Dict[str, Dict[str, Any]],
                             f"{' + temporary equity' if temporary else ''} ({right:,.0f}).", year)
                 )
 
-        # Gross profit consistency; where it misses, a cost line the year's 10-K deducts beside cost of revenue
-        # counts too (BUG-115).
+        # Gross profit consistency; where it misses, a cost line the latest annual report giving the year deducts
+        # beside cost of revenue counts too (BUG-115).
         revenue = _num(period, "revenue")
         cogs = _num(period, "cost_of_revenue")
         gross = _num(period, "gross_profit")

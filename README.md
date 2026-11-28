@@ -2167,11 +2167,11 @@ Every company is scored by a **sector-aware** data-quality pass
 (`src/validation/quality.py`) that checks required fields, accounting identities
 (Assets = Liabilities + Equity + non-controlling interest, Gross Profit = Revenue −
 COGS; where the record's figures miss, the lines no canonical field holds count too, read from the run's
-companyfacts as the year's 10-K gives them: temporary equity between liabilities and equity, redeemable
-non-controlling interests and preferred stock (S&P Global's $4.9B, BUG-114), and a cost deducted beside cost of
-revenue (Altria's excise taxes, BUG-115), or managed care's medical costs, from its revenue or any revenue figure
-the 10-K gives (Centene's premium and service revenue less medical costs and cost of services, BUG-393)), sign
-conventions, and year-over-year continuity. The result is stored under
+companyfacts as the latest annual report giving the year's end gives them: temporary equity between liabilities
+and equity, redeemable non-controlling interests and preferred stock (S&P Global's $4.9B, BUG-114), and a cost
+deducted beside cost of revenue (Altria's excise taxes, BUG-115), or managed care's medical costs, from its revenue
+or any revenue figure that report gives (Centene's premium and service revenue less medical costs and cost of
+services, BUG-393)), sign conventions, and year-over-year continuity. The result is stored under
 `data_quality` (score 0–100 + findings) and surfaced by `python diagnose.py TICKER`.
 
 ### Cross-sector coverage

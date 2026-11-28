@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 379
+**Open:** P0 0 · P1 0 · P2 1 · P3 30 · NEEDS-USER 0 · Decided: 8 · Verified: 381
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2696,15 +2696,17 @@ Found: the valid2 worker (iteration 264, `qa/evidence/valid2-investigation.txt`,
 Repro: UNH, ELV, CI, CVS store cost of revenue without medical costs, so derived gross profit is far too high and the gross-profit check passes. Stored gross margin vs Yahoo vs with medical costs (FY2025): UNH 88-90% / 20.0% / 18.5%; ELV 89-92% / 26.4% / 14.9%; CI 22-33% / 9.1% / 9.3%; CVS 39-45% / 13.7% / 13.8%. HUM tags no cost of revenue; MOH isn't cached.
 Expected: cost of revenue includes medical costs (benefits and claims) at managed-care filers.   Actual: product or service cost alone.
 ### BUG-398 [P3][VALID] The bank efficiency ratio's revenue fallback takes a revenue below the net interest income
-Status: OPEN
-Found: code review 43 (M1, M4) | Fixed: | Regression test:
+Status: VERIFIED (iteration 266)
+Found: code review 43 (M1, M4) | Fixed: (this commit) | Regression tests: tests/test_sector_metrics.py (1 new; valid2-b101 spec gains a negative-NII case); RED 1 failed, 17 passed on HEAD's src
 Repro: since BUG-101, where no noninterest income is filed, sector_metrics.bank_metrics divides by any positive revenue (sector_metrics.py:46-50); revenue 6e9 beside NII 10e9 and noninterest expense 9e9 gives 1.5, under the ratio-bounds limit 2.0. No stored bank has the shape. Also docs/superpowers/specs/2026-06-24-sector-aware-metrics-design.md:107 gives the formula without the fallback.
 Expected: the fallback only where revenue >= the net interest income.   Actual: any revenue above 0.
+Fix (iteration 266, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-verify-mine.txt`): sector_metrics.bank_metrics reads the revenue fallback only where revenue >= the net interest income; the design spec's formula (:107) updated. Scratch DBs of all 25 bank-sector filers, both trees: 485 annual, 1,871 quarterly, 1,719 TTM rows, 0 ratio moves, 0 rows of the refused shape.
 ### BUG-399 [P3][DOCS] The filed-line checks say "the year's 10-K" where they read the latest annual report giving the date
-Status: OPEN
-Found: code review 43 (M3) | Fixed: | Regression test:
+Status: VERIFIED (iteration 266)
+Found: code review 43 (M3) | Fixed: (this commit) | Regression tests: none (wording only)
 Repro: README.md:2170 and quality.py comments (:64, :218, :236) say the other cost of revenue, temporary equity and medical costs come from the year's 10-K; `_filed` reads the latest annual report giving that period end (a test pins it).
 Expected: the wording says what the code does.   Actual: it says the year's own 10-K.
+Fix (iteration 266, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-verify-mine.txt`): README (~:2170) and quality.py comments now say the latest annual report giving the year's end, as `_filed` reads.
 ### BUG-400 [P3][VALID] CCI's cost of revenue is a part (services only) since its restated filings
 Status: OPEN
 Found: the vintage1 worker (iteration 265, residual; BUG-393's kind) | Fixed: | Regression test:
