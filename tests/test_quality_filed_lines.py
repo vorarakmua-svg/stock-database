@@ -190,6 +190,16 @@ def test_medical_costs_that_dont_make_the_gross_profit_leave_it_flagged(facts):
     assert "gross_profit_mismatch" in _codes(assess_annual({"2023": _cnc()}, facts=facts))
 
 
+def test_a_cost_of_revenue_that_holds_the_medical_costs_makes_the_gross_profit_with_a_revenue_figure():
+    # BUG-397: the parser's cost of revenue holds CNC's medical costs (3.564B + 118.894B = 122.458B); its gross profit
+    # is its contract revenue less that.
+    year = _cnc(cost_of_revenue=122.458e9)
+    assert "gross_profit_mismatch" not in _codes(assess_annual({"2023": year}, facts=_cnc_facts()))
+    # Only beside medical costs the filing tags: another revenue figure alone explains no gross profit.
+    facts = _facts({"RevenueFromContractWithCustomerExcludingAssessedTax": [usd(140.095e9, *_CNC_YEAR, **_CNC_K10)]})
+    assert "gross_profit_mismatch" in _codes(assess_annual({"2023": year}, facts=facts))
+
+
 def _bx_facts():
     """BX's 10-K for 2025 as companyfacts: equity with and without its non-controlling interests, and its redeemable
     ones between liabilities and equity."""

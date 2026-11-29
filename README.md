@@ -2606,6 +2606,15 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   $35.553B, beside the $36.212B its balance sheets gave with their equity). Revenue stays the latest
   report's, which restates its income statement whole. Other fields, and the quarters, are read field
   by field.
+- **Cost of revenue with its direct cost lines.** Where a filing tags, for a period, one cost of revenue
+  figure beside managed care's medical costs (net of reinsurance) or a lessor's direct costs of its leased
+  property, and its total costs for the period (`CostsAndExpenses`, `BenefitsLossesAndExpenses`: its revenue
+  less them makes its operating or pre-tax income) hold them together, the cost of revenue is their sum, in every
+  record (annual, quarterly, vintage, as-of): UnitedHealth's FY2025 cost of products sold ($50.7B) with its
+  medical costs ($314.0B), a gross margin of 18.5% for the 88.7% the products alone made (BUG-397); Crown
+  Castle's services cost with its site rental costs (BUG-400). Two cost figures in one filing (one may hold the
+  lines already), or a sum above that total, are left as filed. The gross-profit check then reads managed care's
+  gross profit from a revenue figure less that cost of revenue (Centene's premium and service revenue).
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

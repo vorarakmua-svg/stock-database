@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 30 · NEEDS-USER 0 · Decided: 8 · Verified: 381
+**Open:** P0 0 · P1 0 · P2 0 · P3 29 · NEEDS-USER 0 · Decided: 8 · Verified: 383
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2691,10 +2691,11 @@ Repro: since BUG-392 YUM FY2015 revenue reads the 2017 10-K's restated 6.418B (a
 Expected: one filing's figures for the year.   Actual: per-field latest values from filings on different bases.
 Fix (iteration 265, `qa/evidence/vintage1-investigation.txt`, `qa/evidence/vintage1-verify-mine.txt`): with BUG-062 (see its Fix paragraph).
 ### BUG-397 [P2][VALID] Managed care's gross margin leaves out its medical costs: UNH 88-90%, ELV 89-92% (Yahoo 20.0%, 26.4%)
-Status: OPEN (needs the user: moves gross margins, Piotroski gross_margin_up, Beneish GMI, the gross_margin_decline warning)
-Found: the valid2 worker (iteration 264, `qa/evidence/valid2-investigation.txt`, BUG-393's alternative) | Fixed: | Regression test:
+Status: VERIFIED (iteration 267; applied at the user's decision, 2026-11-29)
+Found: the valid2 worker (iteration 264, `qa/evidence/valid2-investigation.txt`, BUG-393's alternative) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py (new), tests/test_quality_filed_lines.py; RED 9 failed, 33 passed on HEAD's src
 Repro: UNH, ELV, CI, CVS store cost of revenue without medical costs, so derived gross profit is far too high and the gross-profit check passes. Stored gross margin vs Yahoo vs with medical costs (FY2025): UNH 88-90% / 20.0% / 18.5%; ELV 89-92% / 26.4% / 14.9%; CI 22-33% / 9.1% / 9.3%; CVS 39-45% / 13.7% / 13.8%. HUM tags no cost of revenue; MOH isn't cached.
 Expected: cost of revenue includes medical costs (benefits and claims) at managed-care filers.   Actual: product or service cost alone.
+Fix (iteration 267, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-b397-verify-mine.txt`): option A at the user's decision (A1 medical costs only, A2 skip insurers, C no-cost filers, and keeping product cost for inventory turnover were offered; the user accepted the turnover move). xbrl_parser._cost_lines_in_cost_of_revenue (in _filer_facts, so every view reads it): per filing and period, where the filing tags one cost-of-revenue figure, a direct cost line above zero (medical costs: PolicyholderBenefitsAndClaimsIncurredNet, else ...HealthCare; a lessor's DirectCostsOfLeasedAndRentedPropertyOrEquipment), and a costs total (CostsAndExpenses, BenefitsLossesAndExpenses) holding the cost and the lines, with revenue less that total its operating or pre-tax income (_AGREE), the cost of revenue holds the lines. No sector list. quality's BUG-393 check also takes a revenue figure less the record's cost alone (its cost + medical costs branch now needed by no record; kept). All-filer census (504): 1,432 records at 9 filers (UNH, ELV, CI, CVS, CNC, CCI, AMT, SBAC, L), only cost_of_revenue and gross_profit. Gross margin latest year: UNH 88.7% -> 18.5% (Yahoo 20.0%), CI 21.8% -> 9.3% (9.1%), CVS 45.0% -> 13.8% (13.7%), ELV 89.4% -> 14.9% (Yahoo 26.4%, off its own statement), CCI 97.3% -> 74.1% (73.7%). On DB copies over 502: 0 medians, verdicts, owner-earnings verdicts, labels; Piotroski UNH 7->6, ELV 6->5, CVS 7->6; UNH composite 68 -> 66; gross_margin_decline new at UNH, ELV; Beneish small; inventory_turnover 22 rows (UNH FY2025 15.3 -> 110.5). Residuals: HUM tags no cost of revenue (option C needs a SIC gate); SBAC Q4 2009 more negative (-0.050B -> -0.134B).
 ### BUG-398 [P3][VALID] The bank efficiency ratio's revenue fallback takes a revenue below the net interest income
 Status: VERIFIED (iteration 266)
 Found: code review 43 (M1, M4) | Fixed: (this commit) | Regression tests: tests/test_sector_metrics.py (1 new; valid2-b101 spec gains a negative-NII case); RED 1 failed, 17 passed on HEAD's src
@@ -2708,10 +2709,11 @@ Repro: README.md:2170 and quality.py comments (:64, :218, :236) say the other co
 Expected: the wording says what the code does.   Actual: it says the year's own 10-K.
 Fix (iteration 266, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-verify-mine.txt`): README (~:2170) and quality.py comments now say the latest annual report giving the year's end, as `_filed` reads.
 ### BUG-400 [P3][VALID] CCI's cost of revenue is a part (services only) since its restated filings
-Status: OPEN
-Found: the vintage1 worker (iteration 265, residual; BUG-393's kind) | Fixed: | Regression test:
+Status: VERIFIED (iteration 267; applied at the user's decision, 2026-11-29)
+Found: the vintage1 worker (iteration 265, residual; BUG-393's kind) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py (new), tests/test_quality_filed_lines.py; RED 9 failed, 33 passed on HEAD's src
 Repro: CCI FY2023-25 cost_of_revenue reads the restated filing's services-only cost (107M, 304M), as FY2025 did before BUG-062's fix; its gross margin reads far too high. CCI Piotroski 6 -> 5 moved with it.
 Expected: the whole cost of revenue (site rental and services).   Actual: the services part.
+Fix (iteration 267, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-b397-verify-mine.txt`): with BUG-397 (a lessor's direct costs): CCI FY2023-25 cost of revenue 1.265/1.090/1.105B; FY2020-22 keep the filings' whole cost; AMT FY2007-19, SBAC FY2008 too. CCI's Piotroski 6 -> 5 stays (FY2025 74.1% below FY2024 75.6%).
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

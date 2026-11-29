@@ -247,10 +247,12 @@ def assess_annual(annual: Dict[str, Dict[str, Any]],
             if missed:
                 medical = _filed(facts, _MEDICAL_COSTS, period.get("period_end"), year=True)
                 if medical is not None:
+                    # Beside the cost of revenue, or in it where the filing's statement shows them beside it
+                    # (``xbrl_parser._cost_lines_in_cost_of_revenue``, BUG-397).
                     figures = [revenue] + [_filed(facts, (tag,), period.get("period_end"), year=True)
                                            for tag in _REVENUE_TAGS]
-                    missed = not any(figure is not None and abs(gross - (figure - cogs - medical)) / abs(revenue)
-                                     <= _GROSS_PROFIT_TOL for figure in figures)
+                    missed = not any(figure is not None and abs(gross - (figure - cost)) / abs(revenue)
+                                     <= _GROSS_PROFIT_TOL for figure in figures for cost in (cogs + medical, cogs))
             if missed:
                 report.findings.append(
                     Finding(LOW, "gross_profit_mismatch",

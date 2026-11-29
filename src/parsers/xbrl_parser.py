@@ -349,6 +349,75 @@ def _noncontrolling_interest_derived(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     return {**us_gaap, _NCI: {**body, "units": {**units, "USD": units.get("USD", []) + list(derived.values())}}}
 
 
+#: The direct cost lines an income statement can show beside its cost of revenue, each the cost of a part of its
+#: revenue, and each group's first tag with a figure counts (``_cost_lines_in_cost_of_revenue``): managed care's
+#: medical costs, net of reinsurance (the gross figure is before it), the cost of its premiums (BUG-397); a lessor's
+#: direct costs of its leased property, the cost of its rental revenue (BUG-400).
+_COST_LINES = (("PolicyholderBenefitsAndClaimsIncurredNet", "PolicyholderBenefitsAndClaimsIncurredHealthCare"),
+               ("DirectCostsOfLeasedAndRentedPropertyOrEquipment",))
+#: An income statement's total costs, which its revenue less makes its operating income, or its income before taxes
+#: where interest expense is among them.
+_COSTS_TOTALS = ("CostsAndExpenses", "BenefitsLossesAndExpenses")
+
+
+def _cost_lines_in_cost_of_revenue(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+    """*us_gaap* with each cost-of-revenue fact holding the direct cost lines (``_COST_LINES``) its filing tags for
+    its period, where the filing's income statement shows them beside it: its total costs for the period
+    (``_COSTS_TOTALS``), which a revenue figure it tags for the period less makes its operating income or its
+    pre-tax income (within ``_AGREE``), hold the cost of revenue and the lines together, and the cost of revenue is
+    one figure. UNH's 10-K for 2025 tags its cost of products sold ($50.655B) as cost of revenue beside medical costs
+    of $313.995B, its total costs of $428.603B holding both ($447.567B of revenue less them its $18.964B of earnings
+    from operations), so its gross margin read 88.7% for 18.5% (BUG-397; Yahoo's 20.0%). CCI's 10-K for 2025 tags
+    its services cost ($0.113B) beside its site rental costs of operations ($0.992B), in costs and expenses of
+    $2.189B (BUG-400). A cost of revenue that already holds the lines can make more than the total with them again,
+    and is left as filed; so is one where the filing tags two cost figures (CCI's 10-K of 2023 its services cost of
+    $0.448B beside its whole cost of operations, $1.927B, for 2020), either of which may hold them. Every figure is
+    the filing's, so each view reads the sum as filed: the annual record, the quarters, each vintage and as-of
+    record."""
+    def tagged(tags: Iterable[str]) -> Dict[Tuple[Any, Any, Any], List[float]]:
+        figures: Dict[Tuple[Any, Any, Any], List[float]] = defaultdict(list)
+        for tag in tags:
+            for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+                if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
+                    figures[_fact_key(entry)].append(float(entry["val"]))
+        return figures
+
+    def first(tags: Tuple[str, ...]) -> Dict[Tuple[Any, Any, Any], float]:
+        by_key: Dict[Tuple[Any, Any, Any], float] = {}
+        for tag in tags:
+            for key, figures in tagged((tag,)).items():
+                by_key.setdefault(key, figures[0])
+        return by_key
+
+    cost_tags = _FIELDS["cost_of_revenue"].tags
+    costs, totals = tagged(cost_tags), tagged(_COSTS_TOTALS)
+    revenues = tagged(_FIELDS["revenue"].tags)
+    incomes = tagged(_FIELDS["operating_income"].tags + _FIELDS["pretax_income"].tags)
+    lines = [first(group) for group in _COST_LINES]
+    added: Dict[Tuple[Any, Any, Any], float] = {}
+    for key, figures in costs.items():
+        if any(not _agree(figure, figures[0]) for figure in figures):
+            continue
+        extra = sum(line[key] for line in lines if line.get(key, 0.0) > 0)
+        with_lines = figures[0] + extra
+        if extra and any((with_lines <= total or _agree(with_lines, total))
+                         and any(_agree(revenue - total, income) for revenue in revenues.get(key, ())
+                                 for income in incomes.get(key, ()))
+                         for total in totals.get(key, ())):
+            added[key] = extra
+    if not added:
+        return us_gaap
+    summed = dict(us_gaap)
+    for tag in cost_tags:
+        units = us_gaap.get(tag, {}).get("units", {})
+        if "USD" in units:
+            summed[tag] = {**us_gaap[tag], "units": {**units, "USD": [
+                {**entry, "val": entry["val"] + added[_fact_key(entry)]}
+                if _fact_key(entry) in added and isinstance(entry.get("val"), (int, float)) else entry
+                for entry in units["USD"]]}}
+    return summed
+
+
 def _net_outflows_as_paid(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     """*us_gaap* with its net outflows (``SIGN_NET``: acquisitions, net of the cash acquired)
     as paid: positive a payment, negative cash brought in, as the taxonomy has them. A filing
@@ -1602,9 +1671,11 @@ def _sector_tags_set_aside(us_gaap: Dict[str, Any], sector: Optional[str]) -> Di
 
 def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None) -> Dict[str, Any]:
     """A filer's us-gaap facts as the extractions of *view* read them, in this order: its dollar filings' less the tags
-    its *sector* doesn't have read (``_sector_tags_set_aside``), with the non-controlling interests a filing gives only
-    as the difference of its two equities (``_noncontrolling_interest_derived``), the balance-sheet-only tags on their
-    balance sheets' dates, and long-term debt's on its filing's (where it tags its balance sheet,
+    its *sector* doesn't have read (``_sector_tags_set_aside``), with the direct cost lines a filing's income
+    statement shows beside its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
+    interests a filing gives only as the difference of its two equities (``_noncontrolling_interest_derived``), the
+    balance-sheet-only tags on their balance sheets' dates, and long-term debt's on its filing's (where it tags its
+    balance sheet,
     ``_debt_on_balance_sheet_dates``), less the total with restricted cash where a filing's cash equivalents and
     restricted cash make it up, less Cash where it is a part of a total without restricted cash, net
     outflows as paid, a DebtCurrent that is the filing's total debt set aside (``_debt_current_totals_set_aside``),
@@ -1620,8 +1691,8 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     beside the current figures they hold (``_totals_beside_current_debt_set_aside``)."""
     totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_current_totals_set_aside(_net_outflows_as_paid(
         _cash_parts_set_aside(_cash_totals_set_aside(_debt_on_balance_sheet_dates(_on_balance_sheet_dates(
-            _noncontrolling_interest_derived(_dollar_filings(_sector_tags_set_aside(
-                facts.get("facts", {}).get("us-gaap", {}), sector)))))))))))
+            _noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(_dollar_filings(_sector_tags_set_aside(
+                facts.get("facts", {}).get("us-gaap", {}), sector))))))))))))
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(
         _current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined, held_by_totals)))),

@@ -4107,3 +4107,13 @@ Result: BUG-398, BUG-399 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4672 passed, 2 skipped
 Commit: (this commit) fix(metrics): the bank revenue fallback needs revenue at or above NII; filed-line wording (BUG-398, -399)
 Since review 43: 2 units.
+
+## Iteration 267: 2026-11-29: fix (BUG-397, -400), the user's decision
+Picked: BUG-397 (P2) with BUG-400; measured on all 502 first (the user's measure-first), then the user chose option A and accepted the inventory-turnover move.
+Did: a cost of revenue holds the direct cost lines (medical costs, a lessor's direct costs) its filing's total costs and income prove.
+- RED: RED 9 failed, 33 passed on HEAD's src; GREEN. Mutants mc1-b397 15/15, requoted 3/3 (m393 x2, m063 stale by this fix), vintage1 19/19 killed
+- User approved: 0 medians, verdicts, labels; Piotroski UNH/ELV/CVS -1, UNH composite 68 -> 66, gross_margin_decline new at UNH/ELV.
+Result: BUG-397, BUG-400 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4689 passed, 2 skipped
+Commit: (this commit) fix(parser): cost of revenue holds the medical and direct costs its filing proves (BUG-397, -400)
+Since review 43: 3 units (review 44 due).
