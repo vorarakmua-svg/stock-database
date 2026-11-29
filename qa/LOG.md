@@ -4124,3 +4124,13 @@ Did: 0 Critical; 2 Important, both with 0 stored cases (BUG-401 BUG-397 double s
 Result: 5 filed; the loop stops here at the user's request.
 Commit: (this commit) qa: code review 44 (BUG-401..405)
 Since review 44: 0 units.
+
+## Iteration 269: 2026-11-29: fix (BUG-265); BUG-266, -298 closed; BUG-263 to the user
+Picked: the val3 worker's second round (VAL seams).
+Did: a split two found splits multiply to is no third split (CPRT); DD and ROL already fixed at HEAD; KDP's predecessor years built and measured (A/B/C) for the user.
+- RED: RED 3 failed, 2 passed on HEAD's src; GREEN. Mutants val3-b265 5/5, shares1 25/25 killed
+- 0 medians, verdicts, owner-earnings verdicts, labels for BUG-265: applied without the user per the loop's rules. New BUG-406 (KDP history pairs two companies).
+Result: BUG-265, BUG-266, BUG-298 VERIFIED; BUG-263 NEEDS-USER. The loop stops here at the user's request.
+Gates: ruff clean; mypy clean (84 files); pytest 4694 passed, 2 skipped
+Commit: (this commit) fix(parser): two splits between one pair of filings are no third split (BUG-265)
+Since review 44: 1 unit.

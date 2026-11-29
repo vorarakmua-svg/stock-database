@@ -2097,7 +2097,20 @@ def _split_restatements(us_gaap: Dict[str, Any]) -> List[Tuple[str, str, float]]
                 break
         else:
             splits.append([before, after, ratio, 1, int(count)])
-    return [(before, after, ratio) for before, after, ratio, figures, counts in splits if figures >= 2 and counts]
+    found = [(before, after, ratio) for before, after, ratio, figures, counts in splits if figures >= 2 and counts]
+    # Two filings' views of a period with two splits between them are their product apart (CPRT's FY2022 and FY2023
+    # 10-Ks, 4x across its 2:1s of 2022 and 2023): that is no third split where those two show apart (BUG-265).
+    return [split for split in found if not _composite(split, [other for other in found if other is not split])]
+
+
+def _composite(split: Tuple[str, str, float], others: Sequence[Tuple[str, str, float]]) -> bool:
+    """Whether two or more of *others* (splits as ``_split_restatements`` gives them), each in a window overlapping
+    *split*'s, multiply to its ratio: then *split* is those splits read across both windows at once."""
+    before, after, ratio = split
+    inside = [other_ratio for other_before, other_after, other_ratio in others
+              if other_before < after and before < other_after]
+    return any(abs(math.prod(run) / ratio - 1.0) <= 1e-9
+               for size in range(2, len(inside) + 1) for run in combinations(inside, size))
 
 
 def _first_filed(us_gaap: Dict[str, Any], field: Any) -> Dict[Tuple[str, Any, Any, float], str]:

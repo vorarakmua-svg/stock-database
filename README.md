@@ -2334,7 +2334,10 @@ numbers SEC filings report:
   `financials_annual` has them, before Q4 is derived. The parser reads the splits from
   the filings themselves: figures that two filings give for the same period at a split's
   ratio, a count among them (Alphabet's 20:1 of 2022 restated one count and seven of its
-  EPS, BUG-105). A figure a later filing repeats under the same tag is on the basis of the
+  EPS, BUG-105). Two filings with two splits between them give a period's figures their
+  product apart, which is no third split where the two show apart (Copart's FY2022 and
+  FY2023 10-Ks, 4× across its 2:1s of 2022 and 2023, put its FY2021-22 quarters at 16×
+  their count, BUG-265). A figure a later filing repeats under the same tag is on the basis of the
   filing that first gave it (Intuitive Surgical's FY2021 10-K tags its 2020 quarters' EPS as
   first filed, before its 3:1 split), unless that filing falls between the split's last filing
   on the old basis and its first on the new, or the split moves the figure by half a cent or

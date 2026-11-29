@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 34 · NEEDS-USER 0 · Decided: 8 · Verified: 383
+**Open:** P0 0 · P1 0 · P2 0 · P3 31 · NEEDS-USER 1 · Decided: 8 · Verified: 386
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2018,11 +2018,12 @@ Repro: `qa/oracle/history_vs_yahoo.py` on the 502: market cap at the 2014-07-02 
 Expected: continuous within 10%.   Actual: x0.901.
 
 ### BUG-298 [P3][VAL] ROL's quarters before 2013 sit about 0.66x their true count: a derived fourth quarter hides its 2015 seam
-Status: OPEN
+Status: VERIFIED (iteration 269; fixed by e88639d, BUG-105; the live DB after its next collection)
 Found: iteration 127 (BUG-248's measurement) | Fixed: | Regression test:
 Repro: a derived fourth quarter of 435M splits the 2015 3:2 seam across two jumps (2.978, then 0.504), so the split stays unused. The quarters before 2013 read about 0.66x a filing-based count, and 2013-12 1.985x.
 Expected: the filing-based count.   Actual: as above.
 
+Close (iteration 269, `qa/evidence/val3-investigation.txt` (second round)): e88639d detects ROL's 2015 3:2 split (bisect: its parent stores 434.86M for 2013 Q4, it 218.81M); at HEAD ROL's history counts match the filings within 0.6% for FY2010-25. The live DB (collected 2026-11-20) keeps the old figures until re-collected.
 ### BUG-299 [P3][VALID] D&A sets a total aside against AdjustmentForAmortization where that is broader than the amortization of intangibles: ALL's FY2021 vintage $1.69B for $1.09B
 Status: VERIFIED (iteration 259; fixed earlier by 5efa1be, BUG-274)
 Found: code review 23 (`qa/evidence/review23.txt`, Minor 1) | Fixed: 5efa1be | Regression tests: tests/test_xbrl_parser.py::test_a_total_that_holds_the_intangibles_amortization_stays_beside_a_broader_cash_flow_figure
@@ -2739,6 +2740,11 @@ Status: OPEN
 Found: code review 44 (M4; predates BUG-397, `qa/evidence/review44.txt`) | Fixed: | Regression test:
 Repro: SBAC FY2009-12 cost_of_revenue about 0.19M, a stray CostOfRevenue figure beside CostOfGoodsAndServicesSold of 180-199M, so gross margin reads about 100%; this, not two cost figures, makes SBAC Q4 2009 -0.134B (mc1-investigation.txt's explanation is wrong). BUG-392's kind, for cost of revenue.
 Expected: the cost figure the statement proves.   Actual: the stray part.
+### BUG-406 [P3][VAL] KDP's valuation history pairs Keurig's share count with Dr Pepper Snapple's price for 2017-11 to 2018-06
+Status: OPEN
+Found: the val3 worker (iteration 269, beyond BUG-263) | Fixed: | Regression test:
+Repro: KDP valuation_history 2017-11..2018-06 reads market caps of $71-96B and P/E 85-236 (DPS was worth about $17-19B): Keurig's post-merger count on DPS's pre-merger price. The eight months are in KDP's 121-month window and reach its historical value; none of BUG-263's options touches them.
+Expected: count and price of one company per month.   Actual: two companies'.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
@@ -2824,11 +2830,12 @@ Expected: a real split folds whatever the year's earnings did.   Actual: such a 
 
 Fix (iteration 228, `qa/evidence/bug264-investigation.txt`; applied at the user's decision, 2026-11-25, for DD's label): one split history (`inputs.split_history`) for the annual and quarterly paths: Yahoo's split_events plus the splits the filings record (`_restated_splits`: consecutive 10-K vintages of a year whose count moved by a simple ratio of 3:2 or more within 1%, EPS marked, net income held, not explained by a declared split). Yahoo's non-split factor nearest such a ratio between those filings is split into the split and the spin-off remainder (BUG-379). Quarters fold an undeclared seam on the marks plus the implied count plus the trailing year's net income held (BUG-264). Post-filing factors: simple splits apply; of the others, the subset nearest a Yahoo count within 1.25x, none without a count (BUG-050). `_restated_between` takes MAX_SPLIT_RATIO (BUG-270). BUG-024 was fixed in iteration 42; tests added. Filings' splits found: DD 1:3, HLT 1:3, LDOS 1:4, MSI 1:7, WTW 2.649:1 (read 3:8), EXE 1:200, HWM 1:3. DB copies: 0 medians, verdicts, owner-earnings verdicts; DD historical value 133.14 -> 139.45, label above -> near; HLT DDM base 7.50 -> 7.66, historical value within far above; 654 valuation_history rows (market caps before the mixed-factor days corrected, e.g. DD 2016-11 $22.46B -> $61.98B). Oracles agree with the code's split history; valuation oracle L2 loses HLT lynch (the oracle's own error).
 ### BUG-263 [P3][VAL] KDP's per-share history splices Dr Pepper Snapple's FY2015-16 onto Keurig's figures, so its 10-year CAGRs compare two companies
-Status: OPEN
+Status: NEEDS-USER (iteration 269: options A/B/C measured; ECHO alike?)
 Found: iteration 114 (BUG-247's fix, section 11c) | Fixed: | Regression test:
 Repro: KDP's FY2015-16 are Dr Pepper Snapple's figures on its own shares, FY2017 on are Keurig's, the accounting acquirer of the 2018 reverse merger. Since BUG-247 the seam no longer folds, by a thin margin (net income 2.24x against a 2.06x bound), but the 10-year CAGRs still compare DPS's 2015 with KDP's 2025 (-9.4% a year), and a reverse merger whose two companies earned alike would still fold.
 Expected: the predecessor's years left out of the per-share series, as a private count's are (a design choice).   Actual: a splice.
 
+Options (iteration 269, `qa/evidence/val3-investigation.txt` (second round); set built: `val3\out\b263`, option A, oracle diff first): a later 10-K's view of a year is another company's when count and revenue each moved >1.25x and net income didn't hold as under a split; earlier years are marked predecessor (all 502: ECHO, JCI, KDP, TMUS; in window KDP FY2015-16, ECHO FY2015-20). A: scores drop predecessor per-share figures; 0 valuation moves; composites KDP 60->62, ECHO 22->15, CMI/CPAY/FICO/META +2, PPG -2, KHC industry -2. B: A + valuations ignore them: KDP Lynch 7.65 -> 22.95, 0 medians/verdicts. C: drop the years: KDP median base 25.39 -> 22.95 (still expensive), DCF 26.32 -> 16.97, owner-earnings cheap -> N/A; FSLR, SBUX composites -2. RED 15 failed; GREEN 15; mutants 14/14.
 ### BUG-264 [P3][VAL] The valuation history's undeclared split rule has neither the net-income test nor the implied-count test the fiscal years have
 Status: VERIFIED (iteration 228)
 Found: iteration 114 (BUG-247's fix, section 11d) | Fixed: (this commit) | Regression tests: tests/test_valuation_inputs.py, test_valuation_history_inputs.py, test_valuation_oracle_seam.py; 29 failing first
@@ -2837,17 +2844,19 @@ Expected: a quarterly rule that tells an issuance from a split.   Actual: the ma
 
 Fix (iteration 228, `qa/evidence/bug264-investigation.txt`; applied at the user's decision, 2026-11-25, for DD's label): one split history (`inputs.split_history`) for the annual and quarterly paths: Yahoo's split_events plus the splits the filings record (`_restated_splits`: consecutive 10-K vintages of a year whose count moved by a simple ratio of 3:2 or more within 1%, EPS marked, net income held, not explained by a declared split). Yahoo's non-split factor nearest such a ratio between those filings is split into the split and the spin-off remainder (BUG-379). Quarters fold an undeclared seam on the marks plus the implied count plus the trailing year's net income held (BUG-264). Post-filing factors: simple splits apply; of the others, the subset nearest a Yahoo count within 1.25x, none without a count (BUG-050). `_restated_between` takes MAX_SPLIT_RATIO (BUG-270). BUG-024 was fixed in iteration 42; tests added. Filings' splits found: DD 1:3, HLT 1:3, LDOS 1:4, MSI 1:7, WTW 2.649:1 (read 3:8), EXE 1:200, HWM 1:3. DB copies: 0 medians, verdicts, owner-earnings verdicts; DD historical value 133.14 -> 139.45, label above -> near; HLT DDM base 7.50 -> 7.66, historical value within far above; 654 valuation_history rows (market caps before the mixed-factor days corrected, e.g. DD 2016-11 $22.46B -> $61.98B). Oracles agree with the code's split history; valuation oracle L2 loses HLT lynch (the oracle's own error).
 ### BUG-265 [P3][VAL] CPRT's quarterly history folds two undeclared seams on the marks, 16.06x and 0.2506x, that look like a count glitch
-Status: OPEN
-Found: iteration 114 (BUG-247's fix, section 11e) | Fixed: | Regression test:
+Status: VERIFIED (iteration 269)
+Found: iteration 114 (BUG-247's fix, section 11e) | Fixed: (this commit) | Regression tests: tests/test_split_composites.py (5 new); RED 3 failed, 2 passed on HEAD's src
 Repro: CPRT's valuation history folds 2020-07-31 to 2020-10-31 by 16.06x (EPS 0.69 to 0.051875) and 2022-04-30 to 2022-10-31 by 0.2506x, netting about 4x. They look like a derived quarter's or a count's glitch rather than splits (M5-6's C3 found CPRT fragile too; see BUG-248).
 Expected: CPRT's quarters on one basis by its declared splits.   Actual: two folds by unexplained ratios.
 
+Fix (iteration 269, `qa/evidence/val3-investigation.txt` (second round), `qa/evidence/val3-b265-verify-mine.txt`): the cause was the parser, not the history: `_split_restatements` read CPRT's FY2022 and FY2023 10-Ks (4x apart across its two 2:1s) as a third 4:1 split, so FY2021-22 quarters stored 16x their count. `_composite` drops a found split whose ratio two or more other found splits in overlapping windows multiply to. Census of 502: only CPRT (splits found 154 -> 153); quarters 943-951M; look-ahead 0. On DB copies: 0 medians, verdicts, owner-earnings verdicts, labels; CPRT historical value 51.14 -> 51.07 (still far below), P/S 45.67 -> 45.52; 195 valuation_history rows.
 ### BUG-266 [P3][VAL] A seam folded on the marks folds by its own ratio, drift included: DD's quarters before 2017 Q1 sit about 8.7% off the 1:3 basis
-Status: OPEN
+Status: VERIFIED (iteration 269; fixed by 81d5af4, BUG-262/264; the general rule WONTFIX)
 Found: iteration 114 (BUG-247's fix, section 11f) | Fixed: | Regression test:
 Repro: the marks fold DD's 2017 Q1 seam by its own ratio, 0.3624 = 1/3 x 1.087: Dow's count drift rides along with the 1:3, so DD's earlier quarters sit about 8.7% off its basis. Pre-existing, and shared by both paths' undeclared rule.
 Expected: the split's own ratio, the drift left in the counts.   Actual: the seam's whole ratio.
 
+Close (iteration 269, `qa/evidence/val3-investigation.txt` (second round)): 81d5af4 folds DD's seam by the 1:3 its filings record, leaving the 8.7% drift in the counts; pinned by test_valuation_history_inputs.py::test_a_quarterly_seam_folds_by_the_split_the_filings_record. Folding an undeclared seam by "the split's own ratio" can't be read from the seam alone (DD's 0.3624 would read 4:11). Seven seams still fold by their own ratio: six pre-listing share conversions (BE x2, DASH, MRNA, TWLO, XYZ), right; one harmless HBAN units glitch.
 ### BUG-267 [P2][VALID] BUG-159's combined current debt regresses short-term debt the filings decide: ICE FY2015 $9.90B for $7.31B, HWM FY2019, PEP's quarters, NEE's checkpoints, XEL's vintage
 Status: VERIFIED (iteration 117)
 Found: code review 21 (opus, 9f536a4..d5e6ec2; `qa/evidence/review21.txt` I-1 to I-5) | Fixed: (this commit) | Regression tests: tests/test_xbrl_parser.py::test_a_year_end_checkpoint_counts_the_paper_once_beside_a_later_10ks_borrowings_and_maturities (a), ::test_one_line_tagged_as_borrowings_paper_and_maturities_is_counted_once, ::test_a_line_of_credit_tagged_three_ways_is_counted_once_in_a_quarter (b), ::test_a_later_10ks_borrowings_that_are_its_maturities_outrank_an_earlier_10ks_combination (c), ::test_a_quarter_takes_only_its_latest_annual_reports_word (d), ::test_a_later_10ks_verdict_doesnt_reach_an_earlier_10ks_vintage (e), ::test_borrowings_the_current_liabilities_cant_hold_beside_the_maturities_hold_them, and 19 more (26 in all)
