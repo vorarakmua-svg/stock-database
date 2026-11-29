@@ -4117,3 +4117,10 @@ Result: BUG-397, BUG-400 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4689 passed, 2 skipped
 Commit: (this commit) fix(parser): cost of revenue holds the medical and direct costs its filing proves (BUG-397, -400)
 Since review 43: 3 units (review 44 due).
+
+## Iteration 268: 2026-11-29: code review 44
+Picked: code review 44 (scope dade07d..e4a6b11, `qa/evidence/review44.txt`).
+Did: 0 Critical; 2 Important, both with 0 stored cases (BUG-401 BUG-397 double sum, BUG-402 BUG-062 drops a BUG-061 repair); Minors BUG-403 (provenance), BUG-404 (docs), BUG-405 (SBAC stray cost, pre-existing).
+Result: 5 filed; the loop stops here at the user's request.
+Commit: (this commit) qa: code review 44 (BUG-401..405)
+Since review 44: 0 units.

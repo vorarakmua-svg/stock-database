@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 29 · NEEDS-USER 0 · Decided: 8 · Verified: 383
+**Open:** P0 0 · P1 0 · P2 0 · P3 34 · NEEDS-USER 0 · Decided: 8 · Verified: 383
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2714,6 +2714,31 @@ Found: the vintage1 worker (iteration 265, residual; BUG-393's kind) | Fixed: (t
 Repro: CCI FY2023-25 cost_of_revenue reads the restated filing's services-only cost (107M, 304M), as FY2025 did before BUG-062's fix; its gross margin reads far too high. CCI Piotroski 6 -> 5 moved with it.
 Expected: the whole cost of revenue (site rental and services).   Actual: the services part.
 Fix (iteration 267, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-b397-verify-mine.txt`): with BUG-397 (a lessor's direct costs): CCI FY2023-25 cost of revenue 1.265/1.090/1.105B; FY2020-22 keep the filings' whole cost; AMT FY2007-19, SBAC FY2008 too. CCI's Piotroski 6 -> 5 stays (FY2025 74.1% below FY2024 75.6%).
+### BUG-401 [P3][VALID] _cost_lines_in_cost_of_revenue adds a line twice when the cost of revenue already holds it (BUG-397 regression)
+Status: OPEN
+Found: code review 44 (I1, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Repro: xbrl_parser.py:403 skips a cost already holding the lines only when the line exceeds all other costs together; the docstring (:372-373) and README:2615 say such a cost is left as filed. Synthetic: cost 100 holding a line of 30, total 160, GrossProfit = revenue - 100 tagged: reads 130. CCI's 2024 10-K (FY2023 CostOfRevenue 1.935B holding site rental 1.664B, total 4.612B) is one tag away: without its services tag it reads 3.599B. 0 stored records wrong (49 keys tagging GrossProfit all match).
+Expected: no sum where the filing's own GrossProfit = revenue - the cost alone; docs as the code.   Actual: summed again.
+### BUG-402 [P3][VALID] _read_together can undo a BUG-061 repair and drop its warning (BUG-062 regression)
+Status: OPEN
+Found: code review 44 (I2, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Repro: xbrl_parser.py:3243-3256: a x1000 mis-scaled FY2016 cost (60e12) in a 10-K that also restates revenue 100B -> 95B reads 6e13 with no warning on e4a6b11 (dade07d keeps the repair); same path for gross profit, liabilities, equity, minority interest, and the quarterly ladder (:2474-2476) reads repairs from the annual record. 0 cases in 504 cached files.
+Expected: a repaired figure is re-read as repaired, or keeps its repair.   Actual: the raw mis-scaled figure, repair note dropped.
+### BUG-403 [P3][STORE] After _read_together replaces or drops figures, a year's filed_date/form can name a filing none of its figures come from
+Status: OPEN
+Found: code review 44 (M1, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Repro: MSFT FY2016 filed_date 2018-08-03 while every figure comes from the 2017-08-02 filing. Provenance only.
+Expected: the filing its figures come from.   Actual: the dropped figure's filing.
+### BUG-404 [P3][DOCS] README on BUG-062/397: "revenue stays the latest report's" and "every view reads the sum as filed"
+Status: OPEN
+Found: code review 44 (M2, M3, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Repro: README:2606 says revenue stays the latest report's (it is tag rank, then the latest: SNPS FY2022); the BUG-397 docs say every view reads the sum as filed, but a quarter can pair a summed 10-Q YTD with an unsummed annual figure (SBAC Q4 residual).
+Expected: the docs say what the code does.   Actual: two overstatements.
+### BUG-405 [P3][VALID] SBAC FY2009-12 cost of revenue reads a stray 0.19M CostOfRevenue beside 180-199M CostOfGoodsAndServicesSold
+Status: OPEN
+Found: code review 44 (M4; predates BUG-397, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Repro: SBAC FY2009-12 cost_of_revenue about 0.19M, a stray CostOfRevenue figure beside CostOfGoodsAndServicesSold of 180-199M, so gross margin reads about 100%; this, not two cost figures, makes SBAC Q4 2009 -0.134B (mc1-investigation.txt's explanation is wrong). BUG-392's kind, for cost of revenue.
+Expected: the cost figure the statement proves.   Actual: the stray part.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
