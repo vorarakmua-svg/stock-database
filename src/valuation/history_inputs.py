@@ -112,8 +112,9 @@ class TTMPoint:
     #: so no enterprise value.
     debt_missing: bool = False
     #: A trailing year from a reverse merger's accounting acquirer's first year on whose count isn't the other
-    #: company's (it moved more than PREDECESSOR_MOVE from the other company's last), so it doesn't meet a price
-    #: before ``HistoryInputs.other_price_until`` (BUG-406).
+    #: company's (it moved more than PREDECESSOR_MOVE from the other company's last, or the other company has no
+    #: trailing year with a count to compare), so it doesn't meet a price before ``HistoryInputs.other_price_until``
+    #: (BUG-406).
     acquirer_count: bool = False
 
     @property
@@ -576,7 +577,8 @@ def load_history_inputs(conn: sqlite3.Connection, ticker: str) -> HistoryInputs:
     # A reverse merger (``inputs._predecessor_until``, BUG-263): from the accounting acquirer's first year on the stored
     # quarters may be its figures, while the bars stay the other company's price until the merger closed, on a day
     # nothing stored gives, but before the acquirer's first annual report. A trailing year from that first year on
-    # whose count moved more than PREDECESSOR_MOVE from the other company's last is the acquirer's (BUG-406).
+    # whose count moved more than PREDECESSOR_MOVE from the other company's last is the acquirer's, and every one is
+    # when the other company has no trailing year with a count (BUG-406).
     views = [(v["fiscal_year"], v["filed_date"], v["weighted_avg_shares_diluted"], v["eps_diluted"], v["net_income"],
               v["revenue"]) for v in _optional_rows(
         conn, "SELECT fiscal_year, filed_date, weighted_avg_shares_diluted, eps_diluted, net_income, revenue "

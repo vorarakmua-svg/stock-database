@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 36 · NEEDS-USER 0 · Decided: 9 · Verified: 402
+**Open:** P0 0 · P1 0 · P2 0 · P3 34 · NEEDS-USER 0 · Decided: 9 · Verified: 404
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2863,14 +2863,16 @@ Repro: 6d3073e no longer checks DUK x1/3, NKE x2, TSLA x3 (two seam rows), which
 Expected: the exemption limited to the months BUG-406 removes (or the old gaps explained).   Actual: three splits unchecked.
 Fix (iteration 277, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): a seam is compared across months without a market cap unless one falls in a reverse-merger window the oracle reads from the vintages itself (`merger_window`; the code's own heuristic, said so): windows only at ECHO, JCI, KDP, TMUS. DUK x1/3, NKE x2, TSLA x3 compared again (127/127 on the current parse); their gaps are BUG-390/395's rule (a spread trailing year known only from its 10-K's day, the year-end point stale after 200 days), not missing data.
 ### BUG-427 [P3][OWNERSHIP] map_cusips asks OpenFIGI for a code retired from the universe because the company's CUSIP changed; a no-match answer would strip old quarters' ticker (BUG-205 regression)
-Status: OPEN
-Found: code review 45 (M2, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 278)
+Found: code review 45 (M2, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: tests/test_ownership_collect.py; RED (with 425/426) 10 failed, 74 passed on HEAD
 Repro: probe with Aon's old -> new CUSIP fails at 82276da, passes at e4a6b11. 0 such rows today; OpenFIGI's real answer not checked offline.
 Expected: a retired universe code keeps its ticker unless OpenFIGI maps it elsewhere.   Actual: a 'none' row.
+Fix (iteration 278, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): an OpenFIGI answer without a ticker doesn't replace a former 'universe' row whose ticker is still one of the universe's (a CUSIP change: the old code retired); a ticker that left the universe still becomes 'none' (BUG-205). 0 rows reach it today.
 ### BUG-428 [P3][DOCS] README's reverse-merger bullet doesn't say every acquirer trailing year is cut when no predecessor trailing year exists to compare (BUG-406)
-Status: OPEN
-Found: code review 45 (M3, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 278)
+Found: code review 45 (M3, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: none (docs; the path is pinned by bug406's m406_no_reference_unmarked); RED (with 425/426) 10 failed, 74 passed on HEAD
 Repro: 0 cases today. Expected: the README as the code.   Actual: unstated.
+Fix (iteration 278, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): README's reverse-merger bullet and two history_inputs.py comments say no acquirer trailing year is kept from the acquirer's first year on when no earlier trailing year has a count to compare.
 ### BUG-429 [P3][STORE] KVUE FY2024-25 long-term debt is empty in the stored DBs while the parser reads 7.055B / 7.071B from the cache
 Status: OPEN
 Found: code review 45 (O1, not traced, `qa/evidence/review45.txt`) | Fixed: | Regression test:

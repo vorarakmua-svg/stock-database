@@ -1044,6 +1044,39 @@ def test_a_removed_universe_code_keeps_its_row_until_openfigi_answers(tmp_path):
     assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map") == [(AON, "AON", "openfigi")]
 
 
+AON_OLD = "G0408V102"  # Aon's code before its 2020 re-domicile to Ireland (G0403H108)
+
+
+def test_a_code_retired_by_a_cusip_change_keeps_its_ticker_without_an_openfigi_ticker(tmp_path):
+    # BUG-427 (code review 45): the old code leaves the universe because the company's CUSIP changed, not the company.
+    # OpenFIGI's no match for it (or a listing without a US ticker) says only that the code was retired: the older
+    # quarters reporting it keep the ticker, so they don't read as a sale and a new buy against the newer ones.
+    db = _holdings_db(tmp_path, [(AON_OLD, "AON PLC"), (AON, "AON PLC")])
+    map_cusips(db, None, universe={AON_OLD: "AON"})
+    for answer in (None, Listing(None, "AON PLC", "Common Stock", "LN", "F2")):
+        figi = _FIGI({AON_OLD: answer})
+        summary = map_cusips(db, figi, universe={AON: "AON"})
+        assert figi.asked == [[AON_OLD]] and summary == {"universe": 1, "openfigi": 0, "none": 0, "errors": []}
+        assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map ORDER BY cusip") == [
+            (AON, "AON", "universe"), (AON_OLD, "AON", "universe")]
+    # An answer with a ticker replaces it, as for any former universe code.
+    figi = _FIGI({AON_OLD: Listing("AON", "AON PLC-CLASS A", "Common Stock", "US", "F3")})
+    map_cusips(db, figi, universe={AON: "AON"})
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map ORDER BY cusip") == [
+        (AON, "AON", "universe"), (AON_OLD, "AON", "openfigi")]
+
+
+def test_a_code_whose_ticker_left_the_universe_is_none_without_an_openfigi_ticker(tmp_path):
+    # The company left the universe (GONE): no OpenFIGI ticker for its code, and no other code of ours carries its
+    # ticker, so nothing vouches for the old row's ticker any more ('none', as BUG-205 decided).
+    db = _holdings_db(tmp_path, [(AON, "AON PLC"), ("000000000", "GONE CORP")])
+    map_cusips(db, None, universe={AON: "AON", "000000000": "GONE"})
+    map_cusips(db, _FIGI({"000000000": Listing(None, "GONE CORP", "Common Stock", "LN", "F4")}),
+               universe={AON: "AON"})
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map ORDER BY cusip") == [
+        ("000000000", None, "openfigi"), (AON, "AON", "universe")]
+
+
 def test_without_openfigi_only_the_universe_rows(tmp_path):
     db = _holdings_db(tmp_path, [(APPLE, "APPLE INC"), (AON, "AON PLC")])
     summary = map_cusips(db, None, universe={APPLE: "AAPL"})

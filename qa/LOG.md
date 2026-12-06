@@ -4210,3 +4210,11 @@ Did: the scores oracle reads Q23's and DACLO's debt by its own rules; the histor
 Gates: ruff clean; mypy clean (84 files); pytest 4837 passed, 2 skipped
 Commit: (this commit) test(oracle): companyfacts gate reads current debt; seam gaps exempt only in merger windows (BUG-425, -426)
 Since review 45: 1 unit.
+
+## Iteration 278: 2026-12-07: fix (BUG-427, BUG-428, code review 45)
+Picked: the rev45fix worker (code review 45's findings; 0 valuation moves).
+Did: a retired universe CUSIP keeps its ticker on a no-match answer; README on BUG-406's no-reference case.
+- RED: RED (with 425/426) 10 failed, 74 passed on HEAD; GREEN. Mutants b427 4/4, bug205 11/11, bug406 20/20 killed
+Gates: ruff clean; mypy clean (84 files); pytest 4837 passed, 2 skipped
+Commit: (this commit) fix(ownership): a CUSIP change keeps its ticker on OpenFIGI's no match (BUG-427); docs (BUG-428)
+Since review 45: 2 units.

@@ -388,6 +388,8 @@ def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str,
     (*universe*, CUSIP -> ticker) are written every time as 'universe', overriding an earlier row; every other CUSIP
     without a row, or with a 'universe' row from when it was ours (taken out of *universe* since: BUG-205), is asked
     of OpenFIGI (*client*; None asks nothing): a match is written as 'openfigi', no match as 'none' (no ticker). A
+    former 'universe' row whose ticker is still one of *universe*'s (the company's CUSIP changed) is replaced only by
+    an answer with a ticker: without one it stays, and is asked again (from the cache) on the next run (BUG-427). A
     'universe' or 'none' row is named by the holdings' issuer (``_issuers``), an 'openfigi' one by OpenFIGI. A
     request that fails is reported and its CUSIPs are left for the next run, never stored as no match (a former
     'universe' row stays until OpenFIGI answers).
@@ -412,7 +414,12 @@ def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str,
                 rows.append(row)
         unmapped = [c for c in issuers if c not in universe and (c not in mapped or mapped[c][1] == "universe")]
         found, errors = _ask_openfigi(client, unmapped, issuers, mapped_at, log)
-        rows += found
+        # A code retired from the universe while its ticker is still ours under another code (a CUSIP change: Aon's
+        # re-domicile, G0408V102 -> G0403H108) keeps its row unless OpenFIGI gives it a ticker: no match for an old code
+        # says only that it was retired, and the older quarters reporting it would lose the ticker (BUG-427).
+        ours = set(universe.values())
+        rows += [row for row in found if row["ticker"] is not None or mapped.get(row["cusip"], (None, ""))[1]
+                 != "universe" or mapped[row["cusip"]][0] not in ours]
     SQLiteStore(db_path=db_path).export_cusip_map(rows)
     summary: Dict[str, Any] = {source: sum(row["source"] == source for row in rows)
                                for source in ("universe", "openfigi", "none")}
