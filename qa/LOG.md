@@ -4202,3 +4202,11 @@ Did: 0 Critical; 1 Important (BUG-425: the new companyfacts gate fails on curren
 Result: 5 filed. Also 89f6421 split BUG-259/294 into BUG-412..424.
 Commit: (this commit) qa: code review 45 (BUG-425..429)
 Since review 45: 0 units.
+
+## Iteration 277: 2026-12-07: oracle (BUG-425, BUG-426, code review 45)
+Picked: the rev45fix worker (code review 45's findings; 0 valuation moves).
+Did: the scores oracle reads Q23's and DACLO's debt by its own rules; the history oracle's gap exemption only inside a reverse merger's window.
+- RED: RED (with 427) 10 failed, 74 passed on HEAD; GREEN. Mutants b425 11/11, b426 9/9, oracle109 16/16 killed
+Gates: ruff clean; mypy clean (84 files); pytest 4837 passed, 2 skipped
+Commit: (this commit) test(oracle): companyfacts gate reads current debt; seam gaps exempt only in merger windows (BUG-425, -426)
+Since review 45: 1 unit.

@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 400
+**Open:** P0 0 · P1 0 · P2 0 · P3 36 · NEEDS-USER 0 · Decided: 9 · Verified: 402
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2851,15 +2851,17 @@ Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommend
 Repro: BUG-294 group 6.
 Expected: the balance sheet's figure.   Actual: as above.
 ### BUG-425 [P3][QA] The scores oracle's companyfacts gate (BUG-196) fails on the code's current long-term debt: Q23's total less the current part and BUG-331's DebtAndCapitalLeaseObligations
-Status: OPEN
-Found: code review 45 (I1, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 277)
+Found: code review 45 (I1, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: tests/test_scores_oracle_companyfacts.py; RED (with 427) 10 failed, 74 passed on HEAD
 Repro: the gate was tuned on eng_head.db (the 2026-11-20 collection, re-valued, not re-parsed). On H.db (all 502 at 0079254) it fails 2571/2573 (APD FY2025-26); with BUG-330/331/255 2569/2573 (APD, HST FY2024-25); a probe on the 82276da parse fails HST FY2024/25, APD FY2025/26, KVUE FY2024/25 as mismatches. The oracle exits 1 on every DB the current code collects.
 Expected: the oracle's own reading of a total less the current debt the same filing tags (from Q23's decision text, not the parser), DebtAndCapitalLeaseObligations listed as a total; re-measured on a current parse; tests with Q23- and DACLO-shaped figures.   Actual: mismatches.
+Fix (iteration 277, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): the companyfacts gate lists DebtAndCapitalLeaseObligations and DebtLongtermAndShorttermCombinedAmount as totals of all debt, and reads a total that includes current debt less a current part the same accession tags on the day (0 <= part <= total), written from Q23's and BUG-331's decision text, not the parser. On all 502 re-parsed at d00d947: 2577/2577 (was 2569/2573), 13/13 gates; still fails exactly oracle109's 36 injected cells and 6 new ones shaped on the new readings. Residual: a code that forgot Q23's subtraction passes where the filer tags the total itself (a stricter rule failed 8 correct cells).
 ### BUG-426 [P3][QA] The history oracle's gap exemption (BUG-406) skips any split seam with a month lacking a market cap, not only a reverse merger's
-Status: OPEN
-Found: code review 45 (M1, O2, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 277)
+Found: code review 45 (M1, O2, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: tests/test_history_oracle_seams.py; RED (with 427) 10 failed, 74 passed on HEAD
 Repro: 6d3073e no longer checks DUK x1/3, NKE x2, TSLA x3 (two seam rows), which passed before; their gaps are older multi-month history gaps without a market cap (O2, not traced).
 Expected: the exemption limited to the months BUG-406 removes (or the old gaps explained).   Actual: three splits unchecked.
+Fix (iteration 277, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): a seam is compared across months without a market cap unless one falls in a reverse-merger window the oracle reads from the vintages itself (`merger_window`; the code's own heuristic, said so): windows only at ECHO, JCI, KDP, TMUS. DUK x1/3, NKE x2, TSLA x3 compared again (127/127 on the current parse); their gaps are BUG-390/395's rule (a spread trailing year known only from its 10-K's day, the year-end point stale after 200 days), not missing data.
 ### BUG-427 [P3][OWNERSHIP] map_cusips asks OpenFIGI for a code retired from the universe because the company's CUSIP changed; a no-match answer would strip old quarters' ticker (BUG-205 regression)
 Status: OPEN
 Found: code review 45 (M2, `qa/evidence/review45.txt`) | Fixed: | Regression test:

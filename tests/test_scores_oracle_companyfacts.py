@@ -130,3 +130,77 @@ def test_a_second_cik_the_filings_name_is_read_and_a_missing_cache_is_said(tmp_p
     failures = []
     oracle.check_companyfacts(_data(GOOD), str(tmp_path / "absent"), failures)
     assert failures == [] and "not run: no companyfacts cache there" in capsys.readouterr().out
+
+
+# Code review 45 (BUG-425): the code stores Q23's total less the current part its filing tags (APD, KVUE, TRV) and
+# BUG-331's DebtAndCapitalLeaseObligations (HST); the gate read neither, so it failed every current parse.
+def _filed(end, val, accn):
+    return dict(_fact(end, val), accn=accn)
+
+
+A, B = "0000000001-26-000001", "0000000001-26-000002"
+Q23 = _facts(  # KVUE's FY2024: 7.805B with maturities, 0.750B of them current; TRV's own total 9.267B less 0.300B
+    LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities=[_filed("2025-12-31", 7_805, A)],
+    LongTermDebtCurrent=[_filed("2025-12-31", 750, A), _filed("2025-12-31", 600, B)],
+    DebtLongtermAndShorttermCombinedAmount=[_filed("2024-12-31", 9_267, A)],
+    DebtCurrent=[_filed("2024-12-31", 300, A)],
+    LongTermDebt=[_filed("2023-12-31", 100, A), _filed("2022-12-31", 500, A)],
+    LongTermDebtAndCapitalLeaseObligationsCurrent=[_filed("2023-12-31", 150, A), _filed("2022-12-31", 50, A)],
+)
+
+
+def test_a_total_with_current_debt_less_the_part_its_own_filing_tags_is_a_reading():
+    readings = oracle.companyfacts_readings(Q23, "long_term_debt", "2025-12-31")
+    assert ("LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities less LongTermDebtCurrent",
+            7055.0) in readings
+    assert oracle.companyfacts_cell(7055.0, readings)[0] == "match"
+    # Another filing's current part (600, accession B) isn't the total's: 7,805 - 600 is no reading.
+    assert all(value != 7205.0 for _, value in readings)
+    assert oracle.companyfacts_cell(7205.0, readings) == ("mismatch", None)
+    # A filer's own total of all its debt less its current debt (TRV's FY2025: 9.267B - 0.300B).
+    readings = oracle.companyfacts_readings(Q23, "long_term_debt", "2024-12-31")
+    assert ("DebtLongtermAndShorttermCombinedAmount less DebtCurrent", 8967.0) in readings
+    assert oracle.companyfacts_cell(8967.0, readings)[0] == "match"
+    assert ("DebtLongtermAndShorttermCombinedAmount", 9267.0) in readings  # the total itself, without a current part
+    # A current part larger than the total gives no reading; the total stays one.
+    assert oracle.companyfacts_readings(Q23, "long_term_debt", "2023-12-31") == [("LongTermDebt", 100.0)]
+    assert oracle.companyfacts_readings(Q23, "long_term_debt", "2022-12-31") == [
+        ("LongTermDebt", 500.0), ("LongTermDebt less LongTermDebtAndCapitalLeaseObligationsCurrent", 450.0)]
+    # Only long-term debt reads a total less its part.
+    assert oracle.companyfacts_readings(Q23, "ppe_net", "2025-12-31") == []
+
+
+def test_a_total_of_all_debt_and_leases_is_a_reading_of_long_term_debt():
+    # HST's FY2024 (BUG-331): DebtAndCapitalLeaseObligations 5.083B beside the facility's LongTermDebt 0.896B.
+    facts = _facts(DebtAndCapitalLeaseObligations=[_fact("2024-12-31", 5_083)],
+                   LongTermDebt=[_fact("2024-12-31", 896)])
+    readings = oracle.companyfacts_readings(facts, "long_term_debt", "2024-12-31")
+    assert oracle.companyfacts_cell(5083.0, readings) == ("match", "DebtAndCapitalLeaseObligations")
+    assert oracle.companyfacts_cell(896.0, readings) == ("match", "LongTermDebt")
+
+
+def test_the_gate_passes_q23_and_daclo_figures_and_still_fails_a_mapping_error(tmp_path, capsys):
+    facts = json.loads(json.dumps(Q23))
+    facts["us-gaap"]["DebtAndCapitalLeaseObligations"] = {"units": {"USD": [_filed("2024-12-31", 9_400, A)]}}
+    cache = _cache(tmp_path, "0000000001", facts)
+    rows = {2025: {"ppe_net": None, "long_term_debt": 7055.0, "operating_income": None},
+            2024: {"ppe_net": None, "long_term_debt": 8967.0, "operating_income": None}}
+    failures = []
+    oracle.check_companyfacts(_data(rows), cache, failures)
+    out = capsys.readouterr().out
+    assert failures == [] and "agree 2/2" in out
+    # DACLO's own figure, and DACLO less the current debt its filing tags (9.400B - 0.300B), are readings too.
+    for stored in (9400.0, 9100.0):
+        rows[2024]["long_term_debt"] = stored
+        failures = []
+        oracle.check_companyfacts(_data(rows), cache, failures)
+        assert failures == [], stored
+        capsys.readouterr()
+    # The total with its current part added back, or less another filing's part, is no reading.
+    for stored in (8555.0, 7205.0):
+        rows[2024]["long_term_debt"], rows[2025]["long_term_debt"] = 8967.0, stored
+        failures = []
+        oracle.check_companyfacts(_data(rows), cache, failures)
+        out = capsys.readouterr().out
+        assert len(failures) == 1 and "agree 1/2" in out, stored
+        assert "ACME FY2025 (2025-12-31) long_term_debt: stored" in out

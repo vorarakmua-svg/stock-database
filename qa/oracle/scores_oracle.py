@@ -23,7 +23,9 @@ Gates (each figure valued on both sides, or N/A on both); any that fails makes t
 - The companyfacts spot-check (BUG-196): every other gate reads financials_annual, the code's own parse, so a tag
   mapping error would be shared. PP&E, long-term debt and operating income of each company's FY t and t-1 are read
   from the SEC companyfacts in the collector's cache (offline; --companyfacts) with this oracle's own tag lists
-  (CF_TAGS): a stored figure that no reading equals within 0.5%, where a reading exists, fails. The figures stored
+  (CF_TAGS), and for long-term debt a total with current debt less the current part its own filing tags (Q23's
+  decision, CF_LESS_CURRENT): a stored figure that no reading equals within 0.5%, where a reading exists, fails. The
+  rules are the taxonomy's and the decisions' (Q23, BUG-331), no detection threshold of the code's. The figures stored
   empty while a listed tag holds one (BUG-191's tag gaps) and those no listed tag values are reported. Without the
   cache it says so and doesn't run.
 
@@ -183,9 +185,12 @@ V_FILED, V_ACCN, V_EPS, V_DILUTED, V_OUTSTANDING, V_NI = range(6)
 #: and IFRS taxonomies' element definitions, not the parsers': any of them in an annual report's facts for the
 #: fiscal year's end (an instant; for operating income a 300-380 day period ending then) is a reading of the field.
 #: Long-term debt is read as the debt the filer carries beyond a year, else its debt total (a homebuilder's or REIT's
-#: unclassified notes payable, a total with current maturities). The first run on the user's copy named four more debt
-#: elements holding stored figures (ConvertibleLongTermNotesPayable, UnsecuredLongTermDebt, NotesPayable,
-#: LongTermNotesAndLoans), each a debt total by its definition, which were added; no other tag the run named.
+#: unclassified notes payable, a total with current maturities, a filer's own total of all its debt with or without
+#: leases), else such a total less its current part (CF_LESS_CURRENT). The first run on the user's copy named four
+#: more debt elements holding stored figures (ConvertibleLongTermNotesPayable, UnsecuredLongTermDebt, NotesPayable,
+#: LongTermNotesAndLoans), each a debt total by its definition, which were added; no other tag the run named. The two
+#: totals of all debt (DebtAndCapitalLeaseObligations, DebtLongtermAndShorttermCombinedAmount) are the decisions'
+#: (BUG-331: DebtAndCapitalLeaseObligations is a total; Q23: "the filer's own total"), added after code review 45.
 CF_TAGS: Dict[str, Tuple[str, ...]] = {
     "ppe_net": ("us-gaap:PropertyPlantAndEquipmentNet",
                 "us-gaap:PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset"
@@ -198,9 +203,24 @@ CF_TAGS: Dict[str, Tuple[str, ...]] = {
                        "us-gaap:LongTermNotesAndLoans", "us-gaap:OtherLongTermDebtNoncurrent",
                        "us-gaap:LongTermLineOfCredit", "us-gaap:NotesPayable", "us-gaap:LongTermDebt",
                        "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+                       "us-gaap:DebtAndCapitalLeaseObligations", "us-gaap:DebtLongtermAndShorttermCombinedAmount",
                        "ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:LongtermBorrowings"),
     "operating_income": ("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),
 }
+#: Q23 (the user's decision, 2026-11-26: "the total less the current part the same filing tags"): a debt total that
+#: includes current debt, less that total's current part as the same filing (accession) tags it on the same day, is a
+#: reading of long-term debt, where the part is no larger than the total. The pairs are the taxonomy's, as the decision
+#: names them: a total with current maturities less its maturities (with or without finance leases: a filer may tag
+#: either current figure beside it); a filer's own total of all its debt less its current debt (short-term borrowings,
+#: paper and current maturities together, DebtCurrent).
+CF_LESS_CURRENT: Dict[str, Tuple[str, ...]] = {
+    "us-gaap:LongTermDebt": ("us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"),
+    "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": (
+        "us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"),
+    "us-gaap:DebtLongtermAndShorttermCombinedAmount": ("us-gaap:DebtCurrent",),
+    "us-gaap:DebtAndCapitalLeaseObligations": ("us-gaap:DebtCurrent",),
+}
+CF_LESS_CURRENT_FIELD = "long_term_debt"
 CF_DURATION = frozenset({"operating_income"})
 CF_DAYS = (300, 380)  # a fiscal year's span, 52/53-week years and a transition's odd length within
 CF_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
@@ -1388,10 +1408,13 @@ def check_industries(d: Data, failures: List[str]) -> None:
 def companyfacts_readings(facts: Dict[str, Any], field: str, end: str) -> List[Tuple[str, float]]:
     """(tag, value) for each of *field*'s CF_TAGS in companyfacts *facts*, from an annual report (CF_FORMS), for the
     fiscal year ending *end*: an instant then, or for a flow (CF_DURATION) a period of CF_DAYS ending then. Every
-    report's value counts (a later one's restatement too): the code may keep either."""
-    out: List[Tuple[str, float]] = []
-    for name in CF_TAGS[field]:
+    report's value counts (a later one's restatement too): the code may keep either. Long-term debt also reads each
+    total of CF_LESS_CURRENT less a current part of it the same report tags for that day (Q23), as
+    ("<total> less <part>", the difference)."""
+
+    def facts_of(name: str) -> List[Dict[str, Any]]:
         ns, tag = name.split(":")
+        found = []
         for items in ((facts.get(ns) or {}).get(tag) or {}).get("units", {}).values():
             for f in items:
                 if f.get("end") != end or f.get("form") not in CF_FORMS or f.get("val") is None:
@@ -1403,7 +1426,20 @@ def companyfacts_readings(facts: Dict[str, Any], field: str, end: str) -> List[T
                         continue
                 elif start:
                     continue
-                out.append((tag, float(f["val"])))
+                found.append(f)
+        return found
+
+    out: List[Tuple[str, float]] = [(name.split(":")[1], float(f["val"])) for name in CF_TAGS[field]
+                                    for f in facts_of(name)]
+    if field == CF_LESS_CURRENT_FIELD:
+        for total, parts in CF_LESS_CURRENT.items():
+            for f in facts_of(total):
+                for part in parts:
+                    for p in facts_of(part):
+                        same_filing = bool(p.get("accn")) and p.get("accn") == f.get("accn")
+                        if same_filing and 0 <= float(p["val"]) <= float(f["val"]):
+                            out.append((f"{total.split(':')[1]} less {part.split(':')[1]}",
+                                        float(f["val"]) - float(p["val"])))
     return out
 
 
@@ -1450,7 +1486,8 @@ def companyfacts_cell(stored: Num, readings: List[Tuple[str, float]]) -> Tuple[s
 def check_companyfacts(d: Data, cache: Any, failures: List[str]) -> None:
     """BUG-196: the scores read financials_annual, the code's own parse, so a mapping error is shared by both. Here
     PP&E, long-term debt and operating income of every company's scored fiscal year and the one before are read
-    from the SEC's companyfacts in the collector's cache (offline) with this oracle's own tags (CF_TAGS). Gated: a
+    from the SEC's companyfacts in the collector's cache (offline) with this oracle's own tags (CF_TAGS; for long-term
+    debt also Q23's total less its current part, CF_LESS_CURRENT). Gated: a
     stored figure no reading of its field equals within CF_TOL while some reading exists. Reported: the figures a
     tag holds but the store left empty (BUG-191's tag gaps) and those no listed tag values (with the tags holding
     them), and the companies without a cache file."""
