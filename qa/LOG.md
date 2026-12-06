@@ -4218,3 +4218,10 @@ Did: a retired universe CUSIP keeps its ticker on a no-match answer; README on B
 Gates: ruff clean; mypy clean (84 files); pytest 4837 passed, 2 skipped
 Commit: (this commit) fix(ownership): a CUSIP change keeps its ticker on OpenFIGI's no match (BUG-427); docs (BUG-428)
 Since review 45: 2 units.
+
+## Iteration 279: 2026-12-07: BUG-374 measured, to the user
+Picked: the bug374 worker (the user's decision: derive EBIT, measure first).
+Did: measured the derivation over all 502; Magic Formula ranks move (314 -> 357 ranked), nothing else.
+Result: BUG-374 NEEDS-USER (A / A2 / hold). The loop stops here at the user's request.
+Commit: (this commit) qa: BUG-374 measured, to the user
+Since review 45: 2 units.
