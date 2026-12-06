@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 22 · NEEDS-USER 0 · Decided: 9 · Verified: 400
+**Open:** P0 0 · P1 0 · P2 0 · P3 33 · NEEDS-USER 0 · Decided: 9 · Verified: 400
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2785,6 +2785,71 @@ Status: OPEN
 Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: | Regression test:
 Repro: MET's DACLO excludes CSE debt the earlier LongTermDebt reading held; FY2012 gains 16.5B (none read before).
 Expected: MET's debt as its balance sheet totals it.   Actual: a narrower figure.
+### BUG-412 [P3][VALID] Short-term debt: borrowings that may hold the maturities, nothing in the filings to say so (GEHC, BE FY2025, YUM 2016-09-03, PEP FY2010 vintage, AMAT FY2024)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(a) as it stands after BUG-267: GEHC and BE FY2025 borrowings 1.2% above the maturities (GEHC's LongTermDebt is exactly its noncurrent figure plus the borrowings, a possible signal); YUM 2016-09-03 +$55M; PEP's FY2010 10-K vintage +$0.113B (inside the current-liabilities bound's 0.5%); AMAT FY2024 +$0.70B.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-413 [P3][VALID] Short-term debt: separate lines left as before (ATO FY2018 -$0.575B, XEL FY2024-25, about 10 years whose borrowings and maturities are in different 10-Ks)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(b): ATO FY2018 (the 1% margin's coincidence); XEL FY2024-25, whose LongTermDebt is its noncurrent line; years whose two current lines come from different 10-Ks.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-414 [P3][VALID] Short-term debt: paper inside a maturities line is read again (CAH FY2017 +$0.855B)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(c): BUG-143's rule doesn't see a maturities line as a holder of commercial paper.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-415 [P3][VALID] Debt tags still unread: KO NotesAndLoansPayable since FY2023, NotesAndLoansPayableCurrent (9 filers), OtherLongTermDebtCurrent (25), ConvertibleNotesPayableCurrent (CRM FY2014)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(d), plus CRM's current convertible notes (0.542B unread, debt2-investigation BUG-330 section).
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-416 [P3][VALID] GE's stray 2015-10-09 debt quarter, a 10-Q note's figure
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(e).
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-417 [P3][VALID] Two 10-Ks disagree about a year end's debt (WDC FY2015, DUK FY2010)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(f).
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-418 [P3][VALID] Long-term debt unread at ECHO FY2022/24 and GNRC FY2016 (BUG-133's kind)
+Status: OPEN
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-259(g); APD FY2023-25 was read by Q23 (34c87fa). BUG-331 (4c778f0) reads ECHO 2024's quarters; re-check before fixing.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-419 [P3][VALID] Quarterly long-term debt NULL where the filer has no us-gaap debt line (270 quarters at 80 filers: TMUS, CAT use their own concepts)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 1.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-420 [P3][VALID] Quarterly long-term debt NULL with several debt lines, a restated year end or near-misses (476 quarters)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 2; BUG-330 (4c778f0) sums lines a same-filing total proves: re-count first.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-421 [P3][VALID] Quarterly long-term debt NULL where only own totals or instrument amounts are tagged (39 quarters at 9 filers)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 3; BUG-331 (4c778f0) reads DebtAndCapitalLeaseObligations: re-count first.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-422 [P3][VALID] Quarterly long-term debt NULL where the one line may hold current maturities (15 quarters at 6 filers)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 4.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-423 [P3][VALID] 1,671 NULL long-term-debt quarterly rows on stray instants (not a filing's own balance-sheet date)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 5: decide whether such rows should exist at all.
+Expected: the balance sheet's figure.   Actual: as above.
+### BUG-424 [P3][VALID] Quarters plainly short by the tag order (TWLO, CRM, DPZ, HAL)
+Status: OPEN
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Repro: BUG-294 group 6.
+Expected: the balance sheet's figure.   Actual: as above.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
@@ -2844,7 +2909,7 @@ Expected: a refresh valued on the payments a full collection would have.   Actua
 Notes: option A' (BUG-160) stores Yahoo's dividends on every saved refresh, from the request that already serves the splits: 0 DDMs, medians or verdicts off at the 17-day check (the 81-day one: only DD and KLAC, whose refreshes are refused for share splits by design). Until decided: the scheduled task (Q15) would make it worse each day; a full collection of a company restores its payments.
 
 ### BUG-259 [P3][VALID] Short-term debt after BUG-159: the borrowings and maturities the filings can't tell apart, and tags still unread
-Status: OPEN
+Status: SPLIT (2026-12-06) into BUG-412..418, one bug per item
 Found: iteration 111 (BUG-159's investigation, `qa/evidence/bug159-investigation.txt` section 9) | Fixed: | Regression test:
 Repro: measured over the 502, not fixed by BUG-159's rule: (a) borrowings that hold the maturities with nothing in the filings to say so are counted with them (AMAT FY2024 +$0.70B, YUM FY2018-19, PEP FY2009, probably GEHC FY2025); (b) separate lines left as before (ATO FY2018, the 1% margin's coincidence, -$0.575B; XEL FY2024-25, whose LongTermDebt is its noncurrent line; about 10 years whose borrowings and maturities are in different 10-Ks); (c) paper inside a maturities line now read, which BUG-143's rule doesn't see as a holder (CAH FY2017 +$0.855B); (d) tags unread: KO's NotesAndLoansPayable since FY2023, NotesAndLoansPayableCurrent at 9 filers, OtherLongTermDebtCurrent at 25; (e) GE's stray 2015-10-09 quarter (a 10-Q note's figure); (f) two 10-Ks disagree about the year end (WDC FY2015, DUK FY2010); (g) long-term debt unread at APD FY2023-25, ECHO FY2022/24, GNRC FY2016 (BUG-133's kind).
 Expected: each year's total debt as its balance sheet's.   Actual: as listed.
@@ -3124,7 +3189,7 @@ Fix (iteration 226, Q22, `qa/evidence/q22-investigation.txt`): for a company tod
 Partly fixed (iteration 211): the N/A reason now says 'no long-term debt in the quarter to <end>, though its 10-Ks report some' (16 ev_ebitda reasons change; test in tests/test_valuation_history.py). Still OPEN: AXON's debt-free quarters. A rule 'unknown only after a 10-K reporting debt' was prepared (%LOCALAPPDATA%\stockdb-qa\bug039\out\held_*_293b.diff) but not applied: the stored data can't tell a debt-free 10-K from one whose debt is unread (BUG-294), so it would cut billions from F, DE, BXP, DLR, EQIX... (2,655 quarters at 215 tickers; 29 historical values, 4 labels incl. AXON near -> far above, BXP far below -> below). Needs a parser signal 'this filing's balance sheet has no debt line' (xbrl_parser.py; after Q18).
 
 ### BUG-294 [P3][PARSE] Quarters whose long-term debt stays unread after BUG-171's fix, and a few short by the tag order
-Status: OPEN
+Status: SPLIT (2026-12-06) into BUG-419..424, one bug per item
 Found: iteration 121 (BUG-171's investigation's census) | Fixed: | Regression test:
 Repro: of the 1,020 NULL quarters on a filing's own balance-sheet date: 270 at 80 filers have no us-gaap line at all (TMUS, CAT: the filer's own concept), 476 have several debt lines, a restated year end or near-misses, 39 at 9 filers tag only own totals or instrument amounts, 15 at 6 a line that may hold current maturities; 1,671 more NULL rows sit on stray instants. A few "plainly short" quarters come from the tag order (TWLO, CRM, DPZ, HAL).
 Expected: each quarter's long-term debt as its balance sheet's.   Actual: as listed.
