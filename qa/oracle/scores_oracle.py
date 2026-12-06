@@ -42,6 +42,16 @@ the listing year) isn't compared in the per-share and CAGR gates. The code keeps
 (pre-listing counts leave out the preferred that converted), an approximation this oracle can't check
 independently; the values left out are printed as "not compared: pre-listing basis".
 
+Predecessor years (BUG-263): a fiscal year before the first one a reverse merger restated to its accounting
+acquirer's figures has no per-share figures, here as in the code: it is the other company's (KDP's FY2015-16, Dr
+Pepper Snapple's). A year is so restated where a later filing's view of it, against the view before it, has the
+count (diluted weighted, else net income / diluted EPS) and revenue each moved more than 1.25x either way, and net
+income changed sign or moved by at least half the count's move in log terms (a split's count moves net income less);
+the restating filing's earliest such year starts the acquirer's, the latest such filing deciding. This encodes the
+code's own heuristic, not a formula from the spec; on the real copy it marks ECHO, JCI, KDP and TMUS, the four
+reverse mergers among the vintages, and no other company (DD's restatement for its 1:3 and two spin-offs holds net
+income within its split's move).
+
 Readings of the spec where it leaves a choice (each also noted where it's used):
 - t-1 is fiscal year t - 1 exactly, not whichever stored year comes before t.
 - ROA, LTD/TA and asset turnover use the same year's total assets (not opening or average assets).
@@ -106,6 +116,7 @@ UNITS_GAP = 100.0
 
 #: The spec's figures.
 YEARS_KEPT = 11  # "The latest 11 fiscal years are used."
+PREDECESSOR_MOVE = 1.25  # a reverse merger's restated count and revenue move further (BUG-263)
 PREDICTABILITY_YEARS = 10
 SHARE_ROUNDING = 0.005  # "did not rise ... within 0.5% (rounding)"
 ALTMAN_DISTRESS, ALTMAN_SAFE = 1.81, 2.99
@@ -261,6 +272,29 @@ class Data:
                             "FROM financials_annual_vintages WHERE fiscal_year IS NOT NULL AND filed_date IS NOT NULL "
                             "ORDER BY ticker, fiscal_year, filed_date, accn"):
             self.vintages.setdefault((r[0], int(r[1])), []).append(r[2:])
+        # The first fiscal year a reverse merger restated to its acquirer's figures (BUG-263; module docstring).
+        self.acquirer_from: Dict[str, int] = {}
+        restated: Dict[str, List[Tuple[str, int]]] = {}
+        last: Dict[Tuple[str, int], Tuple[str, float, float, float]] = {}
+        for t, fy, filed, w, eps, ni, rev in db.execute(
+                "SELECT ticker, fiscal_year, substr(filed_date, 1, 10), weighted_avg_shares_diluted, eps_diluted, "
+                "net_income, revenue FROM financials_annual_vintages WHERE fiscal_year IS NOT NULL AND filed_date "
+                "IS NOT NULL ORDER BY ticker, fiscal_year, filed_date"):
+            count = w if w else (ni / eps if ni and eps else None)
+            if not (count and count > 0 and ni and rev):
+                continue
+            before = last.get((t, int(fy)))
+            last[(t, int(fy))] = (filed, count, ni, rev)
+            if before is None:
+                continue
+            c, n, r = count / before[1], ni / before[2], rev / before[3]
+            big = math.log(PREDECESSOR_MOVE)
+            if (abs(math.log(c)) > big and abs(math.log(abs(r))) > big
+                    and (n < 0 or abs(math.log(n)) >= 0.5 * abs(math.log(c)))):
+                restated.setdefault(t, []).append((filed, int(fy)))
+        for t, found in restated.items():
+            latest = max(f for f, _ in found)
+            self.acquirer_from[t] = min(y for f, y in found if f == latest)
         self.splits: Dict[str, List[Tuple[str, float]]] = {}
         for t, d, r in db.execute("SELECT ticker, substr(date, 1, 10), ratio FROM split_events WHERE ratio > 0 "
                                   "ORDER BY ticker, date"):
@@ -626,7 +660,11 @@ class Oracle:
                 self.units.append(f"{t} FY{y}: {b['source']}, filed {b['filed']}: used the filed count on that "
                                   f"filing's NI / diluted EPS's power of 1000, {fmt(b['count'])}")
         self.ps: Dict[int, Dict[str, Num]] = {}
+        acquirer_from = d.acquirer_from.get(t)
         for y in self.years:
+            if acquirer_from is not None and y < acquirer_from:  # the other company's year (BUG-263)
+                self.ps[y] = {name: None for name in ("eps",) + tuple(SERIES_TOTAL)}
+                continue
             b = self.basis[y]
             figures = {"fa": fa[y], "ma": d.ma.get(t, {}).get(y) or {}}
             self.ps[y] = {"eps": b["eps"]}
