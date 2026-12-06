@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 24 · NEEDS-USER 0 · Decided: 9 · Verified: 398
+**Open:** P0 0 · P1 0 · P2 0 · P3 22 · NEEDS-USER 0 · Decided: 9 · Verified: 400
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -904,12 +904,13 @@ Expected: the splits since the last collection, a short window.   Actual: the wh
 Fix (iteration 216, with BUG-052): a quote refresh reads splits and dividends for the shortest yfinance period reaching 7 days before `quote_events_since` (the earliest of the stored price's day, the last Yahoo collection, the latest stored payment); BUG-093/107's checks unchanged. Real data: 3mo for 326 tickers, max for 10 (was max for all 502). Residual: a stored split older than the window isn't backfilled by a refresh.
 
 ### BUG-109 [P3][CODE] The oracle's split and dividend basis rules are the code's own, so it passes a run whose split was never stored
-Status: OPEN
-Found: iteration 70 by code review 10 (M7), re-run in iteration 71 (`qa/evidence/iter71-review10-rerun.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 275)
+Found: iteration 70 by code review 10 (M7), re-run in iteration 71 (`qa/evidence/iter71-review10-rerun.txt`) | Fixed: (this commit) | Regression tests: tests/test_oracle_basis_gates.py (7 new); RED 12 failed on HEAD's oracles
 Repro: `qa/oracle/valuation_oracle.py`'s `bars_to_price_basis` (`:368`) and its dividend cutoff (`:389-403`) are the rules of `src/valuation/inputs.py:386-405` and `:603-611`, reading the same `split_events`: code review 10's oracle run passes BUG-103's database (0 rows beyond 0.5%) with Graham ten times its value. (Their commits, 27ce753 and db4820b, said why section 7's probe didn't apply, and checked the premise on real data.)
 Expected: a check of the stored series' basis the code doesn't share: the stored bar on the price's day against the snapshot price, within 0.07% on every real and golden ticker (code review 10's `bars_basis_probe.txt`).   Actual: none.
 
 Code review 11 (M6), re-run in iteration 79 (`qa/evidence/iter79-review11-rerun.txt`): the oracle's `dividend_onto` (`qa/oracle/valuation_oracle.py:385-401`) is `inputs._dividend_onto` line for line, so it passes BUG-117's DDM (0 rows beyond 0.5% after that scenario's run 2). The review's independent probe, the converted trailing payments against the snapshot's `dividend_rate` (on the price's basis), reads 9.76x in BUG-117's scenario and 0.976x in its control, and 104 of 106 real payers within 0.5-2 (NVDA 0.28, CB 0.488), 13 of 14 golden (PGR's variable dividend 34.75).
+Fix (iteration 275, `qa/evidence/oracle109-investigation.txt`, `qa/evidence/oracle109-verify-mine.txt`): valuation_oracle.py's `check_basis` gate (default `--level all` = levels 1, 2 and basis) reads neither of the code's basis rules: (bars) the stored bar on the price's day times the oracle's bar-basis factor against the snapshot price, 0.5% on a same-run bar (501/502, worst NSC 0.18%; the review's 0.07% holds for 492: quote and chart are fetched seconds apart), 20% otherwise (KVUE); (dividends) the latest regular payment on the price's basis times payments per year against the snapshot's dividend rate, band 0.7-1.4 (398 of 400 payers 0.75-1.10), an outlier explained when an earlier snapshot's rate fits and its price is within 1.25x (IBKR, AES cut), 21 not measurable listed. HEAD's oracle passed both BUG-103-style scenarios (AAPL median 76.88 for 134.70, Graham 39.22 for 9.81); the gate fails both (9 and 4 failures) and passes their controls and the clean copy. Levels 1-2 output unchanged. Residuals: a 3:2 split beside a dividend raise can stay in band; a non-payer's missing split where bars and price agree; a special dividend as the latest payment.
 ### BUG-110 [P1][STORE] The as-of view loses a year's figures once a later filing repeats only part of it: 70% of years read no revenue as of today
 Status: VERIFIED (iteration 78)
 Found: iteration 77 via VALID-10, lead L22 (`qa/evidence/iter77-pit.txt`) | Fixed: iteration 78 (see LOG) | Regression tests: `tests/test_asof_reader.py::test_a_figure_a_later_filing_leaves_out_keeps_its_last_filed_value`, `::test_a_figure_filed_after_the_date_is_never_carried`, `::test_as_of_value_and_history_read_each_figure_as_last_filed`, `tests/test_pit_metrics.py::test_ratios_read_each_figure_as_last_filed`, `tests/test_web_api_asof.py::test_annual_asof_returns_the_figures_a_later_filing_leaves_out`, `::test_asof_result_fragment_dates_a_figure_last_filed_earlier`
@@ -1607,11 +1608,12 @@ Expected: an M5 task row for Z''.   Actual: only the spec mentions it.
 
 Fix (iteration 271, `qa/evidence/own205-investigation.txt`): qa/BUILD.md row M5-7 (TODO): Altman Z'' for non-manufacturers by the SIC ranges M5-2 now stores, its zones, the scores oracle's Altman gate, README, tests; the roadmap's M5 list names it. Not implemented.
 ### BUG-196 [P3][QA] The scores oracle reads the parsed tables, not raw companyfacts
-Status: OPEN
-Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: | Regression test:
+Status: VERIFIED (iteration 275)
+Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: (this commit) | Regression tests: tests/test_scores_oracle_companyfacts.py (5 new); RED 12 failed on HEAD's oracles
 Repro: the plan says the oracle computes "from raw companyfacts"; it reads `financials_annual`, so mapping errors are shared with the code (BUG-189 and BUG-191 are two).
 Expected: a companyfacts spot-check for PP&E, debt and operating income.   Actual: none.
 
+Fix (iteration 275, `qa/evidence/oracle109-investigation.txt`, `qa/evidence/oracle109-verify-mine.txt`): scores_oracle.py's `check_companyfacts` gate reads PP&E, long-term debt and operating income for each company's latest two fiscal years from the companyfacts cache (offline; the company's CIK and those in its filings' accessions, e.g. XOM), with tag lists written from the taxonomy, not src/parsers; fails a stored figure matching no reading within 0.5% where one exists. Clean copy 2,398/2,398 (13/13 gates); 196 empty cells at 102 companies reported (175 PP&E: BUG-191's tag gap; 21 debt). A copy with 36 injected mis-mappings fails exactly those 36. Residual: a mapping to another listed debt element passes.
 ### BUG-197 [P3][SCORES] The Sloan ratio applies to banks
 Status: VERIFIED (iteration 162)
 Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: (this commit) | Regression test: tests/test_scores_scores.py::test_the_sloan_ratio_is_not_scored_for_banks_and_insurers

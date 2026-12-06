@@ -4185,3 +4185,13 @@ Result: BUG-330, BUG-331, BUG-255 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4814 passed, 2 skipped; look-ahead 0 cells (worker)
 Commit: (this commit) fix(parser): debt lines a total proves are summed; DACLO as a total; a re-tagged LongTermDebt gives way (BUG-330, -331, -255)
 Since review 44: 6 units (review 45 next).
+
+## Iteration 275: 2026-12-06: oracle (BUG-109, BUG-196: checks the code doesn't share)
+Picked: the oracle109 worker (QA tooling; no product code, no stored data).
+Did: the valuation oracle checks the stored bars and payments against the snapshot price and dividend rate; the scores oracle spot-checks PP&E, debt and operating income against raw companyfacts.
+- RED: RED 12 failed on HEAD's oracles; GREEN. Mutants oracle109 16/16 killed
+- Each new gate fails its broken DB copy and passes the clean one; levels 1-2 unchanged.
+Result: BUG-109, BUG-196 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4826 passed, 2 skipped
+Commit: (this commit) test(oracle): basis and companyfacts gates the code doesn't share (BUG-109, -196)
+Since review 44: 7 units (review 45 next).

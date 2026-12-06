@@ -18,8 +18,13 @@ undefined are listed, never skipped silently.
 Known limitation: per-share history around reverse splits, spin-offs and stock dividends (GE, WDC,
 SCCO) is not modelled, so those need adjudication.
 
-Usage: python qa/oracle/valuation_oracle.py --db PATH [TICKERS...] [--tol 0.005]
-Exit code 1 if any applicable value disagrees with every reading beyond the tolerance.
+Basis (BUG-109): level 2's split rules for Yahoo's series (`bars_to_price_basis`, `dividend_onto`) are the code's
+own, reading the same `split_events`, so they can't see a split the database never stored. `check_basis` measures
+them against Yahoo's snapshot instead: the stored bar on the price's day against the price, and the latest regular
+payment a year against the snapshot's dividend rate (constants BAR_TOL, BAR_TOL_APART, RATE_BAND, PRICE_MOVE).
+
+Usage: python qa/oracle/valuation_oracle.py --db PATH [TICKERS...] [--tol 0.005] [--level 1|2|both|basis|all]
+Exit code 1 if any applicable value disagrees with every reading beyond the tolerance, or a basis gate fails.
 """
 from __future__ import annotations
 
@@ -38,6 +43,16 @@ SPREAD_G, SPREAD_R = 0.03, 0.01
 MAX_FY_ROWS = 10  # the fiscal years a valuation reads
 UNIT_SEAM_RATIO = 50.0  # a share-count seam beyond this is a unit break, unless explained (BUG-308, Q19)
 SEAM_TOLERANCE = 1.25  # how near a stored split, or the count EPS implies, must come to such a seam (Q19)
+# BUG-109's basis gates (`check_basis`), from the user's copy of 2026-11-20 (502 tickers). The bar on the price's day
+# from the price's own run: within 0.18% on all 501 (the quote and the chart are seconds apart intraday). A bar of
+# another day or run (KVUE's bars end 2026-10-30): the price moved since. The latest regular payment a year over
+# Yahoo's rate: 0.75-1.10 on 398 of 400 payers; IBKR 0.587 (a raise) and AES 2.82 (a cut) are rates declared since
+# an earlier snapshot. A split missing between the payments' served day and the price's reads its ratio times that
+# spread: 2:1 gives 1.66-2.0 or 0.42-0.5, 3:2 1.25-1.5 or 0.55-0.67 (a 3:2 beside a pending raise can hide).
+BAR_TOL = 0.005
+BAR_TOL_APART = 0.20
+RATE_BAND = (0.7, 1.4)
+PRICE_MOVE = 1.25  # an earlier snapshot whose rate explains a ratio outside RATE_BAND: its price within this
 
 Triple = Tuple[Optional[float], Optional[float], Optional[float]]
 
@@ -993,6 +1008,116 @@ def check_level2(db: sqlite3.Connection, tickers: List[str], tol: float) -> int:
     return bad + len(skipped)
 
 
+def bar_basis(db: sqlite3.Connection, x: Inputs) -> Optional[Tuple[str, float, float]]:
+    """BUG-109's bar gate for one ticker: (which bar, its close put on the price's basis by `bars_to_price_basis` over
+    the price - 1, the tolerance), or None when there is no price or no bar. Yahoo serves the price and the bars, so
+    the bar on the price's day is the price, whatever ``split_events`` holds: a measurement of the basis rule, not a
+    copy of it."""
+    if x.price is None or not x.priced_on:
+        return None
+    last = db.execute("select max(substr(date,1,10)) from price_bars where ticker=?", (x.t,)).fetchone()[0]
+    row = db.execute("select substr(date,1,10), close from price_bars where ticker=? and substr(date,1,10)<=? and "
+                     "close is not null order by date desc limit 1", (x.t, x.priced_on)).fetchone()
+    if not last or not row:
+        return None
+    same_run = row[0] == x.priced_on == last
+    return (("the bar on the price's day" if row[0] == x.priced_on else f"the bar of {row[0]}"),
+            row[1] * x.bars_to_price_basis() / x.price - 1, BAR_TOL if same_run else BAR_TOL_APART)
+
+
+def rate_basis(db: sqlite3.Connection, x: Inputs) -> Optional[Dict]:
+    """BUG-109's dividend gate for one ticker: the latest regular payment, put on the price's basis by
+    `dividend_to_price_basis`, times the payments a year (365 / the median of the last four intervals), over the
+    snapshot's dividend_rate (Yahoo's forward rate, on its own price's basis). None when there's nothing to measure (no
+    price, no rate and no payment); "unmeasurable" says why (a rate without two payments, or payments beside no
+    rate). A ratio outside RATE_BAND is "explained" when an earlier snapshot's rate gives a ratio within it and its
+    price is within PRICE_MOVE of the latest: Yahoo's rate moved (a declared dividend change, AES's cut, IBKR's raise)
+    and the price didn't, where a split moves both."""
+    if x.price is None or not x.priced_on:
+        return None
+    snaps = db.execute("select collected_at, current_price, dividend_rate from market_snapshots where ticker=? "
+                       "order by collected_at desc", (x.t,)).fetchall()
+    rate = snaps[0][2] if snaps else None
+    dated = "served_on" in {r[1] for r in db.execute("pragma table_info(dividend_events)")}
+    rows = db.execute("select substr(date,1,10), amount, " + ("served_on" if dated else "null") + " from "
+                      "dividend_events where ticker=? and amount > 0 and substr(date,1,10) <= ? order by date",
+                      (x.t, x.priced_on)).fetchall()
+    served = {d: s for d, _, s in rows}
+    events = [(d, a * x.dividend_to_price_basis(served[d])) for d, a in once_each([(d, a) for d, a, _ in rows])]
+    if not rate and not events:
+        return None
+    if not rate or rate <= 0 or len(events) < 2:
+        why = ("a rate without two payments" if rate and rate > 0
+               else f"payments (the latest {events[-1][0]}) beside a rate of {rate}")
+        return {"unmeasurable": why}
+    extra = one_offs(events)
+    regular = [(d, a - extra.get(d, 0.0)) for d, a in events if a - extra.get(d, 0.0) > 0]
+    days = [_day(d) for d, _ in regular[-5:]]
+    gaps = [float((b - a).days) for a, b in zip(days, days[1:])]
+    per_year = max(1, round(365 / median(gaps))) if gaps and median(gaps) > 0 else 1
+    annual = regular[-1][1] * per_year
+    out = {"ratio": annual / rate, "latest": regular[-1], "per_year": per_year, "rate": rate, "explained": None}
+    if not RATE_BAND[0] <= out["ratio"] <= RATE_BAND[1]:
+        for stamp, price, earlier in snaps[1:]:
+            if (earlier and earlier > 0 and price and RATE_BAND[0] <= annual / earlier <= RATE_BAND[1]
+                    and max(price / x.price, x.price / price) <= PRICE_MOVE):
+                out["explained"] = (f"Yahoo's rate was {earlier:g} at {str(stamp)[:10]} (ratio "
+                                    f"{annual / earlier:.3f}) with the price at {price:g}: a declared change")
+                break
+    return out
+
+
+def check_basis(db: sqlite3.Connection, tickers: List[str]) -> int:
+    """BUG-109: the stored series' basis measured against Yahoo's own snapshot, rather than by the code's rules: the
+    bar on the price's day against the price (`bar_basis`), and the latest regular payment a year against the
+    dividend rate (`rate_basis`). Each rule the oracle shares with the code (`bars_to_price_basis`,
+    `dividend_to_price_basis`, both reading ``split_events``) is applied first, so a split the database never stored
+    between a series' served day and the price's day shows as the split's ratio (code review 11's probe read 9.76x
+    in BUG-117's scenario; the scenario databases of qa/evidence/oracle109-investigation.txt 2x to 20x). Every
+    ticker outside its tolerance is listed and counts as a failure; explained rate moves and the unmeasurable are
+    listed and don't."""
+    if not tickers:
+        tickers = [r[0] for r in db.execute("select distinct ticker from market_snapshots order by ticker")]
+    bars = {"same": 0, "apart": 0, "none": 0}
+    rates = {"within": 0, "explained": 0, "unmeasurable": 0}
+    bad: List[str] = []
+    notes: List[str] = []
+    for ticker in tickers:
+        x = Inputs(db, ticker)
+        b = bar_basis(db, x)
+        if b is None:
+            bars["none"] += 1
+        else:
+            bars["same" if b[2] == BAR_TOL else "apart"] += 1
+            if abs(b[1]) > b[2]:
+                bad.append(f"BASIS BARS {ticker:6} {b[0]} x {x.bars_to_price_basis():g} is {b[1]:+.2%} off the "
+                           f"price {x.price:g} of {x.priced_on} (tolerance {b[2]:.1%})")
+        r = rate_basis(db, x)
+        if r is None:
+            continue
+        if "unmeasurable" in r:
+            rates["unmeasurable"] += 1
+            notes.append(f"  dividends not measured {ticker:6} {r['unmeasurable']}")
+            continue
+        line = (f"{ticker:6} latest regular payment {r['latest'][1]:.6g} ({r['latest'][0]}) x {r['per_year']} a year "
+                f"over Yahoo's rate {r['rate']:g}: {r['ratio']:.3f}")
+        if RATE_BAND[0] <= r["ratio"] <= RATE_BAND[1]:
+            rates["within"] += 1
+        elif r["explained"]:
+            rates["explained"] += 1
+            notes.append(f"  dividends outside {RATE_BAND[0]:g}-{RATE_BAND[1]:g}, explained {line}; {r['explained']}")
+        else:
+            bad.append(f"BASIS RATE {line}, outside {RATE_BAND[0]:g}-{RATE_BAND[1]:g}")
+    for line in bad + notes:
+        print(line)
+    print(f"basis: bars: {bars['same']} tickers with the bar on the price's day from the price's run (within "
+          f"{BAR_TOL:.1%}), {bars['apart']} with a bar of another day or run (within {BAR_TOL_APART:.0%}), "
+          f"{bars['none']} without a price or bars; dividends: {rates['within']} within {RATE_BAND[0]:g}-"
+          f"{RATE_BAND[1]:g}, {rates['explained']} explained by a declared change, {rates['unmeasurable']} not "
+          f"measured; {len(bad)} beyond")
+    return len(bad)
+
+
 def exchange_day(stamp) -> Optional[str]:
     """A stored time stamp's day in New York (an exchange date, as splits are dated): a naive stamp is this machine's
     local time, as the collector writes it; a day alone is that day. U.S. daylight saving since 2007: UTC-4 from the
@@ -1032,16 +1157,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--db", required=True)
     p.add_argument("--tol", type=float, default=0.005)
-    p.add_argument("--level", choices=("1", "2", "both"), default="both")
+    p.add_argument("--level", choices=("1", "2", "both", "basis", "all"), default="all",
+                   help="both: levels 1 and 2; basis: BUG-109's basis gates; all (the default): the three")
     p.add_argument("tickers", nargs="*")
     args = p.parse_args(argv)
     db = sqlite3.connect(read_only_uri(args.db), uri=True)
     tickers = [t.upper() for t in args.tickers]
     bad = 0
-    if args.level in ("1", "both"):
+    if args.level in ("1", "both", "all"):
         bad += check_level1(db, tickers, args.tol)
-    if args.level in ("2", "both"):
+    if args.level in ("2", "both", "all"):
         bad += check_level2(db, tickers, args.tol)
+    if args.level in ("basis", "all"):
+        bad += check_basis(db, tickers)
     return 1 if bad else 0
 
 

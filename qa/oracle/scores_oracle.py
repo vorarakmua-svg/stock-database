@@ -20,6 +20,12 @@ Gates (each figure valued on both sides, or N/A on both); any that fails makes t
 - The industry ranks (Milestone 5; docs/superpowers/specs/2026-10-25-universe-automation-design.md, "SIC codes and
   industries"), exactly, from companies.sic and the stored components: each company's industry group, its label and
   size; the five industry ranks and the industry composite; and the same companies without any industry rank.
+- The companyfacts spot-check (BUG-196): every other gate reads financials_annual, the code's own parse, so a tag
+  mapping error would be shared. PP&E, long-term debt and operating income of each company's FY t and t-1 are read
+  from the SEC companyfacts in the collector's cache (offline; --companyfacts) with this oracle's own tag lists
+  (CF_TAGS): a stored figure that no reading equals within 0.5%, where a reading exists, fails. The figures stored
+  empty while a listed tag holds one (BUG-191's tag gaps) and those no listed tag values are reported. Without the
+  cache it says so and doesn't run.
 
 Reported, not gated: the real-data distributions (the F-score histogram, Altman zones, Beneish flags,
 predictability stars, the composite), each severe warning sign's figure recomputed from the raw tables, and the
@@ -82,13 +88,14 @@ Readings of the spec where it leaves a choice (each also noted where it's used):
   (one for valuation and momentum), so a component left out doesn't count toward that minimum; the industry
   composite is 10 x the mean of four or more industry ranks.
 
-Usage: python qa/oracle/scores_oracle.py --db PATH
+Usage: python qa/oracle/scores_oracle.py --db PATH [--companyfacts DIR]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 import re
 import sqlite3
 import statistics
@@ -171,6 +178,35 @@ FA = ("revenue", "cost_of_revenue", "gross_profit", "operating_income", "sga_exp
 MA = ("ebitda", "ebit", "free_cash_flow", "interest_coverage")
 #: Vintage columns, by position in the rows loaded below.
 V_FILED, V_ACCN, V_EPS, V_DILUTED, V_OUTSTANDING, V_NI = range(6)
+
+#: BUG-196's companyfacts spot-check (`check_companyfacts`). Each field's tags are this oracle's own, from the US-GAAP
+#: and IFRS taxonomies' element definitions, not the parsers': any of them in an annual report's facts for the
+#: fiscal year's end (an instant; for operating income a 300-380 day period ending then) is a reading of the field.
+#: Long-term debt is read as the debt the filer carries beyond a year, else its debt total (a homebuilder's or REIT's
+#: unclassified notes payable, a total with current maturities). The first run on the user's copy named four more debt
+#: elements holding stored figures (ConvertibleLongTermNotesPayable, UnsecuredLongTermDebt, NotesPayable,
+#: LongTermNotesAndLoans), each a debt total by its definition, which were added; no other tag the run named.
+CF_TAGS: Dict[str, Tuple[str, ...]] = {
+    "ppe_net": ("us-gaap:PropertyPlantAndEquipmentNet",
+                "us-gaap:PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset"
+                "AfterAccumulatedDepreciationAndAmortization",
+                "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNet",
+                "ifrs-full:PropertyPlantAndEquipment"),
+    "long_term_debt": ("us-gaap:LongTermDebtNoncurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligations",
+                       "us-gaap:LongTermNotesPayable", "us-gaap:ConvertibleLongTermNotesPayable",
+                       "us-gaap:SeniorLongTermNotes", "us-gaap:UnsecuredLongTermDebt", "us-gaap:SecuredLongTermDebt",
+                       "us-gaap:LongTermNotesAndLoans", "us-gaap:OtherLongTermDebtNoncurrent",
+                       "us-gaap:LongTermLineOfCredit", "us-gaap:NotesPayable", "us-gaap:LongTermDebt",
+                       "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+                       "ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:LongtermBorrowings"),
+    "operating_income": ("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),
+}
+CF_DURATION = frozenset({"operating_income"})
+CF_DAYS = (300, 380)  # a fiscal year's span, 52/53-week years and a transition's odd length within
+CF_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
+#: A figure as filed is the tag's value to the dollar; 0.5% leaves the stored REAL's rounding and a scale's last digit,
+#: and is far inside any other line item's distance (gross PP&E, a debt total with leases, pretax income).
+CF_TOL = 0.005
 
 
 def share_split(ratio: float) -> bool:
@@ -307,6 +343,7 @@ class Data:
             found = filed_splits(views, self.splits.get(t, []))
             if found != sorted(self.splits.get(t, [])):
                 self.splits[t] = found
+        self.cik: Dict[str, Optional[str]] = dict(db.execute("SELECT ticker, cik FROM companies"))
         self.snap: Dict[str, Dict[str, Any]] = {r["ticker"]: r for r in rows(
             db, "SELECT m.ticker, m.collected_at, m.current_price, m.market_cap, m.beta FROM market_snapshots m "
             "JOIN (SELECT ticker, MAX(collected_at) c FROM market_snapshots GROUP BY ticker) x "
@@ -1348,6 +1385,134 @@ def check_industries(d: Data, failures: List[str]) -> None:
           f"{len(edges)}{' (' + ', '.join(edges[:40]) + (' ...' if len(edges) > 40 else '') + ')' if edges else ''}")
 
 
+def companyfacts_readings(facts: Dict[str, Any], field: str, end: str) -> List[Tuple[str, float]]:
+    """(tag, value) for each of *field*'s CF_TAGS in companyfacts *facts*, from an annual report (CF_FORMS), for the
+    fiscal year ending *end*: an instant then, or for a flow (CF_DURATION) a period of CF_DAYS ending then. Every
+    report's value counts (a later one's restatement too): the code may keep either."""
+    out: List[Tuple[str, float]] = []
+    for name in CF_TAGS[field]:
+        ns, tag = name.split(":")
+        for items in ((facts.get(ns) or {}).get(tag) or {}).get("units", {}).values():
+            for f in items:
+                if f.get("end") != end or f.get("form") not in CF_FORMS or f.get("val") is None:
+                    continue
+                start = f.get("start")
+                if field in CF_DURATION:
+                    if not start or not CF_DAYS[0] <= (date.fromisoformat(end) - date.fromisoformat(start)).days \
+                            <= CF_DAYS[1]:
+                        continue
+                elif start:
+                    continue
+                out.append((tag, float(f["val"])))
+    return out
+
+
+def companyfacts_holders(facts: Dict[str, Any], value: float, end: str) -> List[str]:
+    """Every us-gaap or IFRS tag holding *value* (to the dollar) for a period ending *end*: where a stored figure none
+    of its field's tags holds came from. Diagnosis only."""
+    found = set()
+    for ns in ("us-gaap", "ifrs-full"):
+        for tag, node in (facts.get(ns) or {}).items():
+            for items in (node.get("units") or {}).values():
+                if any(f.get("end") == end and f.get("val") is not None and abs(f["val"] - value) <= 0.5
+                       for f in items):
+                    found.add(tag)
+    return sorted(found)
+
+
+def load_companyfacts(paths: Sequence[Any]) -> Dict[str, Any]:
+    """The facts of every companyfacts file in *paths*, merged (a filer whose history spans two CIKs: XOM's holding
+    company files under a new one)."""
+    facts: Dict[str, Any] = {}
+    for path in paths:
+        with open(path, encoding="utf-8") as fh:
+            for ns, tags in (json.load(fh).get("facts") or {}).items():
+                for tag, node in tags.items():
+                    units = facts.setdefault(ns, {}).setdefault(tag, {"units": {}})["units"]
+                    for unit, items in (node.get("units") or {}).items():
+                        units.setdefault(unit, []).extend(items)
+    return facts
+
+
+def companyfacts_cell(stored: Num, readings: List[Tuple[str, float]]) -> Tuple[str, Optional[str]]:
+    """One stored figure against its readings: ("match", the tag), ("both empty", None), ("gap", None: stored empty, a
+    tag valued), ("untagged", None: no tag of the field's valued) or ("mismatch", None)."""
+    if stored is None:
+        return ("both empty" if not readings else "gap"), None
+    if not readings:
+        return "untagged", None
+    for tag, value in readings:
+        if abs(value - stored) <= CF_TOL * max(abs(value), abs(stored)):
+            return "match", tag
+    return "mismatch", None
+
+
+def check_companyfacts(d: Data, cache: Any, failures: List[str]) -> None:
+    """BUG-196: the scores read financials_annual, the code's own parse, so a mapping error is shared by both. Here
+    PP&E, long-term debt and operating income of every company's scored fiscal year and the one before are read
+    from the SEC's companyfacts in the collector's cache (offline) with this oracle's own tags (CF_TAGS). Gated: a
+    stored figure no reading of its field equals within CF_TOL while some reading exists. Reported: the figures a
+    tag holds but the store left empty (BUG-191's tag gaps) and those no listed tag values (with the tags holding
+    them), and the companies without a cache file."""
+    print(f"== companyfacts spot-check (BUG-196): {', '.join(CF_TAGS)} of FY t and t-1 against the tagged values in "
+          f"{cache}, within {CF_TOL:.1%}")
+    if not os.path.isdir(cache):
+        print("    not run: no companyfacts cache there")
+        return
+    counts: Dict[str, Counter] = {f: Counter() for f in CF_TAGS}
+    by_tag: Dict[str, Counter] = {f: Counter() for f in CF_TAGS}
+    lines: Dict[str, List[str]] = {"mismatch": [], "untagged": [], "gap": []}
+    no_file = []
+    for t in d.tickers:
+        fy = max(d.fa.get(t) or {}, default=None)
+        years = [y for y in (fy, fy - 1) if y is not None and y in d.fa.get(t, {})] if fy is not None else []
+        if not years:
+            continue
+        ciks = {d.cik.get(t)} | {v[V_ACCN][:10] for y in years for v in d.vintages.get((t, y), []) if v[V_ACCN]}
+        paths = sorted({os.path.join(cache, f"companyfacts_CIK{str(c).strip().zfill(10)}.json")
+                        for c in ciks if c and str(c).strip().isdigit()})
+        paths = [p for p in paths if os.path.exists(p)]
+        if not paths:
+            no_file.append(t)
+            continue
+        facts = load_companyfacts(paths)
+        for y in years:
+            end = d.period_end.get((t, y))
+            if not end:
+                continue
+            for field in CF_TAGS:
+                stored = d.fa[t][y][field]
+                readings = companyfacts_readings(facts, field, end)
+                kind, tag = companyfacts_cell(stored, readings)
+                counts[field][kind] += 1
+                if tag:
+                    by_tag[field][tag] += 1
+                if kind in lines:
+                    shown = ", ".join(f"{g} {fmt(v)}" for g, v in sorted(set(readings))[:4])
+                    held = companyfacts_holders(facts, stored, end) if stored is not None else []
+                    lines[kind].append(f"    {t} FY{y} ({end}) {field}: stored {fmt(stored)}"
+                                       + (f"; tagged {shown}" if shown else "")
+                                       + (f"; held by {', '.join(held[:5])}" if held else "")
+                                       + ("; no tag holds it" if stored is not None and not held else ""))
+    compared = sum(c["match"] + c["mismatch"] for c in counts.values())
+    mismatched = sum(c["mismatch"] for c in counts.values())
+    gate(f"companyfacts: {', '.join(CF_TAGS)} as tagged, within {CF_TOL:.1%}", compared > 0 and not mismatched,
+         f"agree {share(compared - mismatched, compared)}", failures)
+    for field in CF_TAGS:
+        c = counts[field]
+        print(f"    {field}: match {c['match']} ({', '.join(f'{k} {v}' for k, v in by_tag[field].most_common())}), "
+              f"mismatch {c['mismatch']}, both empty {c['both empty']}, stored empty while tagged {c['gap']}, "
+              f"stored but no listed tag {c['untagged']}")
+    for kind, title in (("mismatch", "mismatches"), ("untagged", "stored figures no listed tag values (reported)"),
+                        ("gap", "stored empty while a listed tag is valued (reported; BUG-191's tag gaps)")):
+        if lines[kind]:
+            print(f"  {title}:")
+            for line in lines[kind]:
+                print(line)
+    if no_file:
+        print(f"  without a companyfacts file: {', '.join(no_file)}")
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Reported, not gated
 
@@ -1482,6 +1647,9 @@ def read_only_uri(path):
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--db", required=True)
+    p.add_argument("--companyfacts", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                                           "data", "cache"),
+                   help="the collector's SEC cache (companyfacts_CIK*.json), read offline; default the repo's")
     args = p.parse_args(argv)
     db = sqlite3.connect(read_only_uri(args.db), uri=True)
     failures: List[str] = []
@@ -1501,6 +1669,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     stars_of = check_predictability(d, mine, differ, failures)
     check_ranks(d, failures)
     check_industries(d, failures)
+    check_companyfacts(d, os.path.normpath(args.companyfacts), failures)
     distributions(d, mine, stars_of)
     severe_signs(d, mine)
 
