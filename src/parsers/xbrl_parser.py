@@ -169,14 +169,60 @@ def _revenue_parts_shown(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, A
     return frozenset(parts)
 
 
+#: A cost-of-revenue figure under this share of the cost a part of its period already had (``_stray_costs``) is no
+#: cost of the period, nor a part of it that matters (BUG-405). Over the cached filings the figures so below it beside
+#: one that isn't are strays at 0.001-0.020 of it (SBAC, CBRE) and parts at 0.13 or more (a product or a service
+#: cost beside the other: SLB 0.13-0.87, WM 0.17-0.20, INTU 0.36-0.99, VZ 0.81-0.87), left to the tag order.
+_STRAY_COST_SHARE = 0.1
+
+
+def _stray_costs(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
+    """The cost-of-revenue figures, as ``("cost_of_revenue", tag, (accn, start, end))``, that are no cost of their
+    period (BUG-405): under ``_STRAY_COST_SHARE`` of the cost of revenue a filing of that day or before gives for a
+    part of the period from its start (a 10-Q's year to date), which the period's cost holds, where their own filing
+    tags, for the period, another cost-of-revenue figure that isn't below it. Cost of revenue doesn't read them, so
+    that other figure is: SBAC's 10-Ks of 2012 and 2013 tag `CostOfRevenue` of $0.187-0.192M for FY2009-12 (rank 1)
+    beside their cost of revenues of $180.5-279.5M, its 10-Qs' nine months $133.7-190.1M (a gross margin of about
+    100%); CBRE's of 2017-19 $40M and $78M for FY2015-16 beside cost of services of $7.08B and $9.12B. Whether such
+    a figure is a stray or a part of the cost, the other is the cost within a tenth of what the year had by its 10-Q.
+    A larger figure below the part is a part of a cost its filing tags in parts (SLB's cost of sales beside its cost
+    of services), and stays with the tag order, as one cost figure alone does: a restatement may make a year's cost
+    less than the nine months first reported. A part is read from a filing whose figures for it agree, and none from
+    after the period's own filing, so no record reads a later filing's evidence."""
+    figures: Dict[Tuple[Any, Any, Any], Dict[str, float]] = defaultdict(dict)
+    filed: Dict[Tuple[Any, Any, Any], str] = {}
+    for tag in _FIELDS["cost_of_revenue"].tags:
+        for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
+                figures[_fact_key(entry)].setdefault(tag, float(entry["val"]))
+                filed[_fact_key(entry)] = entry.get("filed") or ""
+    parts: Dict[Any, List[Tuple[str, str, float]]] = defaultdict(list)  # start -> [(end, filed, the one figure)]
+    for (accn, start, end), by_tag in figures.items():
+        values = list(by_tag.values())
+        if all(_agree(value, values[0]) for value in values):
+            parts[start].append((end, filed[(accn, start, end)], values[0]))
+    strays: Set[Tuple[str, str, Any]] = set()
+    for key, by_tag in figures.items():
+        _, start, end = key
+        part = max((value for part_end, part_filed, value in parts.get(start, ())
+                    if part_end < end and part_filed <= filed[key]), default=None)
+        if part is None:
+            continue
+        stray = {tag for tag, value in by_tag.items() if value < _STRAY_COST_SHARE * part}
+        if stray and any(value >= part or _agree(value, part) for value in by_tag.values()):
+            strays.update(("cost_of_revenue", tag, key) for tag in stray)
+    return frozenset(strays)
+
+
 #: The fields some of whose figures aren't read at all (``_unread``).
-_UNREAD_FIELDS = frozenset({_TO_COMMON_FIELD, "revenue"})
+_UNREAD_FIELDS = frozenset({_TO_COMMON_FIELD, "revenue", "cost_of_revenue"})
 
 
 def _unread(unread: FrozenSet[Tuple[str, str, Any]], field: Any, tag: str, entry: Dict[str, Any]) -> bool:
     """Whether *entry*, a fact under *tag*, is one *field* doesn't read (``_to_common_contradicted``,
-    ``_bank_revenue_parts``, ``_revenue_parts_shown``). Net income's set-aside figures (``_to_common_set_aside``) are
-    keyed alike: they rank last, and are still read; revenue's (``_revenue_set_aside``) are keyed by fiscal year."""
+    ``_bank_revenue_parts``, ``_revenue_parts_shown``, ``_stray_costs``). Net income's set-aside figures
+    (``_to_common_set_aside``) are keyed alike: they rank last, and are still read; revenue's (``_revenue_set_aside``)
+    are keyed by fiscal year."""
     return field.key in _UNREAD_FIELDS and (field.key, tag, _fact_key(entry)) in unread
 
 
@@ -369,11 +415,16 @@ def _cost_lines_in_cost_of_revenue(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     of $313.995B, its total costs of $428.603B holding both ($447.567B of revenue less them its $18.964B of earnings
     from operations), so its gross margin read 88.7% for 18.5% (BUG-397; Yahoo's 20.0%). CCI's 10-K for 2025 tags
     its services cost ($0.113B) beside its site rental costs of operations ($0.992B), in costs and expenses of
-    $2.189B (BUG-400). A cost of revenue that already holds the lines can make more than the total with them again,
-    and is left as filed; so is one where the filing tags two cost figures (CCI's 10-K of 2023 its services cost of
-    $0.448B beside its whole cost of operations, $1.927B, for 2020), either of which may hold them. Every figure is
-    the filing's, so each view reads the sum as filed: the annual record, the quarters, each vintage and as-of
-    record."""
+    $2.189B (BUG-400). The total shows only that the cost of revenue and the lines fit in it together, not that the
+    cost leaves them out: a cost that already holds them is left as filed where it makes more than the total with
+    them again (the lines larger than the total's other costs), or where the filing's own gross profit for the
+    period is its revenue less the cost alone (BUG-401); one that holds them, fits the total with them again and
+    comes with no gross profit is summed all the same (CCI's 10-K of 2024 would be, without the services cost it
+    tags too). A cost of revenue is left as filed where the filing tags two cost figures (CCI's 10-K of 2023 its
+    services cost of $0.448B beside its whole cost of operations, $1.927B, for 2020), either of which may hold
+    them. Every figure is the filing's, so each view reads each filing's figure as
+    summed or not: the annual record, the quarters, each vintage and as-of record; a quarter the ladder takes as the
+    difference of two filings' figures can so pair a sum with a cost left as filed."""
     def tagged(tags: Iterable[str]) -> Dict[Tuple[Any, Any, Any], List[float]]:
         figures: Dict[Tuple[Any, Any, Any], List[float]] = defaultdict(list)
         for tag in tags:
@@ -393,11 +444,15 @@ def _cost_lines_in_cost_of_revenue(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     costs, totals = tagged(cost_tags), tagged(_COSTS_TOTALS)
     revenues = tagged(_FIELDS["revenue"].tags)
     incomes = tagged(_FIELDS["operating_income"].tags + _FIELDS["pretax_income"].tags)
+    gross = tagged(_FIELDS["gross_profit"].tags)
     lines = [first(group) for group in _COST_LINES]
     added: Dict[Tuple[Any, Any, Any], float] = {}
     for key, figures in costs.items():
         if any(not _agree(figure, figures[0]) for figure in figures):
             continue
+        if any(_agree(revenue - figures[0], profit) for revenue in revenues.get(key, ())
+               for profit in gross.get(key, ())):
+            continue  # the filing's own gross profit is its revenue less the cost alone: the cost holds the lines
         extra = sum(line[key] for line in lines if line.get(key, 0.0) > 0)
         with_lines = figures[0] + extra
         if extra and any((with_lines <= total or _agree(with_lines, total))
@@ -3240,7 +3295,11 @@ class XBRLParser:
         (UPS's of 2016, FY2013's $35.553B, beside the $36.212B its 10-Ks of 2014 and 2015 gave with their equity and
         non-controlling interests). A figure from such a filing stays as read, a repair included, and so does one
         that agrees with the figure they give (a later equity statement's $5,131M for LRCX's FY2012 beside its
-        10-K's $5,132M); a year without the lead, or whose lead no filing gives as kept, reads its fields as before."""
+        10-K's $5,132M), or a repaired one where the figure they give is the tagging error the repair put right
+        (BUG-061: the filing that tagged FY2016's cost at 1,000 times the earlier ones' may restate the year's revenue
+        too; BUG-402); a year without the lead, or whose lead no filing gives as kept, reads its fields as before.
+        A year whose figures are so read anew or dropped names, as its filing day and form, the latest filing they
+        come from, as its as-of record does (MSFT's FY2016: its FY2017 10-K, not its FY2018 10-K; BUG-403)."""
         def by_tag(key: str) -> List[Tuple[str, Dict[Any, List[Tuple[str, float, str, Dict[str, str]]]]]]:
             return [(tag, self._annual_filings(us_gaap, _FIELDS[key], tag, period_key_fn, unread))
                     for tag in _FIELDS[key].tags]
@@ -3258,6 +3317,9 @@ class XBRLParser:
                         None)
             if read is not None and _agree(read[1][1], float(period[key])):
                 return  # the same figure on that basis, but for rounding: it stays as read
+            dropped = {r["field"]: r["dropped"] for r in period.get("_repairs", ())}
+            if read is not None and key in dropped and _agree(read[1][1], dropped[key]):
+                return  # the tagging error a repair put right (BUG-061): the figure stays repaired, and so said
             if read is None and not drop:
                 return
             if read is None:
@@ -3267,7 +3329,9 @@ class XBRLParser:
                 period[key], period["_source_tags"][key], period["_source_filings"][key] = value, tag, filing
             if period.get("_repairs"):
                 period["_repairs"] = [r for r in period["_repairs"] if r["field"] != key]
+            changed.add(fy)
 
+        changed: Set[Any] = set()  # the years a figure was read anew or dropped in
         for lead, others, whole in _TOGETHER:
             if whole:
                 giving: Dict[Any, Set[str]] = defaultdict(set)  # each year's filings that give one of *others*
@@ -3290,6 +3354,11 @@ class XBRLParser:
                 figures = by_tag(key)
                 for fy, accns in agreeing.items():
                     read_from(key, figures, fy, accns, drop=True)
+        for fy in changed:  # the year's filing day and form: the latest filing its figures come from (BUG-403)
+            sources = list(data[fy].get("_source_filings", {}).values())
+            if sources:
+                latest = max(sources, key=lambda source: (source["filed"], source["accn"]))
+                data[fy]["filed_date"], data[fy]["form"] = latest["filed"], latest["form"]
 
     def _annual_filings(self, us_gaap: Dict[str, Any], field: Any, tag: str, period_key_fn,
                         unread: FrozenSet[Tuple[str, str, Any]] = frozenset()
@@ -3317,9 +3386,9 @@ class XBRLParser:
 
     def _aside(self, us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
         """``_set_aside``'s figures and the ones not read at all (``_to_common_contradicted``,
-        ``_bank_revenue_parts``, ``_revenue_parts_shown``)."""
+        ``_bank_revenue_parts``, ``_revenue_parts_shown``, ``_stray_costs``)."""
         return (self._set_aside(us_gaap) | _to_common_contradicted(us_gaap) | _bank_revenue_parts(us_gaap)
-                | _revenue_parts_shown(us_gaap))
+                | _revenue_parts_shown(us_gaap) | _stray_costs(us_gaap))
 
     def _set_aside(self, us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
         """The figures that rank after every other tag of their field: ``_revenue_set_aside``'s and

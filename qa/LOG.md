@@ -4155,3 +4155,13 @@ Result: BUG-205, BUG-195 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4715 passed, 2 skipped
 Commit: (this commit) fix(ownership): a quarter stands whole or is incomplete; repeats and former universe codes (BUG-205); Z'' on the board (BUG-195)
 Since review 44: 3 units.
+
+## Iteration 272: 2026-12-06: fix (BUG-401..405, code review 44's findings)
+Picked: the rev44 worker (review 44: two Important, three Minor).
+Did: no cost-lines sum where the filing's GrossProfit proves the cost holds them; a repaired figure stays repaired through _read_together; a re-read year names its latest source filing; README wording; SBAC/CBRE stray cost-of-revenue parts not read (0.1 bound, measured first; my call to accept it).
+- RED: RED 14 failed, 45 passed on HEAD's src; GREEN. Mutants rev44 20/20, mc1-b397 15/15 + requoted 3/3, vintage1 19/19, bug392 (requoted) 12/12 killed
+- Measured on DB copies (all 502 re-collected offline at HEAD): 0 medians, verdicts, owner-earnings verdicts, labels; SBAC FY2009-12 and CBRE FY2015-16 cost of revenue corrected; 53 filed_date rows earlier. New BUG-407 (costs in parts), BUG-408 (CBRE 2016 quarters).
+Result: BUG-401..405 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4741 passed, 2 skipped
+Commit: (this commit) fix(parser): cost of revenue: no double sum, repairs kept, stray parts left out; filed_date from the source (BUG-401..405)
+Since review 44: 4 units.

@@ -119,3 +119,32 @@ def test_a_quarterly_reports_figures_count_as_filed():
             "2025-08-05", "2025-04-01", "2025-06-30", "10-Q")
     # The facts given are left as they were.
     assert facts["facts"]["us-gaap"]["CostOfGoodsAndServicesSold"]["units"]["USD"][0]["val"] == 12.902e9
+
+
+# BUG-401: a cost of revenue of 100 already holding a direct cost line of 30, beside 50 of other costs: total costs
+# 150 (= 100 + 50), revenue 200, operating income 50. The cost and the line make 130, within the total, as a cost
+# leaving the line out would: the total alone can't tell.
+_HOLDING = {"Revenues": 200.0e9, "CostOfRevenue": 100.0e9, _LEASED: 30.0e9,
+            "SellingGeneralAndAdministrativeExpense": 50.0e9, "CostsAndExpenses": 150.0e9,
+            "OperatingIncomeLoss": 50.0e9}
+
+
+def test_a_cost_its_own_gross_profit_shows_holding_the_lines_is_left_as_filed():
+    # The filing's gross profit, 100, is its revenue less the cost alone: the cost holds the line.
+    assert _year(_facts({**_HOLDING, "GrossProfit": 100.0e9}))["cost_of_revenue"] == 100.0e9
+    # Within rounding (0.4% off) it still shows it.
+    assert _year(_facts({**_HOLDING, "GrossProfit": 100.4e9}))["cost_of_revenue"] == 100.0e9
+
+
+def test_a_cost_its_own_gross_profit_shows_leaving_the_lines_out_holds_them():
+    # UNH's gross profit as its revenue less the cost and the medical costs: the sum stands.
+    unh = {**_UNH, "GrossProfit": 82.917e9}
+    assert _year(_facts(unh))["cost_of_revenue"] == pytest.approx(364.650e9)
+
+
+def test_another_periods_or_filings_gross_profit_shows_nothing():
+    facts = _facts(_HOLDING)
+    _more(facts, {"GrossProfit": 100.0e9}, filed="2026-03-01")                                      # another filing's
+    _more(facts, {"Revenues": 200.0e9, "GrossProfit": 100.0e9}, filed="2026-03-02", start="2024-01-01",
+          end="2024-12-31")                                                                         # another year's
+    assert _year(facts)["cost_of_revenue"] == pytest.approx(130.0e9)

@@ -206,3 +206,118 @@ def test_each_snapshot_reads_the_identity_from_the_filings_known_that_day():
     assert (2016, "2018-08-03") not in rows
     latest = _record(_MSFT_2017, _MSFT_2018)["2016"]
     assert rows[(2016, "2017-08-02")]["total_equity"] == latest["total_equity"]
+
+
+# BUG-402: FY2016 revenue 100B and cost of revenue 60B in the 10-Ks of 2017 and 2018; the 10-K of 2019 restates the
+# year's revenue to 95B (a sale) and tags its cost at 60,000B (a scale error), beside costs of 54B, 66B and 72B for
+# the years around it. The 60B is put back (BUG-061), and the restating 10-K's figure is that error.
+_TYPO = (("2017-02-01", {"Revenues": {"2015-12-31": 90.0e9, "2016-12-31": 100.0e9},
+                         "CostOfRevenue": {"2015-12-31": 54.0e9, "2016-12-31": 60.0e9}}),
+         ("2018-02-01", {"Revenues": {"2016-12-31": 100.0e9, "2017-12-31": 110.0e9},
+                         "CostOfRevenue": {"2016-12-31": 60.0e9, "2017-12-31": 66.0e9}}),
+         ("2019-02-01", {"Revenues": {"2016-12-31": 95.0e9, "2017-12-31": 110.0e9, "2018-12-31": 120.0e9},
+                         "CostOfRevenue": {"2016-12-31": 60.0e12, "2017-12-31": 66.0e9, "2018-12-31": 72.0e9}}))
+
+
+def _typo(tag):
+    return tuple((filed, {(tag if t == "CostOfRevenue" else t): v for t, v in tagged.items()})
+                 for filed, tagged in _TYPO)
+
+
+def test_a_repair_stays_where_the_filing_with_the_error_restated_the_lead():
+    record = build_annual_record(XBRLParser(), _facts(*_TYPO), ticker="X", years_back=None)
+    year = record.periods["2016"]
+    assert (year["revenue"], year["cost_of_revenue"]) == (95.0e9, 60.0e9)
+    assert _source(year, "cost_of_revenue") == "2018-02-01"
+    assert [w for w in record.warnings if "FY2016 cost_of_revenue" in w]
+
+
+def test_a_gross_profit_repair_stays_likewise():
+    year = _record(*_typo("GrossProfit"))["2016"]
+    assert year["gross_profit"] == 60.0e9
+
+
+def test_a_repaired_figure_the_restating_filing_gives_otherwise_is_read_from_it():
+    # The 10-K of 2019 gives FY2016 revenue of 100B and its cost at 60,000B; the 10-K of 2020 restates the revenue
+    # (95B) with a cost of 57B under another tag. The 60B put back stands on no filing of the year's revenue: the
+    # restating filing's 57B is read, and the repair is no longer said.
+    filings = [(filed, {t: dict(v) for t, v in tagged.items()}) for filed, tagged in _TYPO]
+    filings[2][1]["Revenues"]["2016-12-31"] = 100.0e9
+    filings.append(("2020-02-01", {"Revenues": {"2016-12-31": 95.0e9, "2017-12-31": 110.0e9},
+                                   "CostOfGoodsAndServicesSold": {"2016-12-31": 57.0e9}}))
+    record = build_annual_record(XBRLParser(), _facts(*filings), ticker="X", years_back=None)
+    year = record.periods["2016"]
+    assert (year["revenue"], year["cost_of_revenue"], _source(year, "cost_of_revenue")) == (95.0e9, 57.0e9,
+                                                                                            "2020-02-01")
+    assert not [w for w in record.warnings if "FY2016 cost_of_revenue" in w]
+
+
+def test_each_repair_keeps_its_own_field():
+    # The restating 10-K tags both cost and gross profit 1,000 times over: each is put back, and stays.
+    both = [(filed, {**tagged, "GrossProfit": {end: value * 2 / 3 for end, value in tagged["CostOfRevenue"].items()}})
+            for filed, tagged in _TYPO]
+    year = _record(*both)["2016"]
+    assert (year["cost_of_revenue"], year["gross_profit"]) == (60.0e9, 40.0e9)
+
+
+def test_a_balance_sheet_repair_stays_where_the_filing_with_the_error_restated_the_assets():
+    sheet = (("2017-02-01", {"Assets": {"2015-12-31": 190.0e9, "2016-12-31": 200.0e9},
+                             "Liabilities": {"2015-12-31": 115.0e9, "2016-12-31": 120.0e9}}),
+             ("2018-02-01", {"Assets": {"2016-12-31": 200.0e9, "2017-12-31": 210.0e9},
+                             "Liabilities": {"2016-12-31": 120.0e9, "2017-12-31": 125.0e9}}),
+             ("2019-02-01", {"Assets": {"2016-12-31": 190.0e9, "2017-12-31": 210.0e9, "2018-12-31": 220.0e9},
+                             "Liabilities": {"2016-12-31": 120.0e12, "2017-12-31": 125.0e9,
+                                             "2018-12-31": 130.0e9}}))
+    record = build_annual_record(XBRLParser(), _facts(*sheet), ticker="X", years_back=None)
+    year = record.periods["2016"]
+    assert (year["total_assets"], year["total_liabilities"]) == (190.0e9, 120.0e9)
+    assert [w for w in record.warnings if "FY2016 total_liabilities" in w]
+
+
+def test_the_fourth_quarter_reads_the_repair_too():
+    facts = _facts(*_TYPO)
+    us_gaap = facts["facts"]["us-gaap"]
+    for quarter, end in enumerate(("2016-03-31", "2016-06-30", "2016-09-30"), 1):  # the 10-Qs' year to date
+        for tag, value in (("Revenues", 25.0e9), ("CostOfRevenue", 15.0e9)):
+            us_gaap[tag]["units"]["USD"].append(usd(value * quarter, "2015-12-31", end, fy=2016, fp=f"Q{quarter}",
+                                                    form="10-Q", filed=f"2016-{quarter * 3 + 1:02d}-30"))
+    quarters = XBRLParser().extract_quarterly_financials(facts)
+    assert quarters["2016-09-30"]["cost_of_revenue"] == 15.0e9
+    assert quarters["2016-12-31"]["cost_of_revenue"] == 15.0e9  # the year's 60B less the nine months' 45B
+
+
+def test_a_figure_the_restating_filing_gives_otherwise_is_still_read_from_it():
+    # The 2019 10-K's own FY2016 cost, 57B, no tagging error of the 60B: read with its revenue, the repair-free way.
+    facts = [(filed, {t: dict(v) for t, v in tagged.items()}) for filed, tagged in _TYPO]
+    facts[2][1]["CostOfRevenue"]["2016-12-31"] = 57.0e9
+    year = _record(*facts)["2016"]
+    assert (year["cost_of_revenue"], _source(year, "cost_of_revenue")) == (57.0e9, "2019-02-01")
+
+
+# BUG-403: a year whose figures are read anew names a filing they come from.
+def test_a_years_filing_is_one_its_figures_come_from():
+    year = _record(_MSFT_2017, _MSFT_2018)["2016"]
+    assert {_source(year, k) for k in ("total_assets", "total_liabilities", "total_equity")} == {"2017-08-02"}
+    assert (year["filed_date"], year["form"]) == ("2017-08-02", "10-K")
+    # A year the restating filing still gives figures for keeps naming it.
+    year = _record(_MSFT_2017, _MSFT_2018)["2017"]
+    assert (year["filed_date"], year["form"]) == ("2018-08-03", "10-K")
+    assert _record(*_YUM)["2015"]["filed_date"] == "2018-02-22"
+    # SNPS's FY2022: revenue from its 10-K of 2022, cost and gross profit from its 10-K of 2023: the later one.
+    assert _record(*_SNPS)["2022"]["filed_date"] == "2023-12-12"
+    # A year whose figure from the latest filing is dropped names the filing of those it keeps.
+    assets = (("2017-02-01", {"Assets": {"2016-12-31": 200.0e9}}), ("2018-02-01", {"Assets": {"2017-12-31": 210.0e9}}))
+    year = _record(*_EQUITY, *assets)["2016"]
+    assert set(year["_source_filings"]) == {"total_assets"}
+    assert year["filed_date"] == "2017-02-01"
+
+
+def test_a_years_form_is_its_filings_too():
+    # MSFT's FY2018 report as an amendment: FY2016 names its FY2017 10-K's day and form, not the amendment's.
+    facts = _facts(_MSFT_2017, _MSFT_2018)
+    for body in facts["facts"]["us-gaap"].values():
+        for entry in body["units"]["USD"]:
+            if entry["filed"] == "2018-08-03":
+                entry["form"] = "10-K/A"
+    year = XBRLParser().extract_annual_financials(facts)["2016"]
+    assert (year["filed_date"], year["form"]) == ("2017-08-02", "10-K")

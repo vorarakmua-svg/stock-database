@@ -2615,18 +2615,32 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   no cost of revenue, so it has no gross profit, rather than -45.8%). Total assets themselves are
   read from the reports that give one of the balance sheet's other fields for the year, where one
   does: a later 10-K can give an old year's assets alone in its notes (UPS's of 2016, FY2013's
-  $35.553B, beside the $36.212B its balance sheets gave with their equity). Revenue stays the latest
-  report's, which restates its income statement whole. Other fields, and the quarters, are read field
+  $35.553B, beside the $36.212B its balance sheets gave with their equity). Revenue is read as every
+  field is, its first tag, then its latest report (SNPS's FY2022 keeps its 10-K of 2022's `Revenues`,
+  though its 10-K of 2024 restates the year under another tag). A figure put back from a later report's
+  tagging error stays put back where that report also restated the lead. A year so read names, as its
+  filing day and form, the latest report its figures come from. Other fields, and the quarters, are read field
   by field.
 - **Cost of revenue with its direct cost lines.** Where a filing tags, for a period, one cost of revenue
   figure beside managed care's medical costs (net of reinsurance) or a lessor's direct costs of its leased
   property, and its total costs for the period (`CostsAndExpenses`, `BenefitsLossesAndExpenses`: its revenue
-  less them makes its operating or pre-tax income) hold them together, the cost of revenue is their sum, in every
-  record (annual, quarterly, vintage, as-of): UnitedHealth's FY2025 cost of products sold ($50.7B) with its
-  medical costs ($314.0B), a gross margin of 18.5% for the 88.7% the products alone made (BUG-397); Crown
-  Castle's services cost with its site rental costs (BUG-400). Two cost figures in one filing (one may hold the
-  lines already), or a sum above that total, are left as filed. The gross-profit check then reads managed care's
-  gross profit from a revenue figure less that cost of revenue (Centene's premium and service revenue).
+  less them makes its operating or pre-tax income) hold them together, the cost of revenue is their sum, in that
+  filing's figures every record reads (annual, quarterly, vintage, as-of): UnitedHealth's FY2025 cost of products
+  sold ($50.7B) with its medical costs ($314.0B), a gross margin of 18.5% for the 88.7% the products alone made
+  (BUG-397); Crown Castle's services cost with its site rental costs (BUG-400). Two cost figures in one filing,
+  either of which may hold the lines already, a sum above that total, or a cost of revenue the filing's own gross
+  profit shows already holds them (its revenue less the cost alone) are left as filed (BUG-401). The total shows
+  only that the cost and the lines fit in it, so a cost that holds them, fits with them again and comes with no
+  gross profit would still be summed (Crown Castle's 10-K of 2024 would be, without the services cost it also
+  tags). A quarter the ladder takes as the difference of two filings' figures, one summed and one not, pairs them
+  as filed. The gross-profit check then reads managed care's gross profit from a revenue figure less that cost of
+  revenue (Centene's premium and service revenue).
+  A cost-of-revenue figure under a tenth of the cost a 10-Q filed by then gives for a part of its period (the year
+  to date), where its own filing tags another cost figure for the period that isn't below that part, is a stray and
+  isn't read: SBAC's 10-Ks of 2012-13 tag `CostOfRevenue` of $0.19M for FY2009-12 beside their cost of revenues of
+  $180.5-279.5M (its gross margin read about 100%), CBRE's $40M and $78M for FY2015-16 beside cost of services of
+  $7.08B and $9.12B (BUG-405). A larger figure is a part of a cost filed in parts (a product cost beside a service
+  cost) and stays with the tag order.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

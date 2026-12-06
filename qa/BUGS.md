@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 28 · NEEDS-USER 0 · Decided: 8 · Verified: 389
+**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 8 · Verified: 394
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2718,35 +2718,50 @@ Repro: CCI FY2023-25 cost_of_revenue reads the restated filing's services-only c
 Expected: the whole cost of revenue (site rental and services).   Actual: the services part.
 Fix (iteration 267, `qa/evidence/mc1-investigation.txt`, `qa/evidence/mc1-b397-verify-mine.txt`): with BUG-397 (a lessor's direct costs): CCI FY2023-25 cost of revenue 1.265/1.090/1.105B; FY2020-22 keep the filings' whole cost; AMT FY2007-19, SBAC FY2008 too. CCI's Piotroski 6 -> 5 stays (FY2025 74.1% below FY2024 75.6%).
 ### BUG-401 [P3][VALID] _cost_lines_in_cost_of_revenue adds a line twice when the cost of revenue already holds it (BUG-397 regression)
-Status: OPEN
-Found: code review 44 (I1, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 272)
+Found: code review 44 (I1, `qa/evidence/review44.txt`) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py, test_read_together.py, test_stray_costs.py; RED 14 failed, 45 passed on HEAD's src
 Repro: xbrl_parser.py:403 skips a cost already holding the lines only when the line exceeds all other costs together; the docstring (:372-373) and README:2615 say such a cost is left as filed. Synthetic: cost 100 holding a line of 30, total 160, GrossProfit = revenue - 100 tagged: reads 130. CCI's 2024 10-K (FY2023 CostOfRevenue 1.935B holding site rental 1.664B, total 4.612B) is one tag away: without its services tag it reads 3.599B. 0 stored records wrong (49 keys tagging GrossProfit all match).
 Expected: no sum where the filing's own GrossProfit = revenue - the cost alone; docs as the code.   Actual: summed again.
+Fix (iteration 272, `qa/evidence/rev44-investigation.txt`, `qa/evidence/rev44-verify-mine.txt`): a filing key's cost of revenue is not summed with the lines where the filing's own GrossProfit is one of its revenue figures less the cost alone (within _AGREE); the docstring and README now say the total proves only that cost and lines fit in it. Residual (documented): a cost holding the lines that fits the total again and has no GrossProfit tagged is still summed (CCI's 2024 10-K without its services tag). 0 stored records move.
 ### BUG-402 [P3][VALID] _read_together can undo a BUG-061 repair and drop its warning (BUG-062 regression)
-Status: OPEN
-Found: code review 44 (I2, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 272)
+Found: code review 44 (I2, `qa/evidence/review44.txt`) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py, test_read_together.py, test_stray_costs.py; RED 14 failed, 45 passed on HEAD's src
 Repro: xbrl_parser.py:3243-3256: a x1000 mis-scaled FY2016 cost (60e12) in a 10-K that also restates revenue 100B -> 95B reads 6e13 with no warning on e4a6b11 (dade07d keeps the repair); same path for gross profit, liabilities, equity, minority interest, and the quarterly ladder (:2474-2476) reads repairs from the annual record. 0 cases in 504 cached files.
 Expected: a repaired figure is re-read as repaired, or keeps its repair.   Actual: the raw mis-scaled figure, repair note dropped.
+Fix (iteration 272, `qa/evidence/rev44-investigation.txt`, `qa/evidence/rev44-verify-mine.txt`): `_read_together` leaves a repaired figure, its source and its BUG-061 note in place when the restating filing's on-basis figure is exactly the figure the repair dropped; the quarterly ladder keeps the repair. 0 stored records move (0 cases in 504 cached filers).
 ### BUG-403 [P3][STORE] After _read_together replaces or drops figures, a year's filed_date/form can name a filing none of its figures come from
-Status: OPEN
-Found: code review 44 (M1, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 272)
+Found: code review 44 (M1, `qa/evidence/review44.txt`) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py, test_read_together.py, test_stray_costs.py; RED 14 failed, 45 passed on HEAD's src
 Repro: MSFT FY2016 filed_date 2018-08-03 while every figure comes from the 2017-08-02 filing. Provenance only.
 Expected: the filing its figures come from.   Actual: the dropped figure's filing.
+Fix (iteration 272, `qa/evidence/rev44-investigation.txt`, `qa/evidence/rev44-verify-mine.txt`): a year `_read_together` reads anew or drops figures in names, as filed_date and form, the latest of its `_source_filings` (filed, then accession), as its as-of record does: MSFT FY2016 2018-08-03 -> 2017-08-02. financials_annual.filed_date moves on 53 rows at 40 tickers, each to the same or an earlier day; form on 4 (HPQ FY2019 10-K/A -> 10-K, FY2020 10-K -> 10-K/A; VRT FY2017, FY2018 alike). Elsewhere filed_date still follows the latest contributing entry (not counted).
 ### BUG-404 [P3][DOCS] README on BUG-062/397: "revenue stays the latest report's" and "every view reads the sum as filed"
-Status: OPEN
-Found: code review 44 (M2, M3, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 272)
+Found: code review 44 (M2, M3, `qa/evidence/review44.txt`) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py, test_read_together.py, test_stray_costs.py; RED 14 failed, 45 passed on HEAD's src
 Repro: README:2606 says revenue stays the latest report's (it is tag rank, then the latest: SNPS FY2022); the BUG-397 docs say every view reads the sum as filed, but a quarter can pair a summed 10-Q YTD with an unsummed annual figure (SBAC Q4 residual).
 Expected: the docs say what the code does.   Actual: two overstatements.
+Fix (iteration 272, `qa/evidence/rev44-investigation.txt`, `qa/evidence/rev44-verify-mine.txt`): README: revenue is the first tag, then the latest report (SNPS FY2022); a cost-lines sum is that filing's figure, and the quarter ladder can pair a summed figure with an unsummed one.
 ### BUG-405 [P3][VALID] SBAC FY2009-12 cost of revenue reads a stray 0.19M CostOfRevenue beside 180-199M CostOfGoodsAndServicesSold
-Status: OPEN
-Found: code review 44 (M4; predates BUG-397, `qa/evidence/review44.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 272)
+Found: code review 44 (M4; predates BUG-397, `qa/evidence/review44.txt`) | Fixed: (this commit) | Regression tests: tests/test_cost_of_revenue_lines.py, test_read_together.py, test_stray_costs.py; RED 14 failed, 45 passed on HEAD's src
 Repro: SBAC FY2009-12 cost_of_revenue about 0.19M, a stray CostOfRevenue figure beside CostOfGoodsAndServicesSold of 180-199M, so gross margin reads about 100%; this, not two cost figures, makes SBAC Q4 2009 -0.134B (mc1-investigation.txt's explanation is wrong). BUG-392's kind, for cost of revenue.
 Expected: the cost figure the statement proves.   Actual: the stray part.
+Fix (iteration 272, `qa/evidence/rev44-investigation.txt`, `qa/evidence/rev44-verify-mine.txt`): `_stray_costs` (in `_aside`; cost_of_revenue in `_UNREAD_FIELDS`): a cost-of-revenue figure is not read when it is under 0.1x a year-to-date cost a filing of that day or before gave (from a key whose figures agree) and its own filing tags another cost figure not below that year-to-date one. Threshold measured first on every cached filing: strays SBAC 0.0010-0.0014, CBRE 0.009-0.020; parts SLB 0.13-0.87, WM 0.17-0.20, INTU 0.36-0.99, VZ 0.81-0.87 (no threshold moved them; rejected). Moves: SBAC FY2009-12 0.19M -> 180.5-279.5M, Q4 2009-12 -0.13..-0.19B -> 0.047-0.089B; CBRE FY2015 40.4M -> 7,082.9M, FY2016 78.5M -> 13,420.9M (gross margin 99.6% -> 34.8%, 99.5% -> 22.7%), Q4 2015 -4.512B -> 2.531B; census 6 annual, 8 quarterly, 22 TTM, 11 vintage, 18 as-of cells. 0 medians, verdicts, owner-earnings verdicts, labels, quality_scores, warning signs (DB copies, all 502). Look-ahead 0 cells (cost and gross profit added: 0). As-of oracle 66 pairs, 0 differences. Mutants rev44 20/20, mc1-b397 15/15 + requoted 3/3, vintage1 19/19, bug392 (requoted) 12/12 killed.
 ### BUG-406 [P3][VAL] KDP's valuation history pairs Keurig's share count with Dr Pepper Snapple's price for 2017-11 to 2018-06
 Status: OPEN
 Found: the val3 worker (iteration 269, beyond BUG-263) | Fixed: | Regression test:
 Repro: KDP valuation_history 2017-11..2018-06 reads market caps of $71-96B and P/E 85-236 (DPS was worth about $17-19B): Keurig's post-merger count on DPS's pre-merger price. The eight months are in KDP's 121-month window and reach its historical value; none of BUG-263's options touches them.
 Expected: count and price of one company per month.   Actual: two companies'.
+### BUG-407 [P3][VALID] WM, SLB, INTU and VZ file their cost of revenue only in parts, with no whole tagged, so one part is read and gross margin reads high
+Status: OPEN
+Found: the rev44 worker (iteration 272, BUG-405's threshold census) | Fixed: | Regression test:
+Repro: each tags a product cost beside a service cost (ratios of one part to the year-to-date whole 0.13-0.99) and no total; cost_of_revenue reads one part: INTU FY2015 0.139B of about 0.7B. BUG-405's stray rule rightly leaves them alone (a 0.1 bound).
+Expected: the parts summed where the statement shows them as the cost of revenue.   Actual: one part.
+### BUG-408 [P3][VALID] CBRE's 2016 quarters mix bases: Q2 4.255B from an uncaught Q1 stray, Q4 6.900B from a restated year less an old-basis nine months
+Status: OPEN
+Found: the rev44 worker (iteration 272, BUG-405 residual) | Fixed: | Regression test:
+Repro: after BUG-405, CBRE's Q1 2016 cost of revenue is still a 12.4M stray (no shorter period to compare), so Q2 2016 = H1 - Q1 reads 4.255B (was 0.027B); Q4 2016 = FY2016 (the 2019 10-K's restated 13.42B) - the 2016 10-Qs' nine months reads 6.900B (was 0). The ladder's existing basis mixing, not new.
+Expected: quarters on one basis, the Q1 stray not read.   Actual: as above.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
