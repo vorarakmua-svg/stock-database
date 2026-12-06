@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 33 · NEEDS-USER 0 · Decided: 9 · Verified: 400
+**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 400
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2850,6 +2850,30 @@ Status: OPEN
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 6.
 Expected: the balance sheet's figure.   Actual: as above.
+### BUG-425 [P3][QA] The scores oracle's companyfacts gate (BUG-196) fails on the code's current long-term debt: Q23's total less the current part and BUG-331's DebtAndCapitalLeaseObligations
+Status: OPEN
+Found: code review 45 (I1, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Repro: the gate was tuned on eng_head.db (the 2026-11-20 collection, re-valued, not re-parsed). On H.db (all 502 at 0079254) it fails 2571/2573 (APD FY2025-26); with BUG-330/331/255 2569/2573 (APD, HST FY2024-25); a probe on the 82276da parse fails HST FY2024/25, APD FY2025/26, KVUE FY2024/25 as mismatches. The oracle exits 1 on every DB the current code collects.
+Expected: the oracle's own reading of a total less the current debt the same filing tags (from Q23's decision text, not the parser), DebtAndCapitalLeaseObligations listed as a total; re-measured on a current parse; tests with Q23- and DACLO-shaped figures.   Actual: mismatches.
+### BUG-426 [P3][QA] The history oracle's gap exemption (BUG-406) skips any split seam with a month lacking a market cap, not only a reverse merger's
+Status: OPEN
+Found: code review 45 (M1, O2, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Repro: 6d3073e no longer checks DUK x1/3, NKE x2, TSLA x3 (two seam rows), which passed before; their gaps are older multi-month history gaps without a market cap (O2, not traced).
+Expected: the exemption limited to the months BUG-406 removes (or the old gaps explained).   Actual: three splits unchecked.
+### BUG-427 [P3][OWNERSHIP] map_cusips asks OpenFIGI for a code retired from the universe because the company's CUSIP changed; a no-match answer would strip old quarters' ticker (BUG-205 regression)
+Status: OPEN
+Found: code review 45 (M2, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Repro: probe with Aon's old -> new CUSIP fails at 82276da, passes at e4a6b11. 0 such rows today; OpenFIGI's real answer not checked offline.
+Expected: a retired universe code keeps its ticker unless OpenFIGI maps it elsewhere.   Actual: a 'none' row.
+### BUG-428 [P3][DOCS] README's reverse-merger bullet doesn't say every acquirer trailing year is cut when no predecessor trailing year exists to compare (BUG-406)
+Status: OPEN
+Found: code review 45 (M3, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Repro: 0 cases today. Expected: the README as the code.   Actual: unstated.
+### BUG-429 [P3][STORE] KVUE FY2024-25 long-term debt is empty in the stored DBs while the parser reads 7.055B / 7.071B from the cache
+Status: OPEN
+Found: code review 45 (O1, not traced, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Repro: empty on H.db, Fall.db and Bf.db; KVUE's live collection errors "CIK not found" (SEC's ticker map no longer lists Kenvue), so its stored SEC rows may predate Q23.
+Expected: the parser's figure stored, or the stale row explained.   Actual: empty.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

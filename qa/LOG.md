@@ -4195,3 +4195,10 @@ Result: BUG-109, BUG-196 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4826 passed, 2 skipped
 Commit: (this commit) test(oracle): basis and companyfacts gates the code doesn't share (BUG-109, -196)
 Since review 44: 7 units (review 45 next).
+
+## Iteration 276: 2026-12-07: code review 45 (e4a6b11..82276da)
+Picked: review cadence (7 units since review 44).
+Did: 0 Critical; 1 Important (BUG-425: the new companyfacts gate fails on current long-term debt, tuned on a pre-Q23 parse); Minors BUG-426 (history oracle gap exemption too wide), BUG-427 (BUG-205 regression on a CUSIP change), BUG-428 (docs); observed BUG-429 (KVUE debt empty).
+Result: 5 filed. Also 89f6421 split BUG-259/294 into BUG-412..424.
+Commit: (this commit) qa: code review 45 (BUG-425..429)
+Since review 45: 0 units.
