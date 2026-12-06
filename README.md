@@ -541,6 +541,15 @@ How it's built:
   A year before the listing takes the public count (BUG-185), though the quality scores leave out the
   per-share figures of a year that ended before the first bar (BUG-188). A spin-off's price factor never
   explains a jump.
+- **Reverse mergers.** From the first year a reverse merger restated to its accounting acquirer's figures (as the
+  per-share series find it, below), the quarters can be the acquirer's while the price bars stay the other
+  company's until the merger closed, a day nothing stored gives, but before the acquirer's first annual report
+  (the first 10-K filed after the other company's last). Until that report's day, a trailing year whose count
+  moved more than 1.25× from the other company's last trailing year's meets no price, so the month has no
+  multiples and no historical value: KDP's Keurig count on Dr Pepper Snapple's closes read market caps of $71-96B
+  for 2017-11 to 2018-06, where Dr Pepper Snapple was worth about $16-22B. KDP's months from 2017-11 to 2019-01
+  (its first after the merger of 2018-07-09 with them), ECHO's from 2023-02 to 2024-01 and TMUS's from 2012-02 to
+  2014-01 are left out; a trailing year still on the other company's count keeps its multiples (BUG-406).
 - **Ranges.** Each multiple's min, quartiles, median and max, and the current value's percentile, over
   the trailing 10 years. They need 36 months of values, so GEV and SNDK show their multiples without a
   range.

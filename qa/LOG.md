@@ -4165,3 +4165,13 @@ Result: BUG-401..405 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4741 passed, 2 skipped
 Commit: (this commit) fix(parser): cost of revenue: no double sum, repairs kept, stray parts left out; filed_date from the source (BUG-401..405)
 Since review 44: 4 units.
+
+## Iteration 273: 2026-12-06: fix (BUG-406, KDP history pairs two companies)
+Picked: the bug406 worker; the user approved KDP's label move (below -> near) and the oracle tweak.
+Did: the history oracle's seam gate skips seams across months without a market cap (own commit); a reverse merger's acquirer count is not paired with the other company's prices before the acquirer's first annual report.
+- RED: on HEAD's src the file fails to import the rule (the worker's shimmed RED: 19 failed, 1 passed); GREEN. Mutants bug406 20/20 and 15 covering specs all killed (stale as at HEAD)
+- Moves: KDP label below -> near (the user's decision); 0 medians, verdicts, owner-earnings verdicts.
+Result: BUG-406 VERIFIED. Also: the user decided BUG-330/331/255/374 (80d02c9).
+Gates: ruff clean; mypy clean (84 files); pytest 4761 passed, 2 skipped
+Commit: (this commit) fix(valuation): a reverse merger's acquirer count isn't paired with the other company's prices (BUG-406)
+Since review 44: 5 units -> code review 45 due.

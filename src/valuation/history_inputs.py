@@ -25,10 +25,13 @@ from .inputs import (
     DECLARED_SPLIT_TOLERANCE,
     MAX_SPLIT_RATIO,
     SPLIT_JUMP_THRESHOLD,
+    _acquirer_reports_from,
     _dividend_onto,
     _drop_spin_off_dividends,
     _implied_count_moves,
+    _moved,
     _net_income_held,
+    _predecessor_until,
     _split_marks,
     _yahoo_dividend_factors,
     bars_to_price_factor,
@@ -108,6 +111,10 @@ class TTMPoint:
     #: The quarter lacks the long-term debt its company's 10-Ks report (by the 10-K before it, Q22): no net debt,
     #: so no enterprise value.
     debt_missing: bool = False
+    #: A trailing year from a reverse merger's accounting acquirer's first year on whose count isn't the other
+    #: company's (it moved more than PREDECESSOR_MOVE from the other company's last), so it doesn't meet a price
+    #: before ``HistoryInputs.other_price_until`` (BUG-406).
+    acquirer_count: bool = False
 
     @property
     def earnings(self) -> Optional[float]:
@@ -139,6 +146,9 @@ class HistoryInputs:
     #: Puts a bar's close onto the latest snapshot price's basis (``inputs.bars_to_price_factor``).
     bars_to_price: float = 1.0
     collected_on: Optional[date] = None
+    #: The filing day of a reverse merger's accounting acquirer's first annual report
+    #: (``inputs._acquirer_reports_from``): a bar before it may be the other company's price (BUG-406).
+    other_price_until: Optional[str] = None
     na_reason: Optional[str] = None
 
 
@@ -520,6 +530,7 @@ def load_history_inputs(conn: sqlite3.Connection, ticker: str) -> HistoryInputs:
     debt_by_year_end = [(str(r["period_end"])[:10], not no_debt(r, x.sector_class)) for r in annual]
     by_end = {str(q["period_end"])[:10]: q for q in quarters}
     calc = CalculatedMetrics()
+    point_years: List[Optional[int]] = []
     for row in ttm:
         end = str(row["period_end"])[:10]
         # A trailing year ending after the last day the collection's reports can have been filed was never filed by it
@@ -560,6 +571,24 @@ def load_history_inputs(conn: sqlite3.Connection, ticker: str) -> HistoryInputs:
             ffo=metrics.get("ffo"),
             debt_missing=debt_missing,
         ))
+        point_years.append(int(fiscal_year) if fiscal_year is not None else None)
+
+    # A reverse merger (``inputs._predecessor_until``, BUG-263): from the accounting acquirer's first year on the stored
+    # quarters may be its figures, while the bars stay the other company's price until the merger closed, on a day
+    # nothing stored gives, but before the acquirer's first annual report. A trailing year from that first year on
+    # whose count moved more than PREDECESSOR_MOVE from the other company's last is the acquirer's (BUG-406).
+    views = [(v["fiscal_year"], v["filed_date"], v["weighted_avg_shares_diluted"], v["eps_diluted"], v["net_income"],
+              v["revenue"]) for v in _optional_rows(
+        conn, "SELECT fiscal_year, filed_date, weighted_avg_shares_diluted, eps_diluted, net_income, revenue "
+        "FROM financials_annual_vintages WHERE ticker = ?", (ticker,))]
+    acquirer_from = _predecessor_until(views)
+    if acquirer_from is not None:
+        x.other_price_until = _acquirer_reports_from(views, acquirer_from)
+        theirs = [p.shares for p, fy in zip(x.points, point_years)
+                  if fy is not None and fy < acquirer_from and p.shares]
+        for p, fy in zip(x.points, point_years):
+            if p.shares and (fy is None or fy >= acquirer_from):
+                p.acquirer_count = not theirs or _moved(p.shares / theirs[-1])
 
     latest = next((c for c in reversed(counts) if c), None)
     if not x.yahoo_shares:

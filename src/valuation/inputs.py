@@ -629,6 +629,43 @@ def _predecessor_until(vintages: Sequence[Sequence]) -> Optional[int]:
     return min(fiscal_year for filed, fiscal_year in restated if filed == latest)
 
 
+def _acquirer_reports_from(vintages: Sequence[Sequence], acquirer_from: int) -> Optional[str]:
+    """The filing day of a reverse merger's accounting acquirer's first annual report, the first filed after the other
+    company's last, or None (BUG-406). Until then the price bars may still be the other company's: the merger closed
+    before it, on a day nothing stored gives (KDP's 2018-07-09, its first 10-K as Keurig's 2019-02-28).
+
+    *vintages* are as ``_predecessor_until`` reads them, and *acquirer_from* is what it found. The other company's
+    views are those of the years before *acquirer_from* filed before the latest restating filing, and of any year,
+    each view a later one moved from (as ``_predecessor_until`` reads a move) and the views before it: KDP's last is
+    Dr Pepper Snapple's 10-K of 2018-02-14, ECHO's EchoStar's of 2023-02-23. A view without count, net income and
+    revenue is not read."""
+    by_year: Dict[int, List[Tuple[str, float, float, float]]] = {}
+    for fiscal_year, filed, weighted, eps, income, revenue in sorted(
+            (v for v in vintages if v[0] is not None and v[1]), key=lambda v: (int(v[0]), str(v[1])[:10])):
+        count = weighted or (income / eps if income and eps else None)  # as _predecessor_until reads it
+        if count and count > 0 and income and revenue:
+            by_year.setdefault(int(fiscal_year), []).append((str(filed)[:10], count, income, revenue))
+
+    def moved(earlier: Tuple[str, float, float, float], later: Tuple[str, float, float, float]) -> bool:
+        return (_moved(later[1] / earlier[1]) and _moved(later[3] / earlier[3])
+                and not _net_income_held(later[1] / earlier[1], earlier[2], later[2]))
+
+    moves = {fiscal_year: [k for k in range(1, len(views)) if moved(views[k - 1], views[k])]
+             for fiscal_year, views in by_year.items()}
+    restating = [by_year[fiscal_year][k][0] for fiscal_year, ks in moves.items() for k in ks]
+    if not restating:
+        return None
+    latest = max(restating)
+    other: List[str] = []
+    for fiscal_year, views in by_year.items():
+        if fiscal_year < acquirer_from:
+            other += [view[0] for view in views if view[0] < latest]
+        if moves[fiscal_year]:
+            other += [view[0] for view in views[:moves[fiscal_year][-1]]]
+    last = max(other)  # the earlier view of the latest restatement, at least
+    return min((view[0] for views in by_year.values() for view in views if view[0] > last), default=None)
+
+
 def price_factor_after(day: str, events: Sequence[Tuple[str, float]], last_bar: str) -> float:
     """PF(d): the product of the factors in *events* that aren't share splits, dated in (*day*, *last_bar*].
 
