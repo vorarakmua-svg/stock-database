@@ -12,7 +12,9 @@ Gates; any that fails makes the exit code 1:
 - Each fiscal year's trailing twelve months at its year end against metrics_annual (EBITDA, FCF, net
   debt): at least 95% within 1%.
 - Market cap continuous at each declared share split's seam in the filed quarters, where the history's
-  trailing quarter crosses it: within 10% of the price's move.
+  trailing quarter crosses it: within 10% of the price's move. Across months without a market cap too, unless one of
+  them is in a reverse merger's window (``merger_window``; BUG-406 leaves those empty, and the two sides are two
+  companies' counts), where the seam is listed, not compared.
 - No monthly market-cap move within 3% of the ratio of a declared split near it: a seam left unfolded.
 
 Reported, not gated:
@@ -48,6 +50,11 @@ SEAM_MATCH = 0.15
 #: A market-cap move within this of a nearby declared split's ratio is that split's seam left unfolded.
 UNFOLDED_MATCH = 0.03
 COUNT = "COALESCE(weighted_avg_shares_basic, shares_outstanding, weighted_avg_shares_diluted)"
+#: A reverse merger's restatement (BUG-263, BUG-406): a later 10-K's view of a fiscal year against the view before it
+#: has the count (diluted weighted, else net income / diluted EPS) and revenue each moved more than this either way,
+#: and net income changed sign or moved by at least half the count's move in log terms (a split moves net income less).
+#: This is the code's own detection heuristic (``inputs._predecessor_until``), read here as the scores oracle reads it.
+MERGER_MOVE = 1.25
 
 
 def share_split(ratio: float) -> bool:
@@ -55,6 +62,103 @@ def share_split(ratio: float) -> bool:
     if not ratio or ratio <= 0 or abs(ratio - 1) < 1e-9:
         return False
     return any(abs(float(Fraction(r).limit_denominator(4)) - r) <= 1e-9 * r for r in (ratio, 1 / ratio))
+
+
+def filed_splits(vintages: List[Tuple], splits: List[Tuple]) -> List[Tuple[str, float]]:
+    """Yahoo's split history *splits* with the share splits the filings themselves record put in (BUG-262), this
+    oracle's own reading of *vintages*: every 10-K's view of each fiscal year as (fiscal_year, filed day, diluted
+    weighted count, diluted EPS, net income).
+
+    A filing restates the years it reports for a split made before it, so one year's count (the diluted weighted
+    count, else net income / EPS) in two consecutive vintages moving by a share split's ratio (a simple ratio of 3:2
+    or more, or 2:3 or less, within 1%), with the year's EPS moving the other way by at least half of it (log terms)
+    and its net income keeping its sign and moving by less than half of it, is a split made between the two filings.
+    Unless Yahoo declares one there (a simple ratio, or run of consecutive ones, dated after the earlier filing and at
+    most 92 days after the later, within 1.25x), it is added: on the day of Yahoo's factor that isn't a simple ratio
+    between those dates and nearest it, which is then the split times a spin-off's price factor (DD's 0.4725 = 1/3 x
+    1.4175 for Corteva), else on the later filing's day (EXE's 1:200). A reverse merger restates the year's net income
+    too (KDP's FY2017), and a unit change leaves EPS alone."""
+    from datetime import date as _date
+    from datetime import timedelta as _days
+
+    def simple(x: float) -> bool:
+        return any(abs(v * d - round(v * d)) < 1e-9 * max(1.0, v * d) for v in (x, 1 / x) for d in (1, 2, 3, 4))
+
+    events = [(str(d)[:10], r) for d, r in splits]
+    views: Dict[int, List[Tuple[str, str, float, float, Optional[float]]]] = {}
+    for fy, filed, wd, eps, ni in sorted((v for v in vintages if v[0] is not None and v[1]),
+                                         key=lambda v: (v[0], str(v[1])[:10])):
+        if wd and wd > 0 and eps:
+            views.setdefault(fy, []).append((str(filed)[:10], "wd", wd, eps, ni))
+        elif ni is not None and eps and ni / eps > 0:
+            views.setdefault(fy, []).append((str(filed)[:10], "ni/eps", ni / eps, eps, ni))
+    found: List[Tuple[str, str, float]] = []
+    for seq in views.values():
+        for (d0, k0, c0, e0, n0), (d1, k1, c1, e1, n1) in zip(seq, seq[1:]):
+            if k0 != k1 or d0 == d1:
+                continue
+            r = c1 / c0
+            big = max(r, 1 / r)
+            nearest = min((round(big * den) / den for den in (1, 2, 3, 4) if round(big * den) > den),
+                          key=lambda v: abs(math.log(big / v)), default=1.0)
+            if abs(math.log(big / nearest)) > math.log(1.01) or nearest < 1.5:
+                continue
+            split = nearest if r > 1 else 1 / nearest
+            if not (e0 and e1 and e0 * e1 > 0 and -math.log(e1 / e0) * (1 if r > 1 else -1) >= 0.5 * math.log(big)):
+                continue
+            if n0 and n1 and (n0 * n1 < 0 or abs(math.log(n1 / n0)) >= 0.5 * math.log(big)):
+                continue
+            last = (_date.fromisoformat(d1) + _days(days=92)).isoformat()
+            declared = sorted((d, x) for d, x in events if x and x > 0 and simple(x) and d0 < d <= last)
+            if any(abs(math.log(r / math.prod(x for _, x in declared[a:b + 1]))) <= math.log(1.25)
+                   for a in range(len(declared)) for b in range(a, len(declared))):
+                continue
+            if not any(s == split and abs((_date.fromisoformat(d1) - _date.fromisoformat(w)).days) <= 366
+                       for _, w, s in found):
+                found.append((d0, d1, split))
+    for d0, d1, split in found:
+        last = (_date.fromisoformat(d1) + _days(days=92)).isoformat()
+        mixed = [i for i, (d, x) in enumerate(events) if x and x > 0 and not simple(x) and d0 < d <= last]
+        if mixed:
+            i = min(mixed, key=lambda j: abs(math.log(events[j][1] / split)))
+            day, factor = events.pop(i)
+            events += [(day, split)] + ([(day, factor / split)] if abs(factor / split - 1) > 1e-9 else [])
+        else:
+            events.append((d1, split))
+    return sorted(events)
+
+
+def merger_window(views: List[Tuple]) -> Optional[Tuple[str, str]]:
+    """The months a reverse merger may leave without a market cap (BUG-406), from one company's *views*: every
+    filing's view of each fiscal year as (fiscal_year, filed day, period end, diluted weighted count, diluted EPS, net
+    income, revenue). A view restated as MERGER_MOVE says is the accounting acquirer's; the latest filing restating
+    any year decides, and its earliest restated year is the acquirer's first. The window runs from a year before that
+    year's end (its trailing years are the acquirer's from then) to that filing's day (until its first annual report,
+    the price may be the other company's). None without a restatement."""
+    last: Dict[int, Tuple[float, float, float]] = {}
+    restated: List[Tuple[str, int, str]] = []
+    for fy, filed, end, wd, eps, ni, rev in sorted((v for v in views if v[0] is not None and v[1]),
+                                                   key=lambda v: (v[0], str(v[1])[:10])):
+        count = wd if wd else (ni / eps if ni and eps else None)
+        if not (count and count > 0 and ni and rev):
+            continue
+        before = last.get(fy)
+        last[fy] = (count, ni, rev)
+        if before is None:
+            continue
+        c, n, r = count / before[0], ni / before[1], rev / before[2]
+        big = math.log(MERGER_MOVE)
+        if (abs(math.log(c)) > big and abs(math.log(abs(r))) > big
+                and (n < 0 or abs(math.log(n)) >= 0.5 * abs(math.log(c)))):
+            restated.append((str(filed)[:10], int(fy), str(end or "")[:10]))
+    if not restated:
+        return None
+    latest = max(f for f, _, _ in restated)
+    _, first_end = min((y, e) for f, y, e in restated if f == latest)
+    if not first_end:
+        return None
+    start = (date.fromisoformat(first_end) - timedelta(days=366)).isoformat()
+    return start, latest
 
 
 def split_runs(events: List[Tuple[str, float]]) -> List[Tuple[str, str, float]]:
@@ -120,6 +224,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     splits: Dict[str, List[Tuple[str, float]]] = {}
     for t, d, r in db.execute("SELECT ticker, substr(date, 1, 10), ratio FROM split_events WHERE ratio > 0"):
         splits.setdefault(t, []).append((d, r))
+    # The share splits each company's filings record beside Yahoo's (BUG-262), as the code reads them.
+    vintages: Dict[str, List[Tuple]] = {}
+    for row in db.execute("SELECT ticker, fiscal_year, substr(filed_date, 1, 10), weighted_avg_shares_diluted, "
+                          "eps_diluted, net_income FROM financials_annual_vintages WHERE fiscal_year IS NOT NULL "
+                          "AND filed_date IS NOT NULL"):
+        vintages.setdefault(row[0], []).append(row[1:])
+    for t, views in vintages.items():
+        found = filed_splits(views, splits.get(t, []))
+        if found != sorted(splits.get(t, [])):
+            splits[t] = found
+    # Each reverse merger's months that may lack a market cap (BUG-406), this oracle's own reading of the vintages.
+    merger_views: Dict[str, List[Tuple]] = {}
+    for row in db.execute("SELECT ticker, fiscal_year, substr(filed_date, 1, 10), substr(period_end, 1, 10), "
+                          "weighted_avg_shares_diluted, eps_diluted, net_income, revenue FROM "
+                          "financials_annual_vintages WHERE fiscal_year IS NOT NULL AND filed_date IS NOT NULL"):
+        merger_views.setdefault(row[0], []).append(row[1:])
+    windows = {t: w for t, w in ((t, merger_window(v)) for t, v in merger_views.items()) if w}
     latest: Dict[str, Tuple[str, float, float, Optional[float]]] = {}
     for t, d, close, cap, ev in db.execute(
             "SELECT h.ticker, h.date, h.close, h.market_cap, h.enterprise_value FROM valuation_history h JOIN "
@@ -229,7 +350,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("== market cap at each declared share split's seam in the filed quarters")
     ok = total = 0
     declared: List[Tuple[str, str, float]] = []
-    seen, early = set(), set()
+    seen, early, gapped = set(), set(), set()
     for t in sorted(splits):
         hist = db.execute("SELECT date, close, market_cap, ttm_period_end FROM valuation_history WHERE ticker = ? "
                           "AND market_cap IS NOT NULL AND ttm_period_end IS NOT NULL ORDER BY date",
@@ -239,6 +360,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "ORDER BY period_end", (t,))]
         if not hist or not filed:
             continue
+        gaps = [str(d)[:10] for (d,) in db.execute("SELECT date FROM valuation_history WHERE ticker = ? AND "
+                                                 "(market_cap IS NULL OR ttm_period_end IS NULL)", (t,))]
         own = [(d, r) for d, r in splits[t] if share_split(r) and d > filed[0][0]]
         declared += [(t, d, r) for d, r in own]
         runs = split_runs(own)
@@ -253,6 +376,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 early.update((t, d) for d, r in own if first <= d <= last)
                 continue
             x, y = before[-1], after[0]
+            between = [d for d in gaps if x[0] < d < y[0]]
+            merger = windows.get(t)
+            if merger and any(merger[0] < d <= merger[1] for d in between):
+                # A reverse merger's months without a market cap between (BUG-406): the two sides are two companies'
+                # counts, so nothing to compare. Any other gap is compared across.
+                gapped.update((t, d) for d, r in own if first <= d <= last)
+                print(f"    {t} x{ratio:g} ({first}{'' if first == last else '..' + last}): filed "
+                      f"{ca / 1e6:,.0f}M -> {cb / 1e6:,.0f}M ({a} -> {b}); no market cap between {x[0]} and {y[0]}, "
+                      f"a reverse merger's ({merger[0]} to {merger[1]}): not compared")
+                continue
             factors = [r for d, r in splits[t] if x[0] < d <= y[0] and not share_split(r)]
             move = (y[2] / x[2]) / (y[1] / x[1]) * math.prod(factors)
             total += 1
@@ -261,15 +394,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             seen.update((t, d) for d, r in own if first <= d <= last)
             print(f"    {t} x{ratio:g} ({first}{'' if first == last else '..' + last}): filed "
                   f"{ca / 1e6:,.0f}M -> {cb / 1e6:,.0f}M ({a} -> {b}); market cap / price {x[0]} -> {y[0]}: "
-                  f"x{move:.3f}{'' if good else '  UNFOLDED'}")
+                  f"x{move:.3f}{f' (across {len(between)} months without a market cap)' if between else ''}"
+                  f"{'' if good else '  UNFOLDED'}")
     gate("market cap at each declared share split's seam", total > 0 and ok == total,
          f"continuous within 10% {share(ok, total)}", failures)
     outside = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) in early and (t, d) not in seen]
-    unseen = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) not in early | seen]
+    across = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) in gapped and (t, d) not in early | seen]
+    unseen = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) not in early | seen | gapped]
     print(f"declared share splits after the first filed quarter: {len(declared)}; their seams the history "
-          f"crosses: {len(declared) - len(outside) - len(unseen)}; seams before the history: "
+          f"crosses: {len(declared) - len(outside) - len(unseen) - len(across)}; seams before the history: "
           f"{', '.join(outside) or 'none'}; no seam in the filed quarters (restated throughout, or after the "
-          f"latest quarter): {', '.join(unseen) or 'none'}")
+          f"latest quarter): {', '.join(unseen) or 'none'}; across a reverse merger's months without a market cap "
+          f"(BUG-406): {', '.join(across) or 'none'}")
 
     # 5. Monthly market-cap moves the price doesn't explain.
     print("== monthly market-cap moves above 12% that the price doesn't explain")

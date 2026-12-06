@@ -6,7 +6,7 @@
 - A milestone without a design spec starts with its design task. That task writes the spec and
   replaces its own row with the milestone's task rows.
 
-**Counts:** TODO 0 · DOING 0 · DONE 44 · NEEDS-USER 0 · BLOCKED 0
+**Counts:** TODO 1 · DOING 0 · DONE 44 · NEEDS-USER 0 · BLOCKED 0
 
 ## M0: the levered-FCF double count
 
@@ -81,6 +81,7 @@
 | M5-4 | The scale pre-flight: a synthetic copy of about 500 companies, the pages' and APIs' timings, the query plans, the indexes they need (every page under 1 s, the screener under 0.5 s); with tests | DONE | this commit | `qa/evidence/scale-m5-4-*` |
 | M5-5 | Docs: README and USAGE_GUIDE (the universe, `--tickers-file`, SIC and industries, the refresh command, Task Scheduler instructions) | DONE | this commit | `qa/evidence/docs-m5-5-*` |
 | M5-6 | Milestone close: code review 19 (opus) with Critical and Important findings fixed; the dry run, the backup, then the live collection of the S&P 500's new members, their SIC and Form 4s, the recomputation and the checks at about 500 companies | DONE | e482bfb, 9e57f52, this commit | `qa/evidence/review19*`, `close-m5-6-*` |
+| M5-7 | Altman Z'' for non-manufacturers, which M2's spec (`docs/superpowers/specs/2026-10-21-quality-scores-design.md`) defers until M5 stores the SIC code (M5-2 does; meanwhile M2-2's original Z applies): the manufacturers' SIC ranges, Z'' and its zones for the others, the scores oracle's Altman gate, the README; with tests (BUG-195) | TODO | | |
 
 ## NEEDS-USER (each also recorded in `qa/BUGS.md`)
 

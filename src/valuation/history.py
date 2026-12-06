@@ -107,8 +107,9 @@ def fair_value_metrics(sector: str) -> Tuple[str, ...]:
 def enterprise_value(market_cap: float, point: TTMPoint) -> Optional[float]:
     """The market cap plus net debt, an unknown net debt as 0 (as ``calculated_metrics`` defines EV).
 
-    None when the quarter lacks the long-term debt its company's 10-Ks report (BUG-171). The month stores
-    the value EV/EBITDA divides, so the two agree (BUG-183).
+    None when the quarter lacks the long-term debt its company's 10-Ks report (BUG-171; by the 10-K before
+    it, Q22: ``TTMPoint.debt_missing``). The month stores the value EV/EBITDA divides, so the two agree
+    (BUG-183).
     """
     if point.debt_missing:
         return None
@@ -230,7 +231,13 @@ def compute_history(inputs: HistoryInputs) -> HistoryResult:
         lo = (day - timedelta(days=365)).isoformat()
         dps = sum(a for d, a in dividends if lo < d <= row.date)
         count = None
-        if point is not None and point.shares:
+        # A reverse merger's acquirer's count against a bar that may be the other company's price: two companies'
+        # market cap (KDP's Keurig count on Dr Pepper Snapple's closes, 2017-11 to 2018-06), so no multiples (BUG-406).
+        if (point is not None and point.acquirer_count and inputs.other_price_until is not None
+                and row.date < inputs.other_price_until):
+            latest_gap = (f"the trailing year to {point.period_end} is a reverse merger's acquirer's, and the price "
+                          f"before its first annual report ({inputs.other_price_until}) may be the other company's")
+        elif point is not None and point.shares:
             count = point.shares * price_factor_after(row.date, inputs.price_factors, last_bar)
             row.market_cap = close * count
             row.ttm_period_end = point.period_end

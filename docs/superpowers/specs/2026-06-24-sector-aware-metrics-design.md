@@ -104,7 +104,7 @@ All denominators are guarded `> 0`; any missing input yields `None` (existing co
 | Key | Formula | Basis |
 |---|---|---|
 | `net_interest_margin` | `net_interest_income / total_assets` | **proxy** — no earning-assets line in registry; total assets used as denominator |
-| `efficiency_ratio` | `noninterest_expense / (net_interest_income + noninterest_income)` | exact |
+| `efficiency_ratio` | `noninterest_expense / (net_interest_income + noninterest_income)`; where no `noninterest_income` is filed, `noninterest_expense / revenue` with `revenue >= net_interest_income` (BUG-101, BUG-398) | exact |
 | `loan_to_deposit` | `total_loans / total_deposits` | exact |
 | `loss_ratio` | `claims_incurred / premiums_earned` | exact |
 | `combined_ratio` | `benefits_and_expenses / premiums_earned` | **proxy** — uses total benefits/losses/expenses as numerator (no separate underwriting-expense line) |

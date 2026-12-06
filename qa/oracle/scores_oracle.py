@@ -20,6 +20,14 @@ Gates (each figure valued on both sides, or N/A on both); any that fails makes t
 - The industry ranks (Milestone 5; docs/superpowers/specs/2026-10-25-universe-automation-design.md, "SIC codes and
   industries"), exactly, from companies.sic and the stored components: each company's industry group, its label and
   size; the five industry ranks and the industry composite; and the same companies without any industry rank.
+- The companyfacts spot-check (BUG-196): every other gate reads financials_annual, the code's own parse, so a tag
+  mapping error would be shared. PP&E, long-term debt and operating income of each company's FY t and t-1 are read
+  from the SEC companyfacts in the collector's cache (offline; --companyfacts) with this oracle's own tag lists
+  (CF_TAGS), and for long-term debt a total with current debt less the current part its own filing tags (Q23's
+  decision, CF_LESS_CURRENT): a stored figure that no reading equals within 0.5%, where a reading exists, fails. The
+  rules are the taxonomy's and the decisions' (Q23, BUG-331), no detection threshold of the code's. The figures stored
+  empty while a listed tag holds one (BUG-191's tag gaps) and those no listed tag values are reported. Without the
+  cache it says so and doesn't run.
 
 Reported, not gated: the real-data distributions (the F-score histogram, Altman zones, Beneish flags,
 predictability stars, the composite), each severe warning sign's figure recomputed from the raw tables, and the
@@ -41,6 +49,16 @@ Pre-listing years: a fiscal year ending before the company's first price bar + 1
 the listing year) isn't compared in the per-share and CAGR gates. The code keeps the listing seam folded there
 (pre-listing counts leave out the preferred that converted), an approximation this oracle can't check
 independently; the values left out are printed as "not compared: pre-listing basis".
+
+Predecessor years (BUG-263): a fiscal year before the first one a reverse merger restated to its accounting
+acquirer's figures has no per-share figures, here as in the code: it is the other company's (KDP's FY2015-16, Dr
+Pepper Snapple's). A year is so restated where a later filing's view of it, against the view before it, has the
+count (diluted weighted, else net income / diluted EPS) and revenue each moved more than 1.25x either way, and net
+income changed sign or moved by at least half the count's move in log terms (a split's count moves net income less);
+the restating filing's earliest such year starts the acquirer's, the latest such filing deciding. This encodes the
+code's own heuristic, not a formula from the spec; on the real copy it marks ECHO, JCI, KDP and TMUS, the four
+reverse mergers among the vintages, and no other company (DD's restatement for its 1:3 and two spin-offs holds net
+income within its split's move).
 
 Readings of the spec where it leaves a choice (each also noted where it's used):
 - t-1 is fiscal year t - 1 exactly, not whichever stored year comes before t.
@@ -72,13 +90,14 @@ Readings of the spec where it leaves a choice (each also noted where it's used):
   (one for valuation and momentum), so a component left out doesn't count toward that minimum; the industry
   composite is 10 x the mean of four or more industry ranks.
 
-Usage: python qa/oracle/scores_oracle.py --db PATH
+Usage: python qa/oracle/scores_oracle.py --db PATH [--companyfacts DIR]
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 import re
 import sqlite3
 import statistics
@@ -106,6 +125,7 @@ UNITS_GAP = 100.0
 
 #: The spec's figures.
 YEARS_KEPT = 11  # "The latest 11 fiscal years are used."
+PREDECESSOR_MOVE = 1.25  # a reverse merger's restated count and revenue move further (BUG-263)
 PREDICTABILITY_YEARS = 10
 SHARE_ROUNDING = 0.005  # "did not rise ... within 0.5% (rounding)"
 ALTMAN_DISTRESS, ALTMAN_SAFE = 1.81, 2.99
@@ -160,6 +180,53 @@ FA = ("revenue", "cost_of_revenue", "gross_profit", "operating_income", "sga_exp
 MA = ("ebitda", "ebit", "free_cash_flow", "interest_coverage")
 #: Vintage columns, by position in the rows loaded below.
 V_FILED, V_ACCN, V_EPS, V_DILUTED, V_OUTSTANDING, V_NI = range(6)
+
+#: BUG-196's companyfacts spot-check (`check_companyfacts`). Each field's tags are this oracle's own, from the US-GAAP
+#: and IFRS taxonomies' element definitions, not the parsers': any of them in an annual report's facts for the
+#: fiscal year's end (an instant; for operating income a 300-380 day period ending then) is a reading of the field.
+#: Long-term debt is read as the debt the filer carries beyond a year, else its debt total (a homebuilder's or REIT's
+#: unclassified notes payable, a total with current maturities, a filer's own total of all its debt with or without
+#: leases), else such a total less its current part (CF_LESS_CURRENT). The first run on the user's copy named four
+#: more debt elements holding stored figures (ConvertibleLongTermNotesPayable, UnsecuredLongTermDebt, NotesPayable,
+#: LongTermNotesAndLoans), each a debt total by its definition, which were added; no other tag the run named. The two
+#: totals of all debt (DebtAndCapitalLeaseObligations, DebtLongtermAndShorttermCombinedAmount) are the decisions'
+#: (BUG-331: DebtAndCapitalLeaseObligations is a total; Q23: "the filer's own total"), added after code review 45.
+CF_TAGS: Dict[str, Tuple[str, ...]] = {
+    "ppe_net": ("us-gaap:PropertyPlantAndEquipmentNet",
+                "us-gaap:PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset"
+                "AfterAccumulatedDepreciationAndAmortization",
+                "us-gaap:PublicUtilitiesPropertyPlantAndEquipmentNet",
+                "ifrs-full:PropertyPlantAndEquipment"),
+    "long_term_debt": ("us-gaap:LongTermDebtNoncurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligations",
+                       "us-gaap:LongTermNotesPayable", "us-gaap:ConvertibleLongTermNotesPayable",
+                       "us-gaap:SeniorLongTermNotes", "us-gaap:UnsecuredLongTermDebt", "us-gaap:SecuredLongTermDebt",
+                       "us-gaap:LongTermNotesAndLoans", "us-gaap:OtherLongTermDebtNoncurrent",
+                       "us-gaap:LongTermLineOfCredit", "us-gaap:NotesPayable", "us-gaap:LongTermDebt",
+                       "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+                       "us-gaap:DebtAndCapitalLeaseObligations", "us-gaap:DebtLongtermAndShorttermCombinedAmount",
+                       "ifrs-full:NoncurrentPortionOfNoncurrentBorrowings", "ifrs-full:LongtermBorrowings"),
+    "operating_income": ("us-gaap:OperatingIncomeLoss", "ifrs-full:ProfitLossFromOperatingActivities"),
+}
+#: Q23 (the user's decision, 2026-11-26: "the total less the current part the same filing tags"): a debt total that
+#: includes current debt, less that total's current part as the same filing (accession) tags it on the same day, is a
+#: reading of long-term debt, where the part is no larger than the total. The pairs are the taxonomy's, as the decision
+#: names them: a total with current maturities less its maturities (with or without finance leases: a filer may tag
+#: either current figure beside it); a filer's own total of all its debt less its current debt (short-term borrowings,
+#: paper and current maturities together, DebtCurrent).
+CF_LESS_CURRENT: Dict[str, Tuple[str, ...]] = {
+    "us-gaap:LongTermDebt": ("us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"),
+    "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": (
+        "us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"),
+    "us-gaap:DebtLongtermAndShorttermCombinedAmount": ("us-gaap:DebtCurrent",),
+    "us-gaap:DebtAndCapitalLeaseObligations": ("us-gaap:DebtCurrent",),
+}
+CF_LESS_CURRENT_FIELD = "long_term_debt"
+CF_DURATION = frozenset({"operating_income"})
+CF_DAYS = (300, 380)  # a fiscal year's span, 52/53-week years and a transition's odd length within
+CF_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
+#: A figure as filed is the tag's value to the dollar; 0.5% leaves the stored REAL's rounding and a scale's last digit,
+#: and is far inside any other line item's distance (gross PP&E, a debt total with leases, pretax income).
+CF_TOL = 0.005
 
 
 def share_split(ratio: float) -> bool:
@@ -261,10 +328,42 @@ class Data:
                             "FROM financials_annual_vintages WHERE fiscal_year IS NOT NULL AND filed_date IS NOT NULL "
                             "ORDER BY ticker, fiscal_year, filed_date, accn"):
             self.vintages.setdefault((r[0], int(r[1])), []).append(r[2:])
+        # The first fiscal year a reverse merger restated to its acquirer's figures (BUG-263; module docstring).
+        self.acquirer_from: Dict[str, int] = {}
+        restated: Dict[str, List[Tuple[str, int]]] = {}
+        last: Dict[Tuple[str, int], Tuple[str, float, float, float]] = {}
+        for t, fy, filed, w, eps, ni, rev in db.execute(
+                "SELECT ticker, fiscal_year, substr(filed_date, 1, 10), weighted_avg_shares_diluted, eps_diluted, "
+                "net_income, revenue FROM financials_annual_vintages WHERE fiscal_year IS NOT NULL AND filed_date "
+                "IS NOT NULL ORDER BY ticker, fiscal_year, filed_date"):
+            count = w if w else (ni / eps if ni and eps else None)
+            if not (count and count > 0 and ni and rev):
+                continue
+            before = last.get((t, int(fy)))
+            last[(t, int(fy))] = (filed, count, ni, rev)
+            if before is None:
+                continue
+            c, n, r = count / before[1], ni / before[2], rev / before[3]
+            big = math.log(PREDECESSOR_MOVE)
+            if (abs(math.log(c)) > big and abs(math.log(abs(r))) > big
+                    and (n < 0 or abs(math.log(n)) >= 0.5 * abs(math.log(c)))):
+                restated.setdefault(t, []).append((filed, int(fy)))
+        for t, found in restated.items():
+            latest = max(f for f, _ in found)
+            self.acquirer_from[t] = min(y for f, y in found if f == latest)
         self.splits: Dict[str, List[Tuple[str, float]]] = {}
         for t, d, r in db.execute("SELECT ticker, substr(date, 1, 10), ratio FROM split_events WHERE ratio > 0 "
                                   "ORDER BY ticker, date"):
             self.splits.setdefault(t, []).append((d, float(r)))
+        # The share splits each company's filings record beside Yahoo's (BUG-262), as the code reads them.
+        by_ticker: Dict[str, List[Tuple]] = {}
+        for (t, fy), views in self.vintages.items():
+            by_ticker.setdefault(t, []).extend((fy, v[0], v[3], v[2], v[5]) for v in views)
+        for t, views in by_ticker.items():
+            found = filed_splits(views, self.splits.get(t, []))
+            if found != sorted(self.splits.get(t, [])):
+                self.splits[t] = found
+        self.cik: Dict[str, Optional[str]] = dict(db.execute("SELECT ticker, cik FROM companies"))
         self.snap: Dict[str, Dict[str, Any]] = {r["ticker"]: r for r in rows(
             db, "SELECT m.ticker, m.collected_at, m.current_price, m.market_cap, m.beta FROM market_snapshots m "
             "JOIN (SELECT ticker, MAX(collected_at) c FROM market_snapshots GROUP BY ticker) x "
@@ -298,6 +397,70 @@ def latest_reported(vintages: List[Tuple], i: int) -> Optional[Tuple[float, str]
         if v[i] is not None:
             return float(v[i]), v[V_FILED]
     return None
+
+
+def filed_splits(vintages: List[Tuple], splits: List[Tuple]) -> List[Tuple[str, float]]:
+    """Yahoo's split history *splits* with the share splits the filings themselves record put in (BUG-262), this
+    oracle's own reading of *vintages*: every 10-K's view of each fiscal year as (fiscal_year, filed day, diluted
+    weighted count, diluted EPS, net income).
+
+    A filing restates the years it reports for a split made before it, so one year's count (the diluted weighted
+    count, else net income / EPS) in two consecutive vintages moving by a share split's ratio (a simple ratio of 3:2
+    or more, or 2:3 or less, within 1%), with the year's EPS moving the other way by at least half of it (log terms)
+    and its net income keeping its sign and moving by less than half of it, is a split made between the two filings.
+    Unless Yahoo declares one there (a simple ratio, or run of consecutive ones, dated after the earlier filing and at
+    most 92 days after the later, within 1.25x), it is added: on the day of Yahoo's factor that isn't a simple ratio
+    between those dates and nearest it, which is then the split times a spin-off's price factor (DD's 0.4725 = 1/3 x
+    1.4175 for Corteva), else on the later filing's day (EXE's 1:200). A reverse merger restates the year's net income
+    too (KDP's FY2017), and a unit change leaves EPS alone."""
+    from datetime import date as _date
+    from datetime import timedelta as _days
+
+    def simple(x: float) -> bool:
+        return any(abs(v * d - round(v * d)) < 1e-9 * max(1.0, v * d) for v in (x, 1 / x) for d in (1, 2, 3, 4))
+
+    events = [(str(d)[:10], r) for d, r in splits]
+    views: Dict[int, List[Tuple[str, str, float, float, Optional[float]]]] = {}
+    for fy, filed, wd, eps, ni in sorted((v for v in vintages if v[0] is not None and v[1]),
+                                         key=lambda v: (v[0], str(v[1])[:10])):
+        if wd and wd > 0 and eps:
+            views.setdefault(fy, []).append((str(filed)[:10], "wd", wd, eps, ni))
+        elif ni is not None and eps and ni / eps > 0:
+            views.setdefault(fy, []).append((str(filed)[:10], "ni/eps", ni / eps, eps, ni))
+    found: List[Tuple[str, str, float]] = []
+    for seq in views.values():
+        for (d0, k0, c0, e0, n0), (d1, k1, c1, e1, n1) in zip(seq, seq[1:]):
+            if k0 != k1 or d0 == d1:
+                continue
+            r = c1 / c0
+            big = max(r, 1 / r)
+            nearest = min((round(big * den) / den for den in (1, 2, 3, 4) if round(big * den) > den),
+                          key=lambda v: abs(math.log(big / v)), default=1.0)
+            if abs(math.log(big / nearest)) > math.log(1.01) or nearest < 1.5:
+                continue
+            split = nearest if r > 1 else 1 / nearest
+            if not (e0 and e1 and e0 * e1 > 0 and -math.log(e1 / e0) * (1 if r > 1 else -1) >= 0.5 * math.log(big)):
+                continue
+            if n0 and n1 and (n0 * n1 < 0 or abs(math.log(n1 / n0)) >= 0.5 * math.log(big)):
+                continue
+            last = (_date.fromisoformat(d1) + _days(days=92)).isoformat()
+            declared = sorted((d, x) for d, x in events if x and x > 0 and simple(x) and d0 < d <= last)
+            if any(abs(math.log(r / math.prod(x for _, x in declared[a:b + 1]))) <= math.log(1.25)
+                   for a in range(len(declared)) for b in range(a, len(declared))):
+                continue
+            if not any(s == split and abs((_date.fromisoformat(d1) - _date.fromisoformat(w)).days) <= 366
+                       for _, w, s in found):
+                found.append((d0, d1, split))
+    for d0, d1, split in found:
+        last = (_date.fromisoformat(d1) + _days(days=92)).isoformat()
+        mixed = [i for i, (d, x) in enumerate(events) if x and x > 0 and not simple(x) and d0 < d <= last]
+        if mixed:
+            i = min(mixed, key=lambda j: abs(math.log(events[j][1] / split)))
+            day, factor = events.pop(i)
+            events += [(day, split)] + ([(day, factor / split)] if abs(factor / split - 1) > 1e-9 else [])
+        else:
+            events.append((d1, split))
+    return sorted(events)
 
 
 def splits_after(splits: List[Tuple[str, float]], filed: str) -> float:
@@ -554,7 +717,11 @@ class Oracle:
                 self.units.append(f"{t} FY{y}: {b['source']}, filed {b['filed']}: used the filed count on that "
                                   f"filing's NI / diluted EPS's power of 1000, {fmt(b['count'])}")
         self.ps: Dict[int, Dict[str, Num]] = {}
+        acquirer_from = d.acquirer_from.get(t)
         for y in self.years:
+            if acquirer_from is not None and y < acquirer_from:  # the other company's year (BUG-263)
+                self.ps[y] = {name: None for name in ("eps",) + tuple(SERIES_TOTAL)}
+                continue
             b = self.basis[y]
             figures = {"fa": fa[y], "ma": d.ma.get(t, {}).get(y) or {}}
             self.ps[y] = {"eps": b["eps"]}
@@ -1238,6 +1405,151 @@ def check_industries(d: Data, failures: List[str]) -> None:
           f"{len(edges)}{' (' + ', '.join(edges[:40]) + (' ...' if len(edges) > 40 else '') + ')' if edges else ''}")
 
 
+def companyfacts_readings(facts: Dict[str, Any], field: str, end: str) -> List[Tuple[str, float]]:
+    """(tag, value) for each of *field*'s CF_TAGS in companyfacts *facts*, from an annual report (CF_FORMS), for the
+    fiscal year ending *end*: an instant then, or for a flow (CF_DURATION) a period of CF_DAYS ending then. Every
+    report's value counts (a later one's restatement too): the code may keep either. Long-term debt also reads each
+    total of CF_LESS_CURRENT less a current part of it the same report tags for that day (Q23), as
+    ("<total> less <part>", the difference)."""
+
+    def facts_of(name: str) -> List[Dict[str, Any]]:
+        ns, tag = name.split(":")
+        found = []
+        for items in ((facts.get(ns) or {}).get(tag) or {}).get("units", {}).values():
+            for f in items:
+                if f.get("end") != end or f.get("form") not in CF_FORMS or f.get("val") is None:
+                    continue
+                start = f.get("start")
+                if field in CF_DURATION:
+                    if not start or not CF_DAYS[0] <= (date.fromisoformat(end) - date.fromisoformat(start)).days \
+                            <= CF_DAYS[1]:
+                        continue
+                elif start:
+                    continue
+                found.append(f)
+        return found
+
+    out: List[Tuple[str, float]] = [(name.split(":")[1], float(f["val"])) for name in CF_TAGS[field]
+                                    for f in facts_of(name)]
+    if field == CF_LESS_CURRENT_FIELD:
+        for total, parts in CF_LESS_CURRENT.items():
+            for f in facts_of(total):
+                for part in parts:
+                    for p in facts_of(part):
+                        same_filing = bool(p.get("accn")) and p.get("accn") == f.get("accn")
+                        if same_filing and 0 <= float(p["val"]) <= float(f["val"]):
+                            out.append((f"{total.split(':')[1]} less {part.split(':')[1]}",
+                                        float(f["val"]) - float(p["val"])))
+    return out
+
+
+def companyfacts_holders(facts: Dict[str, Any], value: float, end: str) -> List[str]:
+    """Every us-gaap or IFRS tag holding *value* (to the dollar) for a period ending *end*: where a stored figure none
+    of its field's tags holds came from. Diagnosis only."""
+    found = set()
+    for ns in ("us-gaap", "ifrs-full"):
+        for tag, node in (facts.get(ns) or {}).items():
+            for items in (node.get("units") or {}).values():
+                if any(f.get("end") == end and f.get("val") is not None and abs(f["val"] - value) <= 0.5
+                       for f in items):
+                    found.add(tag)
+    return sorted(found)
+
+
+def load_companyfacts(paths: Sequence[Any]) -> Dict[str, Any]:
+    """The facts of every companyfacts file in *paths*, merged (a filer whose history spans two CIKs: XOM's holding
+    company files under a new one)."""
+    facts: Dict[str, Any] = {}
+    for path in paths:
+        with open(path, encoding="utf-8") as fh:
+            for ns, tags in (json.load(fh).get("facts") or {}).items():
+                for tag, node in tags.items():
+                    units = facts.setdefault(ns, {}).setdefault(tag, {"units": {}})["units"]
+                    for unit, items in (node.get("units") or {}).items():
+                        units.setdefault(unit, []).extend(items)
+    return facts
+
+
+def companyfacts_cell(stored: Num, readings: List[Tuple[str, float]]) -> Tuple[str, Optional[str]]:
+    """One stored figure against its readings: ("match", the tag), ("both empty", None), ("gap", None: stored empty, a
+    tag valued), ("untagged", None: no tag of the field's valued) or ("mismatch", None)."""
+    if stored is None:
+        return ("both empty" if not readings else "gap"), None
+    if not readings:
+        return "untagged", None
+    for tag, value in readings:
+        if abs(value - stored) <= CF_TOL * max(abs(value), abs(stored)):
+            return "match", tag
+    return "mismatch", None
+
+
+def check_companyfacts(d: Data, cache: Any, failures: List[str]) -> None:
+    """BUG-196: the scores read financials_annual, the code's own parse, so a mapping error is shared by both. Here
+    PP&E, long-term debt and operating income of every company's scored fiscal year and the one before are read
+    from the SEC's companyfacts in the collector's cache (offline) with this oracle's own tags (CF_TAGS; for long-term
+    debt also Q23's total less its current part, CF_LESS_CURRENT). Gated: a
+    stored figure no reading of its field equals within CF_TOL while some reading exists. Reported: the figures a
+    tag holds but the store left empty (BUG-191's tag gaps) and those no listed tag values (with the tags holding
+    them), and the companies without a cache file."""
+    print(f"== companyfacts spot-check (BUG-196): {', '.join(CF_TAGS)} of FY t and t-1 against the tagged values in "
+          f"{cache}, within {CF_TOL:.1%}")
+    if not os.path.isdir(cache):
+        print("    not run: no companyfacts cache there")
+        return
+    counts: Dict[str, Counter] = {f: Counter() for f in CF_TAGS}
+    by_tag: Dict[str, Counter] = {f: Counter() for f in CF_TAGS}
+    lines: Dict[str, List[str]] = {"mismatch": [], "untagged": [], "gap": []}
+    no_file = []
+    for t in d.tickers:
+        fy = max(d.fa.get(t) or {}, default=None)
+        years = [y for y in (fy, fy - 1) if y is not None and y in d.fa.get(t, {})] if fy is not None else []
+        if not years:
+            continue
+        ciks = {d.cik.get(t)} | {v[V_ACCN][:10] for y in years for v in d.vintages.get((t, y), []) if v[V_ACCN]}
+        paths = sorted({os.path.join(cache, f"companyfacts_CIK{str(c).strip().zfill(10)}.json")
+                        for c in ciks if c and str(c).strip().isdigit()})
+        paths = [p for p in paths if os.path.exists(p)]
+        if not paths:
+            no_file.append(t)
+            continue
+        facts = load_companyfacts(paths)
+        for y in years:
+            end = d.period_end.get((t, y))
+            if not end:
+                continue
+            for field in CF_TAGS:
+                stored = d.fa[t][y][field]
+                readings = companyfacts_readings(facts, field, end)
+                kind, tag = companyfacts_cell(stored, readings)
+                counts[field][kind] += 1
+                if tag:
+                    by_tag[field][tag] += 1
+                if kind in lines:
+                    shown = ", ".join(f"{g} {fmt(v)}" for g, v in sorted(set(readings))[:4])
+                    held = companyfacts_holders(facts, stored, end) if stored is not None else []
+                    lines[kind].append(f"    {t} FY{y} ({end}) {field}: stored {fmt(stored)}"
+                                       + (f"; tagged {shown}" if shown else "")
+                                       + (f"; held by {', '.join(held[:5])}" if held else "")
+                                       + ("; no tag holds it" if stored is not None and not held else ""))
+    compared = sum(c["match"] + c["mismatch"] for c in counts.values())
+    mismatched = sum(c["mismatch"] for c in counts.values())
+    gate(f"companyfacts: {', '.join(CF_TAGS)} as tagged, within {CF_TOL:.1%}", compared > 0 and not mismatched,
+         f"agree {share(compared - mismatched, compared)}", failures)
+    for field in CF_TAGS:
+        c = counts[field]
+        print(f"    {field}: match {c['match']} ({', '.join(f'{k} {v}' for k, v in by_tag[field].most_common())}), "
+              f"mismatch {c['mismatch']}, both empty {c['both empty']}, stored empty while tagged {c['gap']}, "
+              f"stored but no listed tag {c['untagged']}")
+    for kind, title in (("mismatch", "mismatches"), ("untagged", "stored figures no listed tag values (reported)"),
+                        ("gap", "stored empty while a listed tag is valued (reported; BUG-191's tag gaps)")):
+        if lines[kind]:
+            print(f"  {title}:")
+            for line in lines[kind]:
+                print(line)
+    if no_file:
+        print(f"  without a companyfacts file: {', '.join(no_file)}")
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Reported, not gated
 
@@ -1372,6 +1684,9 @@ def read_only_uri(path):
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--db", required=True)
+    p.add_argument("--companyfacts", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                                           "data", "cache"),
+                   help="the collector's SEC cache (companyfacts_CIK*.json), read offline; default the repo's")
     args = p.parse_args(argv)
     db = sqlite3.connect(read_only_uri(args.db), uri=True)
     failures: List[str] = []
@@ -1391,6 +1706,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     stars_of = check_predictability(d, mine, differ, failures)
     check_ranks(d, failures)
     check_industries(d, failures)
+    check_companyfacts(d, os.path.normpath(args.companyfacts), failures)
     distributions(d, mine, stars_of)
     severe_signs(d, mine)
 

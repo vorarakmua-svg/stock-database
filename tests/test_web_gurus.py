@@ -39,22 +39,24 @@ NAMES = {AAA: "AAA CORP", BBB: "BBB BANK", EEE: "EEE CORP", GOOGL: "ALPHABET INC
          UNM: "UNMAPPED CO", XYZ: "XYZ HOLDINGS"}
 
 
-def _filing(accession, filer, period, filed, holdings, entry_total=None):
+def _filing(accession, filer, period, filed, holdings, entry_total=None, amendment=None):
     rows = [Holding(row=i, cusip=h[0], issuer=NAMES[h[0]], title_of_class="COM", value=Decimal(h[2]),
                     value_usd=float(h[2]), shares=float(h[1]), share_type="SH", put_call=h[3] if len(h) > 3 else None)
             for i, h in enumerate(holdings)]
-    parsed = ThirteenF(accession=accession, form="13F-HR", filed=filed, period=period,
+    form = "13F-HR/A" if amendment else "13F-HR"
+    parsed = ThirteenF(accession=accession, form=form, filed=filed, period=period, amendment_type=amendment,
                        entry_total=len(rows) if entry_total is None else entry_total,
                        value_total=sum((h.value for h in rows), Decimal(0)), holdings=rows)
-    return FilingRef(accession, "13F-HR", filed, period, f"{accession}.txt", filer), parsed
+    return FilingRef(accession, form, filed, period, f"{accession}.txt", filer), parsed
 
 
 def _seed(db):
     """Three gurus' Q1 and Q2 2026, through the collector's own steps.
 
     Berkshire adds AAA, buys GOOGL, GOOG and AAA calls (worth more than two of its share positions), sells out of BBB
-    and XYZ. Li Lu's Q2 has no quarter before, and holds EEE only in calls; a later report of its Q2, of 2026-08-20,
-    fails its checksum and is left out, and dates the store past Q2's deadline (2026-08-17).
+    and XYZ. Li Lu's Q2 has no quarter before, and holds EEE only in calls; a NEW HOLDINGS amendment of its Q2, of
+    2026-08-20, repeats one of its report's rows, so it adds nothing (BUG-205), and dates the store past Q2's
+    deadline (2026-08-17).
     Pershing Square cuts AAA by half, buys an unmapped security, sells out of GOOG: Pershing Square Capital Management
     reported Q1 and Pershing Square Inc. Q2, as they did in 2026, the deadline past."""
     store = SQLiteStore(db_path=db)
@@ -66,7 +68,7 @@ def _seed(db):
     store.export_guru_filings(LI_LU, [
         _filing("H-Q2", "1709323", Q2, "2026-08-13", [(AAA, 30, 3600), (BBB, 10, 1000), (GOOG, 3, 600),
                                                       (EEE, 2, 200, "Call")]),
-        _filing("H-Q2-X", "1709323", Q2, "2026-08-20", [(AAA, 1, 1)], entry_total=9),
+        _filing("H-Q2-X", "1709323", Q2, "2026-08-20", [(AAA, 30, 3600)], amendment="NEW HOLDINGS"),
     ], NOW)
     store.export_guru_filings(ACKMAN, [
         _filing("P-Q1", "1336528", Q1, "2026-05-14", [(AAA, 40, 4000), (GOOG, 5, 1000)]),
@@ -125,7 +127,7 @@ def test_the_list_gives_each_gurus_latest_quarter_largest_first(web_db):
         gurus = guru_list(r)
     assert [(g["cik"], g["manager"], g["period"], g["filed"], g["total_value"]) for g in gurus] == [
         ("1067983", "Warren Buffett", Q2, "2026-08-14", 27000.0), ("2026053", "Bill Ackman", Q2, "2026-08-12", 7400.0),
-        ("1709323", "Li Lu", Q2, "2026-08-13", 5400.0)]
+        ("1709323", "Li Lu", Q2, "2026-08-20", 5400.0)]
     # Positions held (shares and principal amounts; the calls apart), and the quarter's new and sold-out ones.
     assert [(g["positions"], g["new"], g["sold_out"], g["complete"], g["has_prior"]) for g in gurus] == [
         (3, 2, 2, True, True), (2, 1, 1, True, True), (3, None, None, True, False)]

@@ -34,9 +34,9 @@ Work in small, verified units: **one task from `qa/BUILD.md` per iteration**.
      - SEC insider and 13F rows in M3;
      - live collection of the added tickers in M5.
    - Each such write follows a dry run of the same command on a backup-API copy, and a backup to
-     `%LOCALAPPDATA%\stockdb-backups\<YYYY-MM-DD-x>` (copy the DB with the SQLite backup API from a
+     `D:\stockdb-backups\<YYYY-MM-DD-x>` (copy the DB with the SQLite backup API from a
      `mode=ro` connection, plus the json/ and csv/ folders).
-   - Everything else runs on copies under `SCRATCH` = `%LOCALAPPDATA%\stockdb-qa`.
+   - Everything else runs on copies under `SCRATCH` = `D:\stockdb-qa`.
 2. **No hard deletes of user files.** Delete only what you created under `SCRATCH` or `qa/evidence/`.
 3. **Git**:
    - Branch `qa/full-loop` only. One commit per task, with a conventional subject

@@ -356,6 +356,7 @@ for the milestone.
   - S&P 500 members, from a public list saved as a dated file.
   - The SIC code stored per company, industry groups (2-3 digit SIC), industry percentiles for M2's
     ranks where n ≥ 10, and a screener industry filter.
+  - Altman Z'' for non-manufacturers, from the SIC code: M2's Altman Z waits for it (BUG-195).
   - A `stock-data refresh` command (quotes daily, SEC weekly, incremental), with instructions for
     Windows Task Scheduler. **Installing the scheduled task stays yours (NEEDS-USER)**.
   - The added tickers collected live into your DB after a backup. This takes hours at Yahoo's pacing,

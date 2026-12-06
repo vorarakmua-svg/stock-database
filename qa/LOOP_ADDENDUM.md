@@ -17,7 +17,7 @@ The user said "loop all fix bugs, use your recommendation for questions, loop un
 - **Orchestrator / worker** (CLAUDE.md): workers prepare each fix in a `git archive` export under `SCRATCH\<bug>`
   and never edit the checkout. The orchestrator reviews the diff, proves RED on an export of HEAD plus the new
   tests, applies the diff with `git apply --ignore-whitespace`, restores CRLF, re-runs the mutants
-  (`%LOCALAPPDATA%\stockdb-qa\tools\mutants.py <spec> --root <tree>`) and the gates, then records, commits and
+  (`D:\stockdb-qa\tools\mutants.py <spec> --root <tree>`) and the gates, then records, commits and
   pushes.
 - **Units**: one P0-P2 fix, or up to 3 related P3s. Priority: P1, then P2, oldest first; then P3s by area
   (VALID, VAL, STORE, PARSE, GATHER, then the rest).
