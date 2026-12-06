@@ -303,7 +303,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("== market cap at each declared share split's seam in the filed quarters")
     ok = total = 0
     declared: List[Tuple[str, str, float]] = []
-    seen, early = set(), set()
+    seen, early, gapped = set(), set(), set()
     for t in sorted(splits):
         hist = db.execute("SELECT date, close, market_cap, ttm_period_end FROM valuation_history WHERE ticker = ? "
                           "AND market_cap IS NOT NULL AND ttm_period_end IS NOT NULL ORDER BY date",
@@ -313,6 +313,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             "ORDER BY period_end", (t,))]
         if not hist or not filed:
             continue
+        gaps = [str(d)[:10] for (d,) in db.execute("SELECT date FROM valuation_history WHERE ticker = ? AND "
+                                                 "(market_cap IS NULL OR ttm_period_end IS NULL)", (t,))]
         own = [(d, r) for d, r in splits[t] if share_split(r) and d > filed[0][0]]
         declared += [(t, d, r) for d, r in own]
         runs = split_runs(own)
@@ -327,6 +329,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                 early.update((t, d) for d, r in own if first <= d <= last)
                 continue
             x, y = before[-1], after[0]
+            if any(x[0] < d < y[0] for d in gaps):  # months without a market cap between: nothing to compare
+                gapped.update((t, d) for d, r in own if first <= d <= last)
+                print(f"    {t} x{ratio:g} ({first}{'' if first == last else '..' + last}): filed "
+                      f"{ca / 1e6:,.0f}M -> {cb / 1e6:,.0f}M ({a} -> {b}); no market cap between {x[0]} and {y[0]}: "
+                      f"not compared")
+                continue
             factors = [r for d, r in splits[t] if x[0] < d <= y[0] and not share_split(r)]
             move = (y[2] / x[2]) / (y[1] / x[1]) * math.prod(factors)
             total += 1
@@ -339,11 +347,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     gate("market cap at each declared share split's seam", total > 0 and ok == total,
          f"continuous within 10% {share(ok, total)}", failures)
     outside = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) in early and (t, d) not in seen]
-    unseen = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) not in early | seen]
+    across = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) in gapped and (t, d) not in early | seen]
+    unseen = [f"{t} {d} x{r:g}" for t, d, r in declared if (t, d) not in early | seen | gapped]
     print(f"declared share splits after the first filed quarter: {len(declared)}; their seams the history "
-          f"crosses: {len(declared) - len(outside) - len(unseen)}; seams before the history: "
+          f"crosses: {len(declared) - len(outside) - len(unseen) - len(across)}; seams before the history: "
           f"{', '.join(outside) or 'none'}; no seam in the filed quarters (restated throughout, or after the "
-          f"latest quarter): {', '.join(unseen) or 'none'}")
+          f"latest quarter): {', '.join(unseen) or 'none'}; across a gap in the history (months without a "
+          f"market cap, as a reverse merger's, BUG-406): {', '.join(across) or 'none'}")
 
     # 5. Monthly market-cap moves the price doesn't explain.
     print("== monthly market-cap moves above 12% that the price doesn't explain")
