@@ -173,11 +173,102 @@ def test_a_quarters_filing_date_is_the_latest_of_the_filings_it_stands_on():
 def test_a_filing_that_fails_the_checksum_is_left_out():
     entries = _entries("O", ("A", 100, 1000)) + _entries("R", ("A", 90, 900)) + _entries("N", ("B", 5, 50))
     later_restatement_fails = build_quarter(Q2, [_filing("O"), _restatement("R", "2026-08-20", ok=False)], entries)
-    assert later_restatement_fails.accessions == ("O",) and later_restatement_fails.complete
+    assert later_restatement_fails.accessions == ("O",) and not later_restatement_fails.complete  # BUG-205
     original_fails = build_quarter(Q2, [_filing("O", ok=False), _restatement("R", "2026-08-20")], entries)
     assert original_fails.accessions == ("R",) and original_fails.complete
     new_holdings_fail = build_quarter(Q2, [_filing("O"), _new_holdings("N", "2026-08-20", ok=False)], entries)
     assert new_holdings_fail.accessions == ("O",) and _held(new_holdings_fail) == {("A", None): (100.0, 1000.0)}
+    assert not new_holdings_fail.complete  # BUG-205
+
+
+def test_a_quarter_is_incomplete_when_a_filing_it_should_stand_on_fails_the_checksum():
+    # BUG-205: the filings a filer's report should stand on are its latest original or restatement, failing or not,
+    # and the NEW HOLDINGS amendments filed after it. When one of them fails, the quarter stands on less than the
+    # filer reported, and reads incomplete (no changes from or to it); a failing filing a later base supersedes
+    # doesn't count.
+    entries = (_entries("O", ("A", 100, 1000)) + _entries("R", ("A", 90, 900)) + _entries("N", ("B", 5, 50))
+               + _entries("N2", ("C", 1, 10)))
+    cases = {
+        # the latest restatement fails: the quarter stands on the original it restates
+        "restatement after the base": ([_filing("O"), _restatement("R", "2026-08-20", ok=False)], False),
+        # a NEW HOLDINGS amendment filed after the base fails: its rows are missing
+        "new holdings after the base": ([_filing("O"), _new_holdings("N", "2026-08-20", ok=False)], False),
+        # one of two amendments fails
+        "the second amendment": ([_filing("O"), _new_holdings("N", "2026-08-20"),
+                                  _new_holdings("N2", "2026-08-24", ok=False)], False),
+        # an amendment that passes, filed after a failing restatement: that restatement should be the base
+        "a restatement before a passing amendment": ([_filing("O"), _restatement("R", "2026-08-20", ok=False),
+                                                     _new_holdings("N", "2026-08-24")], False),
+        # superseded by a later base that passes: complete
+        "an original restated": ([_filing("O", ok=False), _restatement("R", "2026-08-20")], True),
+        "an amendment restated": ([_filing("O"), _new_holdings("N", "2026-08-16", ok=False),
+                                   _restatement("R", "2026-08-20")], True),
+        "a restatement restated": ([_filing("O"), _restatement("N2", "2026-08-16", ok=False),
+                                    _restatement("R", "2026-08-20")], True),
+        "nothing fails": ([_filing("O"), _new_holdings("N", "2026-08-20")], True),
+    }
+    for name, (filings, complete) in cases.items():
+        assert build_quarter(Q2, filings, entries).complete is complete, name
+    before = build_quarter(Q1, [_filing("P", period=Q1)], _entries("P", ("A", 100, 1000)))
+    q = build_quarter(Q2, [_filing("P", period=Q1), _filing("O"), _new_holdings("N", "2026-08-20", ok=False)],
+                      entries)
+    assert (q.complete, q.accessions, quarter_changes(q, before)) == (False, ("O",), None)
+    # One filer's failure leaves the guru's quarter incomplete; the other filer's report still counts.
+    two = build_quarter(Q2, [_filing("O", filer="1336528"), _filing("P2", filer="2026053"),
+                             _new_holdings("N", "2026-08-20", ok=False, filer="2026053")],
+                        entries + _entries("P2", ("D", 2, 20)))
+    assert (two.complete, two.accessions) == (False, ("O", "P2"))
+
+
+def test_load_guru_stores_a_quarter_with_a_failing_amendment_as_incomplete(tmp_path):
+    db = tmp_path / "g.db"
+    store = SQLiteStore(db_path=db)
+    conn = store._connect()
+    store._create_schema(conn)
+    conn.executemany(
+        "INSERT INTO guru_filings (accession, guru_cik, filer_cik, form, period, filed, amendment_type, checksum_ok, "
+        "collected_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '2026-09-01')",
+        [("O", BERKSHIRE, BERKSHIRE, "13F-HR", Q2, "2026-08-14", None, 1),
+         ("N", BERKSHIRE, BERKSHIRE, "13F-HR/A", Q2, "2026-08-20", "NEW HOLDINGS", 0)])
+    conn.execute("INSERT INTO guru_holdings (accession, row, guru_cik, cusip, issuer, value_usd, shares) "
+                 "VALUES ('O', 0, ?, 'A', 'ISSUER A', 1000, 100)", (BERKSHIRE,))
+    conn.commit()
+    conn.close()
+    with sqlite3.connect(read_only_uri(db), uri=True) as ro:
+        quarter = load_guru(ro, BERKSHIRE).quarters[Q2]
+    assert (quarter.complete, quarter.accessions, quarter.total_value) == (False, ("O",), 1000.0)
+
+
+def test_a_new_holdings_amendment_is_matched_against_every_earlier_filing_it_stands_with():
+    # BUG-205: a second NEW HOLDINGS amendment repeating the first's rows adds nothing again. Each amendment's row
+    # that repeats one of the rows the filer's base and earlier amendments gave the quarter, one for one, is left
+    # out.
+    filings = [_filing("O"), _new_holdings("N1", "2026-08-20"), _new_holdings("N2", "2026-08-24")]
+    entries = (_entries("O", ("A", 100, 1000)) + _entries("N1", ("A", 100, 1000), ("E", 7, 70))
+               + _entries("N2", ("A", 100, 1000), ("E", 7, 70), ("F", 1, 10)))
+    q = build_quarter(Q2, filings, entries)
+    assert q.accessions == ("O", "N1", "N2")
+    assert _held(q) == {("A", None): (100.0, 1000.0), ("E", None): (7.0, 70.0), ("F", None): (1.0, 10.0)}
+    assert q.total_value == 1080.0
+    # One for one against the rows the quarter holds: a row twice in N2 that the quarter holds once adds once, both
+    # the base's A (which N1 repeated: a row left out isn't held twice) and N1's E.
+    twice = _entries("N2", ("A", 100, 1000), ("A", 100, 1000), ("E", 7, 70), ("E", 7, 70))
+    q = build_quarter(Q2, filings, entries[:3] + twice)
+    assert _held(q) == {("A", None): (200.0, 2000.0), ("E", None): (14.0, 140.0)}
+    # Each amendment is matched afresh: N2 repeats the base's row that N1 repeated too.
+    again = (_entries("O", ("A", 100, 1000)) + _entries("N1", ("A", 100, 1000)) + _entries("N2", ("A", 100, 1000)))
+    assert _held(build_quarter(Q2, filings, again)) == {("A", None): (100.0, 1000.0)}
+
+
+def test_an_amendment_is_never_matched_against_another_filers_rows():
+    # Pershing Square Inc.'s NEW HOLDINGS amendment repeating a row of Pershing Square Capital Management's report
+    # is a holding of its own.
+    filings = [_filing("P1", filer="1336528"), _filing("P2", filer="2026053", filed="2026-08-15"),
+               _new_holdings("P2N", "2026-08-20", filer="2026053")]
+    entries = (_entries("P1", ("A", 100, 1000)) + _entries("P2", ("B", 5, 50))
+               + _entries("P2N", ("A", 100, 1000), ("B", 5, 50)))
+    q = build_quarter(Q2, filings, entries)
+    assert _held(q) == {("A", None): (200.0, 2000.0), ("B", None): (5.0, 50.0)}
 
 
 def test_a_filer_without_a_passing_original_or_restatement_leaves_the_quarter_incomplete():
@@ -474,11 +565,14 @@ def _store_db(tmp_path):
          _thirteenf("PSI-Q1", Q1, [("HHH", 5, 450)])),
         (FilingRef("PSI-Q2", "13F-HR", "2026-08-14", Q2, "PSI-Q2.txt", "2026053"),
          _thirteenf("PSI-Q2", Q2, [("09857L108", 2500, 525000), ("NEW", 1, 10)])),
-        (FilingRef("PSI-Q2-BAD", "13F-HR/A", "2026-08-20", Q2, "PSI-Q2-BAD.txt", "2026053"),
-         _thirteenf("PSI-Q2-BAD", Q2, [("09857L108", 1, 1)], form="13F-HR/A", amendment="RESTATEMENT", entry_total=9)),
+        # A report that fails the checksum, superseded by the one of the next day (BUG-205: a later one failing would
+        # leave the quarter incomplete).
+        (FilingRef("PSI-Q2-BAD", "13F-HR", "2026-08-13", Q2, "PSI-Q2-BAD.txt", "2026053"),
+         _thirteenf("PSI-Q2-BAD", Q2, [("09857L108", 1, 1)], entry_total=9)),
     ], "2026-10-22T00:00:00+00:00")
+    # Another guru's filing dated after Q2's deadline (2026-08-17): the store has read past it.
     store.export_guru_filings(Guru("1709323", "Himalaya Capital Management LLC", "Li Lu"), [
-        (FilingRef("H-Q2", "13F-HR", "2026-08-14", Q2, "H-Q2.txt", "1709323"), _thirteenf("H-Q2", Q2, [("X", 1, 1)])),
+        (FilingRef("H-Q2", "13F-HR", "2026-08-20", Q2, "H-Q2.txt", "1709323"), _thirteenf("H-Q2", Q2, [("X", 1, 1)])),
     ], "2026-10-22T00:00:00+00:00")
     store.export_cusip_map([
         {"cusip": "09857L108", "ticker": "BKNG", "name": "BOOKING HOLDINGS INC", "source": "universe",
@@ -503,7 +597,7 @@ def test_load_guru_reads_its_quarters_and_their_changes(tmp_path):
     q1, q2 = guru.quarters[Q1], guru.quarters[Q2]
     assert isinstance(q1, Quarter) and q1.accessions == ("PSCM-Q1", "PSI-Q1") and q1.complete
     assert _held(q1) == {("BKNG", None): (100.0, 500000.0), ("HHH", None): (15.0, 1350.0)}
-    assert q2.accessions == ("PSI-Q2",) and q2.total_value == 525010.0  # the failed restatement left out
+    assert q2.accessions == ("PSI-Q2",) and q2.total_value == 525010.0 and q2.complete  # the failed report left out
     assert guru.changes[Q1] is None  # no Q4 2025
     # HHH has no ticker (no cusip_map row), so the split_events of a ticker spelled like it don't apply; NEW's row
     # has no ticker either (OpenFIGI found none).
@@ -513,11 +607,11 @@ def test_load_guru_reads_its_quarters_and_their_changes(tmp_path):
 
 
 def test_load_guru_awaits_a_filer_by_the_stores_clock(tmp_path):
-    # Without the failed restatement of 2026-08-20, the latest filing stored is of 2026-08-14: the store hasn't read
-    # past Q2's deadline, and Pershing Square Capital Management, which reported Q1, may still report Q2.
+    # With Li Lu's filing of 2026-08-14, the latest filing stored is of that day: the store hasn't read past Q2's
+    # deadline, and Pershing Square Capital Management, which reported Q1, may still report Q2.
     conn = sqlite3.connect(_store_db(tmp_path))
     try:
-        conn.execute("DELETE FROM guru_filings WHERE accession = 'PSI-Q2-BAD'")
+        conn.execute("UPDATE guru_filings SET filed = '2026-08-14' WHERE accession = 'H-Q2'")
         waiting = load_guru(conn, "2026053")
         # Another guru's filing dated after the deadline: every guru's filings are read together, so it has passed.
         conn.execute("UPDATE guru_filings SET filed = '2026-08-18' WHERE accession = 'H-Q2'")

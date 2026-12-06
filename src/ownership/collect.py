@@ -386,9 +386,11 @@ def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str,
                log: Callable[[str], None] = lambda line: None) -> Dict[str, Any]:
     """Map the CUSIPs the gurus hold to tickers (``cusip_map``), in one transaction. Those of our universe
     (*universe*, CUSIP -> ticker) are written every time as 'universe', overriding an earlier row; every other CUSIP
-    without a row is asked of OpenFIGI (*client*; None asks nothing): a match is written as 'openfigi', no match as
-    'none' (no ticker). A 'universe' or 'none' row is named by the holdings' issuer (``_issuers``), an 'openfigi' one
-    by OpenFIGI. A request that fails is reported and its CUSIPs are left for the next run, never stored as no match.
+    without a row, or with a 'universe' row from when it was ours (taken out of *universe* since: BUG-205), is asked
+    of OpenFIGI (*client*; None asks nothing): a match is written as 'openfigi', no match as 'none' (no ticker). A
+    'universe' or 'none' row is named by the holdings' issuer (``_issuers``), an 'openfigi' one by OpenFIGI. A
+    request that fails is reported and its CUSIPs are left for the next run, never stored as no match (a former
+    'universe' row stays until OpenFIGI answers).
     An 'openfigi' row is read again from OpenFIGI's cached answer, without a request, and rewritten when its ticker
     differs from what the answer gives now (a row stored before the ticker came only from the US composite: BUG-212).
     Returns the rows written by source, and the errors."""
@@ -408,8 +410,8 @@ def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str,
             row = _figi_row(cusip, listing, issuers, mapped_at)
             if (row["ticker"], row["source"]) != mapped[cusip]:
                 rows.append(row)
-        found, errors = _ask_openfigi(client, [c for c in issuers if c not in universe and c not in mapped], issuers,
-                                      mapped_at, log)
+        unmapped = [c for c in issuers if c not in universe and (c not in mapped or mapped[c][1] == "universe")]
+        found, errors = _ask_openfigi(client, unmapped, issuers, mapped_at, log)
         rows += found
     SQLiteStore(db_path=db_path).export_cusip_map(rows)
     summary: Dict[str, Any] = {source: sum(row["source"] == source for row in rows)

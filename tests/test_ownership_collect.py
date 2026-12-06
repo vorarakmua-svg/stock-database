@@ -1011,6 +1011,39 @@ def test_a_malformed_code_is_mapped_as_not_found_with_its_holdings_name(tmp_path
         ("000000000", None, "GONE CORP", "none"), ("78462F953", None, "SPDR S&P 500 ETF TR", "none")]
 
 
+def test_a_code_removed_from_the_universe_is_asked_of_openfigi(tmp_path):
+    # BUG-205: a code once curated in UNIVERSE_CUSIPS and later taken out keeps its 'universe' row, which no later run
+    # read again. The next run asks OpenFIGI for it, as for any code outside the universe without an OpenFIGI row.
+    db = _holdings_db(tmp_path, [(APPLE, "APPLE INC"), (AON, "AON PLC"), ("000000000", "GONE CORP")])
+    map_cusips(db, None, universe={APPLE: "AAPL", AON: "AONX", "000000000": "GONE"})
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map ORDER BY cusip") == [
+        ("000000000", "GONE", "universe"), (APPLE, "AAPL", "universe"), (AON, "AONX", "universe")]
+    figi = _FIGI({AON: AON_LISTING, "000000000": None})
+    summary = map_cusips(db, figi, universe={APPLE: "AAPL"})
+    assert figi.asked == [["000000000", AON]]  # not Apple, still ours
+    assert summary == {"universe": 1, "openfigi": 1, "none": 1, "errors": []}
+    assert _rows(db, "SELECT cusip, ticker, name, source FROM cusip_map ORDER BY cusip") == [
+        ("000000000", None, "GONE CORP", "none"), (APPLE, "AAPL", "APPLE INC", "universe"),
+        (AON, "AON", "AON PLC-CLASS A", "openfigi")]
+    again = _FIGI({})
+    map_cusips(db, again, universe={APPLE: "AAPL"})
+    assert again.asked == []  # mapped by OpenFIGI now: not asked again
+
+
+def test_a_removed_universe_code_keeps_its_row_until_openfigi_answers(tmp_path):
+    # A failed request, or a run without OpenFIGI, stores nothing for it: the old row stays, and the next run asks.
+    db = _holdings_db(tmp_path, [(AON, "AON PLC")])
+    map_cusips(db, None, universe={AON: "AONX"})
+    summary = map_cusips(db, _FIGI({AON: OSError("OpenFIGI: HTTP 503")}), universe={})
+    assert len(summary["errors"]) == 1 and "HTTP 503" in summary["errors"][0]
+    assert map_cusips(db, None, universe={})["errors"] == []
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map") == [(AON, "AONX", "universe")]
+    again = _FIGI({AON: AON_LISTING})
+    map_cusips(db, again, universe={})
+    assert again.asked == [[AON]]
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map") == [(AON, "AON", "openfigi")]
+
+
 def test_without_openfigi_only_the_universe_rows(tmp_path):
     db = _holdings_db(tmp_path, [(APPLE, "APPLE INC"), (AON, "AON PLC")])
     summary = map_cusips(db, None, universe={APPLE: "AAPL"})

@@ -1079,7 +1079,8 @@ Parsed:
 - **Checksum**: the cover's `tableEntryTotal` must equal the entries parsed, and its `tableValueTotal` their
   sum within rounding. Each entry's value and the total are rounded to the unit, so they may differ by half a
   unit per entry plus half a unit: 13 of the 248 filings differ, by 1 to 4 units. A filing that fails is
-  stored with `checksum_ok = 0` and kept out of the guru's quarters (none did).
+  stored with `checksum_ok = 0` and kept out of the guru's quarters (none did), and a quarter it should have
+  stood in reads incomplete (below).
 
 The CUSIP map (`cusip_map`) turns each holding's CUSIP into a ticker:
 - Our companies' codes are curated in `src/ownership/cusips.py`: 124 codes for 121 tickers (source
@@ -1088,7 +1089,8 @@ The CUSIP map (`cusip_map`) turns each holding's CUSIP into a ticker:
   Added by hand: the other common class (GOOG beside GOOGL, BRK-A beside BRK-B), the codes that changed in the
   window (Honeywell's before its 2026 reverse split, Exxon Mobil Corp's before ExxonMobil Holdings took XOM)
   and a filer's typo of Allstate's. A company's preferred shares and convertible notes keep their own OpenFIGI
-  tickers.
+  tickers. A code later taken out of the list is asked of OpenFIGI on the next run with it (BUG-205); its
+  `universe` row stays until OpenFIGI answers.
 - Every other code goes to OpenFIGI's mapping API (source `openfigi`) without a key: 10 codes a request, 25
   requests a minute, each answer cached on disk (`data/cache/openfigi/{cusip}.json`). A code that starts with
   a letter is a CINS, a foreign issuer's (Chubb, Linde, Seagate), asked as `ID_CINS`: as `ID_CUSIP` OpenFIGI
@@ -1111,17 +1113,20 @@ The CUSIP map (`cusip_map`) turns each holding's CUSIP into a ticker:
 A guru's quarter (`src/ownership/portfolio.py`) is built from the filings that pass the checksum:
 - per filer and period, the latest original 13F-HR or RESTATEMENT amendment (a 13F-HR/A with no amendment type
   counts as one), plus the NEW HOLDINGS amendments filed after it. A filer with no usable filing leaves the
-  quarter incomplete (`guru_quarters.complete = 0`) and its rows out, and so does a filer that reported the
-  quarter before and hasn't reported this one, until the quarter's filing deadline has passed: 45 days after it,
-  plus 3 for a deadline moved to a business day (2026-02-14, a Saturday before Presidents' Day, moved Q4 2025's
-  to 02-17). Past it, the filer has stopped (Pershing Square Capital Management filed a 13F-NT for Q2 2026, when
+  quarter incomplete (`guru_quarters.complete = 0`) and its rows out. A filer whose latest original or
+  restatement, or a NEW HOLDINGS amendment filed after it, fails the checksum leaves it incomplete too, built
+  from the filings that pass (BUG-205; a failing filing that a later original or restatement supersedes
+  doesn't count). So does a filer that reported the quarter before and hasn't reported this one, until the
+  quarter's filing deadline has passed: 45 days after it, plus 3 for a deadline moved to a business day
+  (2026-02-14, a Saturday before Presidents' Day, moved Q4 2025's to 02-17). Past it, the filer has stopped (Pershing Square Capital Management filed a 13F-NT for Q2 2026, when
   Pershing Square Inc. took over) or is late. The deadline is judged by the latest 13F filing date stored, of any
   guru, not the day the quarters are built: every guru's feed is read in one run, so a filing dated after the
   deadline shows the run read past it, and a rebuild from the same filings gives the same quarters;
-- a NEW HOLDINGS amendment's rows that repeat its base's (the same CUSIP, put/call, shares and value), matched
-  one for one, are left out: First Eagle's Q2 2026 amendment repeats all 614 rows of its 13F-HR and adds 2, so
-  counting it whole would read the quarter as $120.7B, not $60.75B, while Berkshire's Q1 2025 one adds 202
-  Lennar class B shares to a code the base holds;
+- a NEW HOLDINGS amendment's rows that repeat the rows its filer's base and earlier amendments gave the quarter
+  (the same CUSIP, put/call, shares and value), matched one for one, are left out, so a second amendment
+  repeating the first adds nothing again (BUG-205): First Eagle's Q2 2026 amendment repeats all 614 rows of
+  its 13F-HR and adds 2, so counting it whole would read the quarter as $120.7B, not $60.75B, while
+  Berkshire's Q1 2025 one adds 202 Lennar class B shares to a code the base holds;
 - the guru's filers summed (Pershing Square Inc. with Pershing Square Capital Management);
 - positions keyed by security and put/call: the security is the mapped ticker, else the CUSIP, so a code that
   changed doesn't read as a sale and a purchase, and options (puts and calls) stay apart from shares. The rows

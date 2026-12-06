@@ -4145,3 +4145,13 @@ Result: BUG-263 VERIFIED.
 Gates: ruff clean; mypy clean (84 files); pytest 4709 passed, 2 skipped
 Commit: (this commit) fix(scores): a reverse merger's predecessor years give the scores no per-share figures (BUG-263)
 Since review 44: 2 units.
+
+## Iteration 271: 2026-12-06: fix (BUG-205 ownership edge cases); BUG-195 board row
+Picked: the own205 worker (ownership and plan, clear of the parser the rev44 worker holds).
+Did: former universe CUSIPs re-asked of OpenFIGI; a quarter standing on less than its filer filed is incomplete; amendment repeats matched against all the filer's earlier standing rows; the asterisk item closed as BUG-212's (my call: no ticker can carry it now). M5-7 row for Altman Z''.
+- RED: RED 6 failed, 181 passed on HEAD's src; GREEN. Mutants bug205 11/11, bug211 31/31, bug212 40/40 killed
+- Real DB: 0 quarters change (all 235 byte-identical); no valuation, score or label touched.
+Result: BUG-205, BUG-195 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4715 passed, 2 skipped
+Commit: (this commit) fix(ownership): a quarter stands whole or is incomplete; repeats and former universe codes (BUG-205); Z'' on the board (BUG-195)
+Since review 44: 3 units.

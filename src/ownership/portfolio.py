@@ -4,16 +4,19 @@ changes from the quarter before (docs/superpowers/specs/2026-10-22-sec-ownership
 **The filings a quarter stands on.** For each filer and period, of its filings that pass the checksum, ordered by
 (filed, accession): the base is the latest original 13F-HR or RESTATEMENT amendment (a 13F-HR/A without an amendment
 type counts as one), and each NEW HOLDINGS amendment filed after the base adds its rows; an amendment filed before the
-base is superseded by it. An amendment's row that repeats one of the base's (the same CUSIP, put/call, shares and
-value), each base row matching one, is a duplicate and left out: First Eagle's Q2 2026 13F-HR/A
+base is superseded by it. An amendment's row that repeats one of the rows the filer's base and earlier amendments gave
+the quarter (the same CUSIP, put/call, shares and value), each of those rows matching one, is a duplicate and left
+out (BUG-205: a second amendment repeating the first's adds nothing again): First Eagle's Q2 2026 13F-HR/A
 (0001325447-26-000033), labelled NEW HOLDINGS, is a complete report, its 616 rows the base's 614 and Exxon Mobil's
 two, so the quarter is $60.75B, not twice that; Berkshire's Q1 2025 one adds 202 Lennar class B shares to the
 152,572 its base reports, a row of its own. A filer whose original and restatements all fail the checksum (or that
-has none) leaves the quarter incomplete, and its rows are left out. The guru's quarter is the union of its filers'
-(Pershing Square Inc. and Pershing Square Capital Management are one guru), filed on the latest of its filings' days.
+has none) leaves the quarter incomplete, and its rows are left out. So does one whose latest original or
+restatement, or a NEW HOLDINGS amendment filed after it, fails (``stands_whole``, BUG-205): the quarter stands on what
+passes, which is less than the filer reported. The guru's quarter is the union of its filers' (Pershing Square Inc.
+and Pershing Square Capital Management are one guru), filed on the latest of its filings' days.
 
-**Complete** quarters: a quarter is complete when every filer with a filing for it has a report that stands, and every
-filer that reported the quarter before has reported it too, unless the quarter's filing deadline has passed
+**Complete** quarters: a quarter is complete when every filer with a filing for it has a report that stands whole,
+and every filer that reported the quarter before has reported it too, unless the quarter's filing deadline has passed
 (``deadline_passed``): a 13F-HR is due 45 days after the quarter, so until then a filer may still report, and after it
 one that hasn't has stopped (Pershing Square Capital Management filed a 13F-NT for Q2 2026, when Pershing Square Inc.
 took the portfolio over) or is late. The deadline is judged by the store's clock (``CLOCK_SQL``), the latest 13F filing
@@ -228,7 +231,8 @@ def _order(filing: Filing) -> Tuple[str, str]:
 
 
 def _repeats(entry: Entry) -> Tuple[Optional[str], Optional[str], Optional[float], Optional[float]]:
-    """What makes a NEW HOLDINGS amendment's row the same as one of its base's: CUSIP, put/call, shares and value."""
+    """What makes a NEW HOLDINGS amendment's row the same as one the quarter already holds from its filer: CUSIP,
+    put/call, shares and value."""
     return (entry.cusip, entry.put_call, entry.shares, entry.value_usd)
 
 
@@ -244,12 +248,24 @@ def standing_filings(filings: Iterable[Filing]) -> Optional[List[Filing]]:
     return [passing[base]] + [f for f in passing[base + 1:] if f.adds]
 
 
+def stands_whole(filings: Iterable[Filing]) -> bool:
+    """Whether one filer's report for a period stands on every filing it should (BUG-205): its latest original or
+    restatement, passing the checksum or not, and each NEW HOLDINGS amendment filed after it, all pass. When one
+    fails, the report stands on less than the filer filed (an earlier base, or without an amendment's rows). A
+    filing a later original or restatement supersedes doesn't count. False without an original or restatement."""
+    ordered = sorted(filings, key=_order)
+    bases = [i for i, f in enumerate(ordered) if not f.adds]
+    return bool(bases) and all(f.checksum_ok for f in ordered[bases[-1]:])
+
+
 def build_quarter(period: str, filings: Iterable[Filing], entries: Iterable[Entry],
                   tickers: Optional[Mapping[str, str]] = None, clock: Optional[str] = None) -> Quarter:
     """The guru's quarter for *period* from its filings (any filers and periods) and their entries; *tickers* maps a
-    CUSIP to its ticker (``cusip_map``). A NEW HOLDINGS amendment's rows that repeat its base's are left out, one for
-    one (``_repeats``). Incomplete when a filer's report doesn't stand, or a filer of the quarter before hasn't
-    reported and the deadline hasn't passed by *clock* (by default the latest of the *filings*' dates)."""
+    CUSIP to its ticker (``cusip_map``). A NEW HOLDINGS amendment's rows that repeat one of the rows its filer's
+    earlier standing filings (the base, and the amendments before it) gave the quarter are left out, one for one
+    (``_repeats``; BUG-205). Incomplete when a filer's report doesn't stand whole (``stands_whole``), or a filer of
+    the quarter before hasn't reported and the deadline hasn't passed by *clock* (by default the latest of the
+    *filings*' dates)."""
     tickers = tickers or {}
     filings = list(filings)
     if clock is None:
@@ -258,31 +274,32 @@ def build_quarter(period: str, filings: Iterable[Filing], entries: Iterable[Entr
     for filing in filings:
         if filing.period == period:
             by_filer.setdefault(filing.filer_cik, []).append(filing)
-    used: List[Tuple[Filing, Optional[Filing]]] = []  # each filing and, for a NEW HOLDINGS amendment, its base
+    used: List[Filing] = []  # each filer's base, then its NEW HOLDINGS amendments
     complete = True
     for filer in sorted(by_filer):
-        standing = standing_filings(by_filer[filer])
-        if standing is None:
+        if not stands_whole(by_filer[filer]):
             complete = False
-        else:
-            used += [(standing[0], None)] + [(amendment, standing[0]) for amendment in standing[1:]]
+        used += standing_filings(by_filer[filer]) or []
     awaited = {f.filer_cik for f in filings if f.period == previous_period(period)} - set(by_filer)
     if awaited and not deadline_passed(period, clock):  # a filer of the quarter before may still report
         complete = False
-    used.sort(key=lambda pair: _order(pair[0]))
-    rows: Dict[str, List[Entry]] = {f.accession: [] for f, _ in used}
+    used.sort(key=_order)
+    rows: Dict[str, List[Entry]] = {f.accession: [] for f in used}
     for entry in entries:
         if entry.accession in rows:
             rows[entry.accession].append(entry)
     for listed in rows.values():
         listed.sort(key=lambda e: e.row)
     positions: Dict[Key, Position] = {}
-    for filing, base in used:
-        repeated = Counter(_repeats(e) for e in rows[base.accession]) if base else Counter()
+    held: Dict[str, Counter] = {}  # per filer, the rows its filings so far gave the quarter (``_repeats``)
+    for filing in used:
+        so_far = held.setdefault(filing.filer_cik, Counter())
+        repeated = Counter(so_far) if filing.adds else Counter()  # each amendment matched afresh
         for entry in rows[filing.accession]:
-            if repeated[_repeats(entry)]:  # one of the base's rows, filed again
+            if repeated[_repeats(entry)]:  # one of the rows the quarter holds from this filer, filed again
                 repeated[_repeats(entry)] -= 1
                 continue
+            so_far[_repeats(entry)] += 1
             ticker = tickers.get(entry.cusip) if entry.cusip else None
             key = (ticker or entry.cusip, entry.put_call)
             position = positions.get(key)
@@ -298,8 +315,8 @@ def build_quarter(period: str, filings: Iterable[Filing], entries: Iterable[Entr
     for position in positions.values():
         position.weight = position.value_usd / total if total else None
     return Quarter(period=period, positions=positions, total_value=total, complete=complete,
-                   accessions=tuple(f.accession for f, _ in used),
-                   filed=max((f.filed for f, _ in used if f.filed), default=None))
+                   accessions=tuple(f.accession for f in used),
+                   filed=max((f.filed for f in used if f.filed), default=None))
 
 
 def build_quarters(filings: Iterable[Filing], entries: Iterable[Entry],

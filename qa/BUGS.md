@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 30 · NEEDS-USER 0 · Decided: 8 · Verified: 387
+**Open:** P0 0 · P1 0 · P2 0 · P3 28 · NEEDS-USER 0 · Decided: 8 · Verified: 389
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -1600,11 +1600,12 @@ Repro: `fundamentals.py`; the plan asks for 3/5/10 for all five series, and the 
 Expected: the CAGRs, or the cells labelled.   Actual: "—".
 
 ### BUG-195 [P3][PLAN] Altman Z'' is deferred to M5 without an M5 item
-Status: OPEN
-Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: | Regression test:
+Status: VERIFIED (iteration 271; board row added, Z'' itself TODO M5-7)
+Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: (this commit) | Regression test: none (plan board)
 Repro: the M2 spec defers Z'' for non-manufacturers until M5 stores the SIC code; nothing on the board says so. T, VZ and TMUS carry severe distress signs meanwhile (documented).
 Expected: an M5 task row for Z''.   Actual: only the spec mentions it.
 
+Fix (iteration 271, `qa/evidence/own205-investigation.txt`): qa/BUILD.md row M5-7 (TODO): Altman Z'' for non-manufacturers by the SIC ranges M5-2 now stores, its zones, the scores oracle's Altman gate, README, tests; the roadmap's M5 list names it. Not implemented.
 ### BUG-196 [P3][QA] The scores oracle reads the parsed tables, not raw companyfacts
 Status: OPEN
 Found: code review 16 (opus, a3c8a77..0356db8, and 707c06b), build M2-9 | Fixed: | Regression test:
@@ -1667,8 +1668,8 @@ Notes: BUG-190's fix kept `metrics_annual` as filed on purpose: the screener's m
 Fix (iteration 201, with BUG-193; the entry's 'or the cards saying why'): metrics_annual stays as filed; an empty ROIC or Debt/EBITDA card for the same fiscal year says 'no debt figure filed; the Quality section below reads it as none: <value>'.
 
 ### BUG-205 [P3][OWNERSHIP] Four edge cases of the CUSIP map and the gurus' quarters
-Status: OPEN
-Found: build iteration 37 (M3-5's worker report), build M3-5 | Fixed: | Regression test:
+Status: VERIFIED (iteration 271; items 1-3 fixed, item 4 superseded by BUG-212)
+Found: build iteration 37 (M3-5's worker report), build M3-5 | Fixed: (this commit) | Regression tests: tests/test_ownership_collect.py, test_ownership_portfolio.py, test_web_gurus.py; RED 6 failed, 181 passed on HEAD's src
 Repro / Actual:
 - A code later removed from `UNIVERSE_CUSIPS` keeps its 'universe' row in `cusip_map` and is never asked of OpenFIGI.
 - A NEW HOLDINGS amendment or a later restatement that fails the checksum leaves the quarter `complete`: only a filer without any standing base marks it incomplete.
@@ -1677,6 +1678,7 @@ Repro / Actual:
 Expected: the stale row re-asked; the quarter marked incomplete when any filing it should stand on fails; repeats matched against every earlier standing filing; the asterisk dropped from tickers.
 Notes: none of the four shows in today's data (0 checksum failures, no double amendments).
 
+Fix (iteration 271, `qa/evidence/own205-investigation.txt`, `qa/evidence/own205-verify-mine.txt`): (1) `map_cusips` asks OpenFIGI for a held CUSIP outside the universe whose row is a former 'universe' one (cache first; a failed request keeps the row). (2) `portfolio.stands_whole`: a quarter is incomplete unless the filer's latest original or restatement (passing or not) and every NEW HOLDINGS amendment after it pass; positions still from what passes. (3) An amendment's row is left out, one for one, when it repeats a row the filer's base and earlier amendments gave the quarter. (4) No change: since BUG-212 a ticker comes only from a US listing; the cached '*' tickers are Mexican listings and one note description, and the next --gurus run's re-read rewrites the 119 pre-BUG-212 rows (simulated offline). Real DB: 0 rows reach rules 1-3; all 34 gurus' 235 quarters byte-identical head vs fix. Two fixtures reshaped (a failing later 13F-HR now superseded; a repeating NEW HOLDINGS amendment). Mutants bug205 11/11, bug211 31/31, bug212 40/40 killed.
 ### BUG-206 [P3][OWNERSHIP] A joint Form 4 counts one buyer on the INS tab and every owner in the screener
 Status: VERIFIED (iteration 186)
 Found: build iteration 39 (M3-7's docs worker), build M3-7 | Fixed: (this commit) | Regression tests: tests/test_ownership_insiders.py, tests/test_web_insiders.py; 78 failing first
