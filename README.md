@@ -2422,17 +2422,24 @@ numbers SEC filings report:
   where the two lines make it up (Corpay's FY2022: $4.7B of notes beside $2.3B of current
   maturities, total debt $7.0B, not $9.4B).
 - **Totals with current debt.** A filer that tags no long-term debt figure the field reads before has
-  its total with the current maturities read (General Motors': $131.6B for FY2025) or its own total of all
-  its debt (Progressive's $6.9B). On a date where a current figure that total holds is tagged beside it,
+  its debt and lease obligations read, a total of LongTermDebt's kind, whose LongTermDebt under half of it is
+  a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), then its total with the current
+  maturities (General Motors': $131.6B for FY2025) or its own total of all its debt (Progressive's $6.9B).
+  On a date where a current figure that total holds is tagged beside it,
   which would count it twice, the total is read less the current part the same filing tags there: the
   maturities of the total with them (Kenvue's FY2024: $7.8B less $0.75B, $7.1B), the short-term debt and the
-  paper no short-term figure holds of the filer's own (Travelers' FY2025: $9.3B less $0.3B of current debt,
-  $9.0B), so total debt is the filer's own total. Where that filing tags no such part (a DebtCurrent alone
+  paper no short-term figure holds of the filer's own and of the debt and lease obligations (Travelers'
+  FY2025: $9.3B less $0.3B of current debt, $9.0B), so total debt is the filer's own total. Where that filing tags no such part (a DebtCurrent alone
   beside the total with maturities, as it can hold borrowings too) the total stays unread there.
   JPMorgan's long-term debt with its maturities is read beside its short-term borrowings, a line it
   doesn't hold. A 10-Q that tags neither (General Motors' since 2021) leaves its quarter without long-term
   debt, so the valuation history has no EV there. The as-of snapshots judge it by the filings known on
   each day: a total read whole when filed stays the year's until a later report tags current debt beside it.
+- **A note's figure re-tagged.** Where a later annual report re-tags an earlier one's LongTermDebt
+  figure as an instrument's carrying amount and tags its noncurrent debt on that date, the annual
+  record and the quarters read the later report's noncurrent figure (Chevron's FY2018: $28.7B, not a
+  note's $23.7B, which its FY2018 10-K tagged as LongTermDebt). The earlier report's vintage keeps its
+  own figure, and the as-of view reads the later report from its filing day.
 - **Short-term investments.** After the short-term investments and current marketable securities, a
   filer's current securities are read under the names other filers tag them (available-for-sale or
   held-to-maturity debt securities, other short-term investments: Oracle's, Pfizer's, NVIDIA's FY2026),
@@ -2452,6 +2459,12 @@ numbers SEC filings report:
   tag $31-77M as LongTermDebt beside notes payable of $1.6-2.0B. A later filing that repeats the
   part alone doesn't bring it back (Biogen's FY2015 $18.1M), but a filing's vintage reads no
   later filing's evidence.
+- **Noncurrent lines side by side.** Two noncurrent debt lines a filing tags on a date are read
+  together only where a total of its debt it tags there is those lines and the current debt that
+  total can hold, to the rounding, and no fewer of them (Dominion's FY2020 10-K: 2019's $29.0B of
+  long-term debt and $0.1B of other long-term debt beside $2.5B of maturities make up its $31.6B).
+  Without such a total the lines stay as filed, and the larger is read where the smaller is under
+  half of it (Salesforce's FY2014: its $1.05B of convertible notes; its $0.26B term loan is unread).
 - **Long-term debt in the 10-Qs.** A 10-Q that tags its long-term debt under a concept the field
   doesn't map is read where its year-end column shows the figure an annual report filed for that
   year end: Oracle's 10-Qs tag their notes as LongTermNotesAndLoans, its 10-Ks as

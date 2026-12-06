@@ -4175,3 +4175,13 @@ Result: BUG-406 VERIFIED. Also: the user decided BUG-330/331/255/374 (80d02c9).
 Gates: ruff clean; mypy clean (84 files); pytest 4761 passed, 2 skipped
 Commit: (this commit) fix(valuation): a reverse merger's acquirer count isn't paired with the other company's prices (BUG-406)
 Since review 44: 5 units -> code review 45 due.
+
+## Iteration 274: 2026-12-06: fix (BUG-330, -331, -255, the user's debt decisions)
+Picked: the debt3 worker; the user approved the measured moves (all three).
+Did: noncurrent lines a same-filing total proves are summed (D); DebtAndCapitalLeaseObligations read as a long-term-debt total less its current part (HST, F, PNC, SPG, MET...); a LongTermDebt a later 10-K re-tags as a note's carrying amount gives way (CVX FY2018). BUG-253: COP left (no signal).
+- RED: RED 31 failed, 23 passed on HEAD's src; GREEN. Mutants bug330 16/16 (+1 stale on the combined tree), bug331 8/8, bug255 8/8, requoted debt specs all killed
+- Moves: 0 medians, verdicts, owner-earnings verdicts, labels; historical values HST, KKR, ODFL within labels. New BUG-409 (HST FY2013-15), BUG-410 (F/PNC whole debt), BUG-411 (MET).
+Result: BUG-330, BUG-331, BUG-255 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4814 passed, 2 skipped; look-ahead 0 cells (worker)
+Commit: (this commit) fix(parser): debt lines a total proves are summed; DACLO as a total; a re-tagged LongTermDebt gives way (BUG-330, -331, -255)
+Since review 44: 6 units (review 45 next).

@@ -1655,7 +1655,8 @@ def test_a_figure_near_the_year_ends_isnt_its_line():
 @pytest.mark.parametrize("tag", [
     "SeniorNotesCurrent",  # GPC's 10-Qs: the notes due within the year, as large as the noncurrent ones
     "ShortTermBankLoansAndNotesPayable",  # short-term debt's own
-    "DebtAndCapitalLeaseObligations",  # the filer's debt and leases
+    # (DebtAndCapitalLeaseObligations, the filer's debt and leases, is long-term debt's own total since BUG-331:
+    # tests/test_debt_and_lease_obligations.py)
     "DebtInstrumentCarryingAmount",  # often one instrument's (BUG-125)
     "LongTermDebtFairValue",  # a note's fair value, at par at the year end
     "Goodwill",  # no debt at all
