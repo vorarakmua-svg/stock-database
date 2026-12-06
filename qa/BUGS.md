@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 8 · Verified: 394
+**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 12 · Verified: 394
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2206,17 +2206,19 @@ Expected: the counts in units (FY2009 shares 227,998,276; basic 227,845,000).   
 Fix (iteration 177, `qa/evidence/bug329-investigation.txt`): (1) share_scale's pass 3 makes shares outstanding follow a weighted count only if an EPS checked that count (pass 1 or pass 2); (2) a new pass 4 puts a filed count no EPS checked on the power of 1000 of the same field's nearest two neighbours on each side, only where at least two and more than half of them agree within x2, the result lands within x2 of their median, the count is over 10x off, and no other count of the period is within x2 of it (HIG's 2010 quarters); off for vintages (`neighbours=False`, so a filing's own view takes nothing from later filings); (3) `_restore_agreed_figures` puts back an earlier weighted count a later filing gives 1000 or 10^6 times smaller where the year's shares outstanding side with it (a larger later figure is left to the neighbour test: GRMN). Census over 504 filers: share counts only, annual 11 cells at 5 filers (HSY FY2009-11, BRK-B FY2009 basic 1.551T -> 1,551,174, CPAY FY2009 basic 33,802 -> 33.8M), quarterly 15 at 8 (FITB, HBAN, REGN, TER, C, BRO, TSCO, HSY), TTM 10, vintages 10 (NTRS, AMT, DLR, HST, FITB, HSY); each checked against its filing or other counts. On DB copies: EPS, per-share, metrics, scores and every valuation table unchanged. Look-ahead as at HEAD (COP FY2019-20, pass 2's own). Residuals: HSY's 2008-09 10-Qs give the Common class's count in thousands as basic (Q4 2009 941.9M; a class-count problem); TSCO Q1 2010's two weighted counts agree in thousands; the FY2011 10-K's own vintages keep its weighted counts in thousands (pass 4 off for vintages).
 
 ### BUG-330 [P3][VALID] Long-term debt reads one of two noncurrent lines a balance sheet shows without a total: CRM FY2014 $1.047B for $1.302B
-Status: OPEN
+Status: DECIDED (USER 2026-12-06)
 Found: iteration 172 (BUG-319's residual R1) | Fixed: | Regression test:
 Repro: CRM FY2014 term loan $255M + convertible notes $1,046.9M (head read $0.255B, BUG-319 the larger line); TMUS FY2019 LTDNC $10.958B beside $13.986B due to affiliates (DueToAffiliateNoncurrent), which its FY2020 10-K's LongTermDebt $24.969B holds; Carvana's and Ciena's quarters (2018-19, 2014).
 Expected: the lines together.   Actual: one line.
 
+Decision (USER 2026-12-06): option A: sum the noncurrent figures one filing tags on a date only where the filer's own evidence (a total they and the current debt make up) shows neither is a part of the other; census of all 502 first, moves shown to the user before applying (debt2-investigation section 3).
 ### BUG-331 [P3][VALID] HST's long-term debt reads its credit facility: FY2011-25 $0.33-1.58B for $3.8-5.8B
-Status: OPEN
+Status: DECIDED (USER 2026-12-06)
 Found: iteration 172 (BUG-319's residual R2) | Fixed: | Regression test:
 Repro: HST tags LongTermDebt on its credit facility; the balance sheet's debt (FY2024 $5.083B = senior notes $3.993B + facility $0.896B + mortgage $0.098B + other) is tagged only as DebtAndCapitalLeaseObligations / DebtInstrumentCarryingAmount, which long-term debt doesn't read (BUG-133's kind).
 Expected: the balance sheet's debt.   Actual: the facility.
 
+Decision (USER 2026-12-06): option A: read DebtAndCapitalLeaseObligations as a long-term-debt total of LongTermDebt's kind (a LongTermDebt under half of it a part), less the current part the same filing tags (Q23's rule); MEASURE FIRST, valuation moves to the user before applying.
 ### BUG-332 [P2][TTM] Since BUG-274 the year in progress keeps its 10-Qs' D&A on the old basis, so the latest TTM mixes two: SWK $440.1M for $496.3M
 Status: VERIFIED (iteration 174)
 Found: code review 28 (`qa/evidence/review28.txt`, Important 1; probes fail at HEAD) | Fixed: (this commit) | Regression test: tests/test_xbrl_parser.py::test_a_year_with_no_10k_yet_is_read_as_the_last_10k_was, guard ::test_a_year_with_no_10k_yet_stays_on_the_last_10ks_line_basis (`qa/evidence/bug332-investigation.txt`)
@@ -2533,11 +2535,12 @@ Expected: the stored sector class (as BUG-309's fallback) decides.   Actual: the
 Fix (iteration 222, `qa/evidence/bug358-investigation.txt`): BUG-309's stored-sector fallback runs in the SEC block before the parse when the company facts are present (the later copy removed), so a bank whose submissions request fails still skips MarketableSecurities. Also: a filer with facts but no annual record now takes its stored sector on such a run. Offline re-collection reads cached submissions, so 0 cells move; shown by the unit test only.
 
 ### BUG-374 [P3][DATA] 61 filers tag no operating income, so EBIT-based metrics are empty for them
-Status: OPEN (needs a policy: which EBIT definition to derive)
+Status: DECIDED (USER 2026-12-06)
 Found: split from BUG-203 (iteration 221) | Fixed: | Regression test:
 Repro: Q20's census: 61 filers have no OperatingIncomeLoss in any year; return on capital, EV/EBIT and the Magic Formula skip them.
 Expected: a stated EBIT derivation (e.g. pretax income + interest expense) or an explained N/A.   Actual: blank.
 
+Decision (USER 2026-12-06): derive EBIT = pretax income + interest expense where a filer tags no operating income, marked as derived in the data and the docs; MEASURE FIRST (Magic Formula, EV/EBIT, return on capital move), moves to the user before applying.
 ### BUG-375 [P3][DATA] AES, TXT and PCAR file debt only with segment dimensions, so no debt is read
 Status: OPEN
 Found: split from BUG-364 (iteration 221) | Fixed: | Regression test:
@@ -2789,11 +2792,12 @@ Expected: the current part as short-term debt.   Actual: total debt about twice 
 
 Fix (iteration 235, `qa/evidence/debt2-investigation.txt`): `_debt_current_totals_set_aside`, per filing: a DebtCurrent equal (within 0.05%; GOOGL FY2015 matches by chance at 0.16%) to the same filing's noncurrent long-term debt plus a current figure above zero it tags there is set aside. HIG FY2012 total debt 13.932 -> 7.126, FY2013 12.650 -> 6.544; IT FY2011-13 and CSCO 2011-01-29 likewise. DB: 0 medians, verdicts, historical values, labels; IT history fair value up to 1.38%. Look-ahead 0; as-of oracle 0 differences.
 ### BUG-255 [P3][VALID] CVX's FY2018 long-term debt is a note's LongTermDebt; the balance sheet's figure is only under an unmapped tag
-Status: OPEN
+Status: DECIDED (USER 2026-12-06)
 Found: iteration 104 (a BUG-141 residual, `qa/evidence/bug142-investigation.txt` section 5) | Fixed: | Regression test:
 Repro: CVX's 2018 10-K tags its balance sheet's $28.733B only as LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities (unmapped), so the per-filing set-aside can't see it and long_term_debt reads the note's LongTermDebt $23.730B: FY2018 total debt $29.46B against the balance sheet's $34.46B (-14.5%; +36% before BUG-142's fix).
 Expected: the balance sheet's long-term debt.   Actual: the note's narrower figure.
 
+Decision (USER 2026-12-06): option A: a later annual report's figure for a date under a noncurrent tag outranks an earlier report's LongTermDebt for the annual record (not the earlier vintage) only where the later report re-tags that LongTermDebt figure as DebtInstrumentCarryingAmount; census and look-ahead first.
 ### BUG-256 [P2][VALID] BUG-143's fix judges a filing's vintage by later filings: KO's FY2019 vintage loses the paper its own balance sheet shows apart
 Status: VERIFIED (iteration 109)
 Found: code review 20 (I-1), iteration 108; a regression of b49ee34 | Fixed: (this commit) | Regression tests: tests/test_xbrl_parser.py::test_the_first_10ks_vintage_keeps_the_paper_its_own_balance_sheet_shows, ::test_a_later_vintage_whose_borrowings_hold_the_paper_reads_none_outside_them, ::test_the_as_of_view_reads_each_10ks_debt_in_its_window (KO, HON, AEP, QCOM), ::test_a_held_paper_reads_zero_in_every_record, ::test_a_vintage_reads_no_10qs_figure_beside_its_paper, and review 20's M-3 guards in ::test_paper_no_short_term_total_holds_is_added (IFF FY2021, PH FY2023)
