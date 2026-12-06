@@ -64,6 +64,14 @@ RESTATED_SPLIT_TOLERANCE = 1.01
 #: dates a split by its ex-date, which can follow the first filing restated for it by days.
 RESTATED_SPLIT_SLACK_DAYS = 92
 
+#: A later 10-K's view of a fiscal year with its share count and revenue each moved by more than this factor, either
+#: way, from the view before it, and its net income not held as a split holds it, is another company's year: a reverse
+#: merger restates the years its accounting acquirer reports to that company's figures (KDP's FY2017: Dr Pepper
+#: Snapple's 182.8M shares, $1,076M and $6,690M, then Keurig's 790.5M, $378M and $4,269M). On the stored vintages only
+#: reverse mergers do (ECHO, JCI, KDP, TMUS: count and revenue each 1.45x or more); a restatement for discontinued
+#: operations holds the count, a split net income (``_predecessor_until``, BUG-263).
+PREDECESSOR_MOVE = 1.25
+
 #: A fiscal year ending less than this many days after the listing (the first price bar) is the listing's year
 #: or one before it: its weighted count leaves out the preferred stock that converted at the listing (PLTR's
 #: 577M in FY2019 against 1.92B after), so a seam from it into the public count folds, whatever EPS did (BUG-185).
@@ -117,7 +125,10 @@ class FYRecord:
     as reported). ``private_count`` marks a year that ended before the listing
     and that only a listing's jump put on the public count: the converted
     preferred that jump stands for can't be told from a merger around the
-    listing (BUG-188).
+    listing (BUG-188). ``predecessor`` marks a year before the first one a
+    reverse merger restated to its accounting acquirer's figures: the year is
+    the other company's, its shares and EPS too (KDP's FY2016, Dr Pepper
+    Snapple's, before Keurig's FY2017; ``_predecessor_until``, BUG-263).
 
     ``depreciation_amortization`` and ``capex`` are absolute dollar figures, not
     per-share, so they are never split-adjusted.
@@ -143,6 +154,7 @@ class FYRecord:
     split_factor: float = 1.0
     private_count: bool = False
     dividends_per_share: Optional[float] = None
+    predecessor: bool = False
 
     def eps(self) -> Optional[float]:
         """Diluted EPS as reported, else net income / shares."""
@@ -584,6 +596,39 @@ def split_history(conn: sqlite3.Connection, ticker: str) -> List[Tuple[str, floa
     return _with_restated_splits(declared, _restated_splits(vintages, declared))
 
 
+def _moved(ratio: float) -> bool:
+    """Whether a figure moved by *ratio* moved by more than PREDECESSOR_MOVE, either way, by magnitude."""
+    return abs(math.log(abs(ratio))) > math.log(PREDECESSOR_MOVE)
+
+
+def _predecessor_until(vintages: Sequence[Sequence]) -> Optional[int]:
+    """The first fiscal year a reverse merger restated to its accounting acquirer's figures, or None: the years before
+    it are the other company's (``FYRecord.predecessor``, BUG-263).
+
+    *vintages* are every filing's view of each fiscal year, as (fiscal_year, filed_date, weighted diluted count,
+    diluted EPS, net income, revenue). A view whose count (the weighted diluted count, else net income / EPS, as
+    ``_restated_splits`` reads it) and revenue each moved by more than PREDECESSOR_MOVE, either way, from the view
+    before it, its net income not held as a split holds it (``_net_income_held``, against the count's move), is another
+    company's year: DD's FY2017, restated for its 1:3 and the Dow and Corteva spin-offs (count 0.333x, revenue 0.19x,
+    net income 0.79x), is a split's. The filing that restated it reports the acquirer's years from the earliest it
+    restated (JCI's FY2016 10-K: FY2014-15, Johnson Controls' after Tyco's); of several such filings, the latest's. A
+    figure missing from either view decides nothing."""
+    by_year: Dict[int, List[Tuple[str, float, float, float]]] = {}
+    for fiscal_year, filed, weighted, eps, income, revenue in sorted(
+            (v for v in vintages if v[0] is not None and v[1]), key=lambda v: (int(v[0]), str(v[1])[:10])):
+        count = weighted if weighted else (income / eps if income and eps else None)
+        if count and count > 0 and income and revenue:
+            by_year.setdefault(int(fiscal_year), []).append((str(filed)[:10], count, income, revenue))
+    restated = [(later[0], fiscal_year) for fiscal_year, views in by_year.items()
+                for earlier, later in zip(views, views[1:])
+                if _moved(later[1] / earlier[1]) and _moved(later[3] / earlier[3])
+                and not _net_income_held(later[1] / earlier[1], earlier[2], later[2])]
+    if not restated:
+        return None
+    latest = max(filed for filed, _ in restated)
+    return min(fiscal_year for filed, fiscal_year in restated if filed == latest)
+
+
 def price_factor_after(day: str, events: Sequence[Tuple[str, float]], last_bar: str) -> float:
     """PF(d): the product of the factors in *events* that aren't share splits, dated in (*day*, *last_bar*].
 
@@ -891,6 +936,13 @@ def load_inputs(conn: sqlite3.Connection, ticker: str, max_years: int = _MAX_FY_
         pass
     # Yahoo's split history with the splits the filings record put in (BUG-262).
     splits = split_history(conn, ticker)
+    # The first year a reverse merger restated to its acquirer's figures: the years before it are the other company's.
+    try:
+        acquirer_from = _predecessor_until([tuple(v) for v in conn.execute(
+            "SELECT fiscal_year, filed_date, weighted_avg_shares_diluted, eps_diluted, net_income, revenue "
+            "FROM financials_annual_vintages WHERE ticker = ?", (ticker,)).fetchall()])
+    except sqlite3.OperationalError:  # a database from before the vintages were kept
+        acquirer_from = None
     records: List[FYRecord] = []
     shares_detect: List[Optional[float]] = []
     detect_filed: List[Optional[str]] = []
@@ -956,6 +1008,8 @@ def load_inputs(conn: sqlite3.Connection, ticker: str, max_years: int = _MAX_FY_
                                                    str(first_bar)[:10] if first_bar else None,
                                                    [r["net_income_to_common"] for r in fy_rows[-max_years:]],
                                                    detect_from_eps)
+    for rec in records:
+        rec.predecessor = acquirer_from is not None and rec.fiscal_year < acquirer_from
 
     # SELECT *: a database not yet migrated lacks the rate's date and source columns,
     # and the backfill reads it without migrating.

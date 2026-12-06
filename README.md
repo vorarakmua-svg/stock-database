@@ -617,7 +617,11 @@ Inputs:
   converted preferred, though (DELL's EMC in 2016), so a year that ended before the first price bar and that
   only the listing's jump folds has no per-share figures: APP, CRWD, DELL, PLTR and UBER lose their
   pre-listing years, and their CAGRs start after them. The listing's own year keeps the public count, as the
-  history's listing quarter does (BUG-188).
+  history's listing quarter does (BUG-188). Nor has a year before the first one a reverse merger restated to its
+  accounting acquirer's figures (a later 10-K's view of the year with its count and revenue each moved more than
+  1.25× and its net income not held as a split holds it): it is the other company's. KDP loses Dr Pepper Snapple's
+  FY2015-16 and ECHO EchoStar's FY2015-20 before DISH's, and their CAGRs start after them; the six models read
+  those years as before (BUG-263).
 - **Debt.** A year with no debt tagged and no interest expense is debt-free, outside banks and insurers (ISRG,
   ANET, PANW, PLTR and VRTX tag none): total debt 0, net debt less its cash and short-term investments, and
   ROIC on equity less cash, by `metrics_annual`'s formulas (it leaves all three empty for them). A year that

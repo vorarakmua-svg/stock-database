@@ -4134,3 +4134,14 @@ Result: BUG-265, BUG-266, BUG-298 VERIFIED; BUG-263 NEEDS-USER. The loop stops h
 Gates: ruff clean; mypy clean (84 files); pytest 4694 passed, 2 skipped
 Commit: (this commit) fix(parser): two splits between one pair of filings are no third split (BUG-265)
 Since review 44: 1 unit.
+
+## Iteration 270: 2026-12-06: fix (BUG-263 option A, ECHO as KDP)
+Picked: BUG-263, decided by the user on resume (option A; ECHO handled the same as KDP).
+Did: the scores oracle's predecessor rule first (own commit), then the rule in valuation inputs and the scores: a reverse merger's predecessor years keep their totals but lose their per-share figures in the scores.
+- RED: tests/test_predecessor_years.py errors on HEAD's src (imports the new rule; the worker's shimmed RED: 15 failed); GREEN. Mutants val3-b263 14/14 killed.
+- Measured (val3, on DB copies): 0 medians, verdicts, owner-earnings verdicts, labels; composites KDP 60->62, ECHO 22->15, small rank ripples.
+- Also: QA scratch and DB backups moved to D:\stockdb-qa and D:\stockdb-backups at the user's request; finished scratch folders deleted (54 GB -> 8.2 GB; scripts kept in tools\scripts-archive).
+Result: BUG-263 VERIFIED.
+Gates: ruff clean; mypy clean (84 files); pytest 4709 passed, 2 skipped
+Commit: (this commit) fix(scores): a reverse merger's predecessor years give the scores no per-share figures (BUG-263)
+Since review 44: 2 units.
