@@ -4235,3 +4235,13 @@ Result: BUG-407, BUG-408 VERIFIED. bug429 worker handed back options (KVUE label
 Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4859 passed, 2 skipped
 Commit: (this commit) fix(parser): cost of revenue filed in parts is summed; a first quarter's stray cost is caught (BUG-407, BUG-408)
 Since review 45: 3 units.
+
+## Iteration 281: 2026-12-07: fix (BUG-429, KVUE read under its stored CIK)
+Picked: the bug429 worker; the user chose option A (2026-12-07) after seeing KVUE's label move None -> near.
+Did: on a ticker-map miss the collection reads the SEC under the CIK the database stores for the ticker.
+- RED: RED on HEAD's src: 3 failed, 4 passed; GREEN. Mutants bug429 9/9 killed; covering bug309 2/2, bug358-359-373 8/8, bug232 25/25 (7 stale, stale at HEAD too)
+- Moves: KVUE label None -> near (the user's decision); 0 medians, verdicts, owner-earnings verdicts.
+Result: BUG-429 VERIFIED. The user also chose BUG-374 option A (applied next).
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4866 passed, 2 skipped
+Commit: (this commit) fix(fetch): a ticker the SEC's map no longer lists is read under its stored CIK (BUG-429)
+Since review 45: 4 units.

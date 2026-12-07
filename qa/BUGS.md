@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 33 · NEEDS-USER 1 · Decided: 8 · Verified: 406
+**Open:** P0 0 · P1 0 · P2 0 · P3 32 · NEEDS-USER 1 · Decided: 8 · Verified: 407
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2877,10 +2877,12 @@ Found: code review 45 (M3, `qa/evidence/review45.txt`) | Fixed: (this commit) | 
 Repro: 0 cases today. Expected: the README as the code.   Actual: unstated.
 Fix (iteration 278, `qa/evidence/rev45fix-investigation.txt`, `qa/evidence/rev45fix-verify-mine.txt`): README's reverse-merger bullet and two history_inputs.py comments say no acquirer trailing year is kept from the acquirer's first year on when no earlier trailing year has a count to compare.
 ### BUG-429 [P3][STORE] KVUE FY2024-25 long-term debt is empty in the stored DBs while the parser reads 7.055B / 7.071B from the cache
-Status: OPEN
-Found: code review 45 (O1, not traced, `qa/evidence/review45.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 281; option A at the user's decision 2026-12-07)
+Found: code review 45 (O1, not traced, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: tests/test_stored_cik.py (7 new); RED on HEAD's src: 3 failed, 4 passed
 Repro: empty on H.db, Fall.db and Bf.db; KVUE's live collection errors "CIK not found" (SEC's ticker map no longer lists Kenvue), so its stored SEC rows may predate Q23.
 Expected: the parser's figure stored, or the stale row explained.   Actual: empty.
+Cause: stale rows, no store or parse path drops the value. KVUE's SEC rows were last written 2026-10-25, a month before Q23; every collection since logs `CIK not found` (SEC's company_tickers.json no longer lists KVUE or CIK 1944048; the hand fallback covers BAC and PLD only), so the parse never ran. Options: A read under the CIK the database stores for the ticker on a map miss; A2 the universe CSV's cik column; B a hand entry; C leave. Decision (USER 2026-12-07): A.
+Fix (iteration 281, `qa/evidence/bug429-investigation.txt`, `qa/evidence/bug429-verify-mine.txt`): `SECHandler.fetch_all(ticker, cik=None)` reads a given CIK without the map, and a miss's error carries `cik_not_found`; `StockDataFetcher._stored_cik` (read-only `companies.cik`, digits only) is tried on such a miss, with the warning "SEC EDGAR: KVUE isn't in the SEC's ticker map: read under the CIK stored for it". The map's CIK always wins where it has one. Moves on DB copies (KVUE re-collected offline, engine over 502): 0 medians, verdicts, owner-earnings verdicts; KVUE label None -> near (historical value 19.45, price 19.31); KVUE LTD FY2024 7.055B, FY2025 7.071B; total debt FY2025 2.153 -> 8.524B; Piotroski 6 -> 7, composite None -> 60; 53 Magic Formula ranks move 1-2; 7 industry composites +-2. Residuals: KVUE's last price bar is 2026-10-30 (likely delisted after its acquisition, not verified offline; it is valued at a frozen price); the offline run stored KVUE incomplete for want of fresh submissions (a live run fetches them). Mutants bug429 9/9 killed; covering bug309 2/2, bug358-359-373 8/8, bug232 25/25 (7 stale, stale at HEAD too).
 ### BUG-430 [P3][VALID] A restated annual figure less the first-filed nine months makes a fourth quarter on two bases (CBRE Q4 2016, CRL Q4 2012, HPQ Q4 FY2014, INTU Q4 FY2011)
 Status: OPEN
 Found: the bug407 worker (iteration 280, BUG-408 residual) | Fixed: | Regression test:

@@ -349,7 +349,8 @@ python diagnose.py AAPL MSFT GOOGL
 - Company submissions and filings
 - The SEC's ticker map (`company_tickers.json`), which gives each ticker its CIK: cached for a week, then fetched
   again (a stale copy stands, with a warning, when the SEC can't be reached); a ticker the cached map lacks has it
-  fetched again once a run (BUG-235). Cached submissions carry the version of their shape and are fetched again when
+  fetched again once a run (BUG-235); one the map no longer lists (KVUE, after its acquisition) is read under the CIK
+  the database stores for it, with a warning, so its SEC rows are parsed again (BUG-429). Cached submissions carry the version of their shape and are fetched again when
   an earlier build wrote them (BUG-296), and such a file then doesn't date the run's SEC read (BUG-371)
 - Insider transactions (Form 4): each filing's XML for the last 3 years, parsed (see
   [SEC ownership](#sec-ownership-insiders-and-gurus))

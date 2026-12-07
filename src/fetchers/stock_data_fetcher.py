@@ -24,6 +24,7 @@ from ..parsers.share_scale import normalize_share_scale
 from ..parsers.ttm import compute_ttm
 from ..parsers.unmapped import detect_unmapped
 from ..parsers.xbrl_parser import XBRLParser, explain_no_annual_financials, explain_stale_annual_financials
+from ..universe.tickers import CIK_PATTERN
 from ..validation.integrity import (
     check_cashflow_reconciliation,
     check_dividend_completeness,
@@ -242,6 +243,13 @@ class StockDataFetcher:
         if include_sec:
             try:
                 sec_data = self.sec_handler.fetch_all(ticker)
+                # A ticker the SEC's map no longer lists (KVUE, acquired) is read under the CIK stored for it: else
+                # its SEC rows stay as an earlier build parsed them (BUG-429).
+                stored_cik = self._stored_cik(ticker) if sec_data.get("cik_not_found") else None
+                if stored_cik:
+                    sec_data = self.sec_handler.fetch_all(ticker, cik=stored_cik)
+                    stock.add_warning(f"SEC EDGAR: {ticker} isn't in the SEC's ticker map: read under the CIK stored "
+                                      f"for it ({sec_data.get('cik', stored_cik)})")
                 stock.merge_sec_data(sec_data)
                 # A finance SIC is a bank only if the companyfacts tag deposits (Q9). Without the facts (a failed
                 # request) the SIC alone says bank, and the last good collection's sector stands (BUG-309).
@@ -405,6 +413,22 @@ class StockDataFetcher:
         )
 
         return stock
+
+    def _stored_cik(self, ticker: str) -> Optional[str]:
+        """The CIK the database stores for *ticker*, read-only; None without a database, a row or a CIK of digits."""
+        path = Path(self.sqlite_store.db_path)
+        if not path.exists():
+            return None
+        try:
+            conn = sqlite3.connect(read_only_uri(path), uri=True)
+            try:
+                row = conn.execute("SELECT cik FROM companies WHERE ticker = ?", (ticker,)).fetchone()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return None
+        cik = str(row[0]).strip() if row and row[0] is not None else ""
+        return cik if CIK_PATTERN.fullmatch(cik) else None
 
     def _stored_sector(self, ticker: str) -> Optional[str]:
         """The sector already stored for *ticker*: the database's, else the JSON export's (read-only)."""

@@ -342,12 +342,15 @@ class SECHandler:
         except Exception as e:
             self.logger.debug(f"Cache write failed for {path}: {e}")
 
-    def fetch_all(self, ticker: str) -> Dict[str, Any]:
+    def fetch_all(self, ticker: str, cik: Optional[str] = None) -> Dict[str, Any]:
         """
         Fetch all available SEC data for a ticker.
 
         Args:
             ticker: Stock ticker symbol (e.g., 'AAPL')
+            cik: The CIK to read, the ticker map left unread; None: the map's for *ticker*. Without one there, the
+                data is an ``error`` with ``cik_not_found`` (the collection then tries the CIK stored for the
+                ticker, BUG-429)
 
         Returns:
             Dictionary containing all fetched SEC data, with ``missing_report`` when the companyfacts carry no fact of
@@ -361,22 +364,23 @@ class SECHandler:
         self._reading.cached = []
         asked = datetime.now()
         try:
-            data = self._fetch_all(ticker)
+            data = self._fetch_all(ticker, cik)
         finally:
             cached, self._reading.cached = self._reading.cached, None
         data["sec_read_at"] = min([asked] + [datetime.fromtimestamp(at) for at in cached]).isoformat()
         return data
 
-    def _fetch_all(self, ticker: str) -> Dict[str, Any]:
+    def _fetch_all(self, ticker: str, cik: Optional[str] = None) -> Dict[str, Any]:
         """``fetch_all``'s data but ``sec_read_at``."""
         self.logger.info(f"Fetching SEC EDGAR data for {ticker}")
 
         # Get CIK for ticker
-        cik = self.ticker_to_cik(ticker)
+        cik = str(cik).zfill(10) if cik else self.ticker_to_cik(ticker)
         if not cik:
             self.logger.warning(f"Could not find CIK for ticker {ticker}")
             return {
                 "error": f"CIK not found for ticker {ticker}",
+                "cik_not_found": True,
                 "fetched_at": datetime.now().isoformat(),
                 "source": "sec_edgar",
             }
