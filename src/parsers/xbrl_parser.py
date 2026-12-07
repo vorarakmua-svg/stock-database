@@ -187,8 +187,11 @@ def _stray_costs(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
     a figure is a stray or a part of the cost, the other is the cost within a tenth of what the year had by its 10-Q.
     A larger figure below the part is a part of a cost its filing tags in parts (SLB's cost of sales beside its cost
     of services), and stays with the tag order, as one cost figure alone does: a restatement may make a year's cost
-    less than the nine months first reported. A part is read from a filing whose figures for it agree, and none from
-    after the period's own filing, so no record reads a later filing's evidence."""
+    less than the nine months first reported. A first quarter has no part, so an earlier report of the period itself
+    stands in the same way (BUG-408): CBRE's 10-Q of 2017 tags `CostOfRevenue` of $12.4M for the first quarter of
+    2016 beside the cost of services of $2,013.6M its 10-Q of 2016 gave it alone, which made the second quarter its
+    six months less the stray ($4.255B). A part is read from a filing whose figures for it agree, and none from after
+    the period's own filing, so no record reads a later filing's evidence."""
     figures: Dict[Tuple[Any, Any, Any], Dict[str, float]] = defaultdict(dict)
     filed: Dict[Tuple[Any, Any, Any], str] = {}
     for tag in _FIELDS["cost_of_revenue"].tags:
@@ -196,21 +199,23 @@ def _stray_costs(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
             if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
                 figures[_fact_key(entry)].setdefault(tag, float(entry["val"]))
                 filed[_fact_key(entry)] = entry.get("filed") or ""
-    parts: Dict[Any, List[Tuple[str, str, float]]] = defaultdict(list)  # start -> [(end, filed, the one figure)]
+    parts: Dict[Any, List[Tuple[str, str, str, float]]] = defaultdict(list)  # start -> [(end, filed, accn, figure)]
     for (accn, start, end), by_tag in figures.items():
         values = list(by_tag.values())
         if all(_agree(value, values[0]) for value in values):
-            parts[start].append((end, filed[(accn, start, end)], values[0]))
+            parts[start].append((end, filed[(accn, start, end)], accn, values[0]))
     strays: Set[Tuple[str, str, Any]] = set()
     for key, by_tag in figures.items():
-        _, start, end = key
-        part = max((value for part_end, part_filed, value in parts.get(start, ())
-                    if part_end < end and part_filed <= filed[key]), default=None)
-        if part is None:
-            continue
-        stray = {tag for tag, value in by_tag.items() if value < _STRAY_COST_SHARE * part}
-        if stray and any(value >= part or _agree(value, part) for value in by_tag.values()):
-            strays.update(("cost_of_revenue", tag, key) for tag in stray)
+        own, start, end = key
+        for shorter in (True, False):  # a part of the period, then another report of the period itself (BUG-408)
+            part = max((value for part_end, part_filed, accn, value in parts.get(start, ())
+                        if (part_end < end if shorter else part_end == end and accn != own)
+                        and part_filed <= filed[key]), default=None)
+            if part is None:
+                continue
+            stray = {tag for tag, value in by_tag.items() if value < _STRAY_COST_SHARE * part}
+            if stray and any(value >= part or _agree(value, part) for value in by_tag.values()):
+                strays.update(("cost_of_revenue", tag, key) for tag in stray)
     return frozenset(strays)
 
 
@@ -393,6 +398,59 @@ def _noncontrolling_interest_derived(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     body = us_gaap.get(_NCI, {})
     units = body.get("units", {})
     return {**us_gaap, _NCI: {**body, "units": {**units, "USD": units.get("USD", []) + list(derived.values())}}}
+
+
+#: A cost of revenue filed in two parts, the cost of goods and the cost of services (``_cost_parts_summed``), and the
+#: revenue parts whose costs they are.
+_COST_PARTS = ("CostOfGoodsSold", "CostOfServices")
+_REVENUE_PARTS = ("SalesRevenueGoodsNet", "SalesRevenueServicesNet")
+#: The cost of revenue's whole, which a filing that tags it beside the parts gives as filed.
+_COST_WHOLES = ("CostOfRevenue", "CostOfGoodsAndServicesSold")
+
+
+def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+    """*us_gaap* with the cost of goods and the cost of services a filing tags for a period, beside no whole cost of
+    revenue (``_COST_WHOLES``), each made their sum where the filing's income statement shows them as its cost of
+    revenue: a revenue figure it tags for the period less its gross profit is the sum (within ``_AGREE``), or, where it
+    tags no gross profit, its goods and its services revenue make a revenue figure it tags (BUG-407). Read by the tag
+    order, the cost of goods alone was the cost of revenue: INTU's 10-K of 2015 tags a product cost of $139M beside a
+    service cost of $556M, its product and service revenue making its $4.192B (a gross margin of 96.7% for 83.4%); WM,
+    SLB, VZ, HAL, NOC, RTX and others likewise, until their filings of 2018 tag the whole. A gross profit that is
+    revenue less another figure leaves them as filed (AXON's 10-K of 2013: its cost of products sold, $47.0M, holds its
+    $3.9M of services), and so do parts beside revenue they don't make (DE's net sales and services beside its finance
+    income), whose costs needn't be the cost of revenue. One filing's figures alone, so each view reads each filing's
+    figure as summed or not, and no record reads a later filing's evidence."""
+    def tagged(tags: Iterable[str]) -> Dict[Tuple[Any, Any, Any], List[float]]:
+        figures: Dict[Tuple[Any, Any, Any], List[float]] = defaultdict(list)
+        for tag in tags:
+            for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+                if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
+                    figures[_fact_key(entry)].append(float(entry["val"]))
+        return figures
+
+    goods, services = (tagged((tag,)) for tag in _COST_PARTS)
+    wholes, gross = tagged(_COST_WHOLES), tagged(_FIELDS["gross_profit"].tags)
+    revenues = tagged(tag for tag in _FIELDS["revenue"].tags if tag not in _REVENUE_PARTS)
+    goods_revenue, services_revenue = (tagged((tag,)) for tag in _REVENUE_PARTS)
+    sums: Dict[Tuple[Any, Any, Any], float] = {}
+    for key in (goods.keys() & services.keys()) - wholes.keys():
+        total = goods[key][0] + services[key][0]
+        if key in gross:
+            shown = any(_agree(revenue - profit, total) for revenue in revenues.get(key, ()) for profit in gross[key])
+        else:
+            shown = any(_agree(part + other, revenue) for part in goods_revenue.get(key, ())
+                        for other in services_revenue.get(key, ()) for revenue in revenues.get(key, ()))
+        if shown:
+            sums[key] = total
+    if not sums:
+        return us_gaap
+    summed = dict(us_gaap)
+    for tag in _COST_PARTS:
+        units = us_gaap[tag]["units"]
+        summed[tag] = {**us_gaap[tag], "units": {**units, "USD": [
+            {**entry, "val": sums[_fact_key(entry)]} if _fact_key(entry) in sums else entry
+            for entry in units["USD"]]}}
+    return summed
 
 
 #: The direct cost lines an income statement can show beside its cost of revenue, each the cost of a part of its
@@ -1860,8 +1918,9 @@ def _debt_retagged_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, An
 
 def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None) -> Dict[str, Any]:
     """A filer's us-gaap facts as the extractions of *view* read them, in this order: its dollar filings' less the tags
-    its *sector* doesn't have read (``_sector_tags_set_aside``), with the direct cost lines a filing's income
-    statement shows beside its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
+    its *sector* doesn't have read (``_sector_tags_set_aside``), with the cost of goods and of services a filing's
+    income statement shows as its cost of revenue summed (``_cost_parts_summed``), the direct cost lines it shows beside
+    its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
     interests a filing gives only as the difference of its two equities (``_noncontrolling_interest_derived``), the
     balance-sheet-only tags on their balance sheets' dates, the noncurrent debt lines a total proves side by side
     summed (``_debt_lines_summed``), and long-term debt's on its filing's (where it tags its balance sheet,
@@ -1883,7 +1942,8 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_current_totals_set_aside(_net_outflows_as_paid(
         _cash_parts_set_aside(_cash_totals_set_aside(_debt_retagged_set_aside(_debt_on_balance_sheet_dates(
             _debt_lines_summed(_on_balance_sheet_dates(_noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
-                _dollar_filings(_sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))),
+                _cost_parts_summed(_dollar_filings(
+                    _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector)))))))),
             view)))))))
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(

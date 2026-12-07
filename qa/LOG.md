@@ -4225,3 +4225,13 @@ Did: measured the derivation over all 502; Magic Formula ranks move (314 -> 357 
 Result: BUG-374 NEEDS-USER (A / A2 / hold). The loop stops here at the user's request.
 Commit: (this commit) qa: BUG-374 measured, to the user
 Since review 45: 2 units.
+
+## Iteration 280: 2026-12-07: fix (BUG-407, BUG-408, cost of revenue in parts and a first-quarter stray)
+Picked: the user said "continue fix bug" (BUG-374 still with the user); branch qa/loop-3 off main c8a90a0. The bug407 worker (opus).
+Did: a cost of goods and a cost of services shown as the cost of revenue are summed (BUG-407); a first quarter's stray is measured against another report of the same period (BUG-408 Q1/Q2). New BUG-430 (Q4 on two bases).
+- RED: RED on HEAD's src: tests/test_cost_parts.py fails to import _cost_parts_summed (the worker's shimmed RED: 7 failed, 29 passed); GREEN. Mutants bug407 18/18 killed; covering specs rev44 (+2 requoted), vintage1, bug392, mc1-b397 (+requoted), valid2-b393 all killed (4 stale, stale at HEAD too)
+- Moves: 0 medians, verdicts, owner-earnings verdicts, labels, scores; gross_margin 102 annual cells FY2007-18.
+Result: BUG-407, BUG-408 VERIFIED. bug429 worker handed back options (KVUE label None -> near) -> to the user.
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4859 passed, 2 skipped
+Commit: (this commit) fix(parser): cost of revenue filed in parts is summed; a first quarter's stray cost is caught (BUG-407, BUG-408)
+Since review 45: 3 units.

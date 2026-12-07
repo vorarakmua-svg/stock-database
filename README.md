@@ -2662,8 +2662,19 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   to date), where its own filing tags another cost figure for the period that isn't below that part, is a stray and
   isn't read: SBAC's 10-Ks of 2012-13 tag `CostOfRevenue` of $0.19M for FY2009-12 beside their cost of revenues of
   $180.5-279.5M (its gross margin read about 100%), CBRE's $40M and $78M for FY2015-16 beside cost of services of
-  $7.08B and $9.12B (BUG-405). A larger figure is a part of a cost filed in parts (a product cost beside a service
+  $7.08B and $9.12B (BUG-405). A first quarter has no year to date before it, so an earlier report of the period
+  itself stands in for it: CBRE's 10-Q of 2017 tags $12.4M for its first quarter of 2016 beside the $2,013.6M its
+  10-Q of 2016 gave (BUG-408). A larger figure is a part of a cost filed in parts (a product cost beside a service
   cost) and stays with the tag order.
+- **Cost of revenue filed in parts.** Where a filing tags, for a period, a cost of goods (`CostOfGoodsSold`) and a
+  cost of services (`CostOfServices`) and no whole (`CostOfRevenue`, `CostOfGoodsAndServicesSold`), the cost of
+  revenue is their sum where its income statement shows them as its cost of revenue: its revenue less its gross
+  profit is the sum, or, with no gross profit tagged, its goods and services revenue make its revenue. Intuit's
+  FY2015 cost of revenue is its product and service costs, $0.695B, not the product cost alone ($0.139B, a gross
+  margin of 96.7%); Waste Management, Schlumberger, Verizon, Halliburton, Northrop Grumman and others likewise in
+  their filings before 2018 (BUG-407). A gross profit that is revenue less another figure leaves them as filed
+  (Axon's cost of products sold already holds its services), and so do parts beside revenue they don't make (Deere's
+  finance income, GE's, T-Mobile's other revenues): there the cost of goods is still read alone.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

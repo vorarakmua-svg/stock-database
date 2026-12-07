@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 34 · NEEDS-USER 1 · Decided: 8 · Verified: 404
+**Open:** P0 0 · P1 0 · P2 0 · P3 33 · NEEDS-USER 1 · Decided: 8 · Verified: 406
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2762,15 +2762,17 @@ Repro: KDP valuation_history 2017-11..2018-06 reads market caps of $71-96B and P
 Expected: count and price of one company per month.   Actual: two companies'.
 Fix (iteration 273, `qa/evidence/bug406-investigation.txt`, `qa/evidence/bug406-verify-mine.txt`): the bars are the other company's until the merger closes, the restated quarters carry the acquirer's count, and nothing checked that a month's count and price are one company's. No stored field gives the close day; the data bound it by the acquirer's first annual report (`inputs._acquirer_reports_from`: KDP 2019-02-28, ECHO 2024-02-29, JCI 2016-11-23, TMUS 2014-02-25). `load_history_inputs` sets `HistoryInputs.other_price_until` and marks a trailing year `acquirer_count` (the acquirer's fiscal years whose count moved over 1.25x from the other company's last); `compute_history` gives such a year no market cap, multiples, EV or historical value in months before that day, and says why. Cost: the months between the close and the first report go too (KDP 7, TMUS 9, ECHO 1). Decision (USER 2026-12-06): apply, with the history oracle's gap rule in its own commit. Moves on DB copies: 0 medians, verdicts, owner-earnings verdicts; KDP historical value 39.49 -> 39.23, label below -> near (ratio 0.897 -> 0.903; cutting at the true close gives near too); ECHO 55.38 -> 58.87 (far above); ECHO composite 15 -> 17.5, STLD 54 -> 52; 297 valuation_history rows (51 months lose their market cap). Residuals: trailing years mixing both companies' quarters on the predecessor's count (ECHO 2022-02..2023-01, a derived Q4; KDP 2017-02..07) are kept. Mutants bug406 20/20 and 15 covering specs all killed (stale as at HEAD).
 ### BUG-407 [P3][VALID] WM, SLB, INTU and VZ file their cost of revenue only in parts, with no whole tagged, so one part is read and gross margin reads high
-Status: OPEN
-Found: the rev44 worker (iteration 272, BUG-405's threshold census) | Fixed: | Regression test:
+Status: VERIFIED (iteration 280)
+Found: the rev44 worker (iteration 272, BUG-405's threshold census) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (16 new); RED on HEAD's src: tests/test_cost_parts.py fails to import _cost_parts_summed (the worker's shimmed RED: 7 failed, 29 passed)
 Repro: each tags a product cost beside a service cost (ratios of one part to the year-to-date whole 0.13-0.99) and no total; cost_of_revenue reads one part: INTU FY2015 0.139B of about 0.7B. BUG-405's stray rule rightly leaves them alone (a 0.1 bound).
 Expected: the parts summed where the statement shows them as the cost of revenue.   Actual: one part.
+Fix (iteration 280, `qa/evidence/bug407-investigation.txt`, `qa/evidence/bug407-verify-mine.txt`): `xbrl_parser._cost_parts_summed` (run in `_filer_facts` before the direct cost lines): where a filing tags CostOfGoodsSold and CostOfServices for a period and no whole (CostOfRevenue, CostOfGoodsAndServicesSold), both become their sum where that filing's own statement shows them as the cost of revenue: a revenue it tags less its gross profit agrees with the sum, or with no gross profit its goods and services revenue make a revenue it tags. Wider than filed: 25 filers. Census (504 filers): cost_of_revenue cells annual 120 at 19, quarterly 415, TTM 429, vintages 323, as-of 439; look-ahead 0. Moves on DB copies: 0 medians, verdicts, owner-earnings verdicts, historical values, labels, scores; metrics_annual gross_margin 102 cells (all FY2007-18; e.g. HAL 76-82% -> 5-25%, INTU 95-98% -> 81-87%, SLB FY2016-17 73-75% -> 12-13%). Residuals: parts left alone without proof in the filing (ECHO FY2008-16, HPE FY2013-18, TMUS FY2011-17, GE FY2009-10/2013, RTX FY2007-09, CRL FY2012); INTU's third line (amortization of acquired technology) leaves its sum ~4% short; 3 quarters turn negative from the ladder's basis mixing (CRL Q4 2012, HPQ Q4 FY2014, INTU Q4 FY2011), wrong at HEAD too (BUG-408's Q4 kind). Mutants bug407 18/18 killed; covering specs rev44 (+2 requoted), vintage1, bug392, mc1-b397 (+requoted), valid2-b393 all killed (4 stale, stale at HEAD too).
 ### BUG-408 [P3][VALID] CBRE's 2016 quarters mix bases: Q2 4.255B from an uncaught Q1 stray, Q4 6.900B from a restated year less an old-basis nine months
-Status: OPEN
-Found: the rev44 worker (iteration 272, BUG-405 residual) | Fixed: | Regression test:
+Status: VERIFIED (iteration 280)
+Found: the rev44 worker (iteration 272, BUG-405 residual) | Fixed: (this commit) | Regression tests: tests/test_stray_costs.py (+6); RED on HEAD's src: tests/test_cost_parts.py fails to import _cost_parts_summed (the worker's shimmed RED: 7 failed, 29 passed)
 Repro: after BUG-405, CBRE's Q1 2016 cost of revenue is still a 12.4M stray (no shorter period to compare), so Q2 2016 = H1 - Q1 reads 4.255B (was 0.027B); Q4 2016 = FY2016 (the 2019 10-K's restated 13.42B) - the 2016 10-Qs' nine months reads 6.900B (was 0). The ladder's existing basis mixing, not new.
 Expected: quarters on one basis, the Q1 stray not read.   Actual: as above.
+Fix (iteration 280, with BUG-407): `_stray_costs` also takes another filing's report of the same period, filed that day or before (not the filing's own accession), as the part a stray is measured against, so a first quarter is checked: CBRE Q1 2016 0.0124B -> 2.0136B, Q2 4.2554B -> 2.2542B. Q4 2016 is NOT fixed (6.900B: the 2019 10-K's restated FY2016 less the first-filed nine months; revenue's Q4 mixes the same way): a one-basis Q4 needs a ladder-wide rule for every flow field, filed as BUG-430. Mutants bug407 18/18 killed; covering specs rev44 (+2 requoted), vintage1, bug392, mc1-b397 (+requoted), valid2-b393 all killed (4 stale, stale at HEAD too).
 ### BUG-409 [P3][VALID] HST FY2013-15 long-term debt reads NotesPayable (the senior notes alone, 2.4-2.6B) after BUG-331
 Status: OPEN
 Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: | Regression test:
@@ -2879,6 +2881,11 @@ Status: OPEN
 Found: code review 45 (O1, not traced, `qa/evidence/review45.txt`) | Fixed: | Regression test:
 Repro: empty on H.db, Fall.db and Bf.db; KVUE's live collection errors "CIK not found" (SEC's ticker map no longer lists Kenvue), so its stored SEC rows may predate Q23.
 Expected: the parser's figure stored, or the stale row explained.   Actual: empty.
+### BUG-430 [P3][VALID] A restated annual figure less the first-filed nine months makes a fourth quarter on two bases (CBRE Q4 2016, CRL Q4 2012, HPQ Q4 FY2014, INTU Q4 FY2011)
+Status: OPEN
+Found: the bug407 worker (iteration 280, BUG-408 residual) | Fixed: | Regression test:
+Repro: CBRE Q4 2016 cost of revenue 6.900B = the 2019 10-K's restated FY2016 13.42B less the 2016 10-Qs' 6.52B nine months; revenue's Q4 2016 the same (8.121B). After BUG-407 CRL Q4 2012 -0.291B, HPQ Q4 FY2014 -17.772B, INTU Q4 FY2011 -0.013B (HEAD's values were wrong too).
+Expected: a fourth quarter from one basis (the year and the nine months from the same filing or vintage).   Actual: two bases.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

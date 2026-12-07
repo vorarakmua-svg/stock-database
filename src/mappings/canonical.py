@@ -104,7 +104,9 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         ("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"),
         description="Cost of revenue, with the direct cost lines (managed care's medical costs, a lessor's "
                     "direct costs of its leased property) its filing's total costs show beside it "
-                    "(xbrl_parser._cost_lines_in_cost_of_revenue).",
+                    "(xbrl_parser._cost_lines_in_cost_of_revenue); a cost of goods and a cost of services "
+                    "its filing's income statement shows as its cost of revenue, with no whole tagged, "
+                    "summed (xbrl_parser._cost_parts_summed).",
     ),
     CanonicalField(
         "gross_profit", "Gross Profit", INCOME, UNIT_USD, DURATION,
