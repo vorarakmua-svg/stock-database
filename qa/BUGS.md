@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 37 · NEEDS-USER 0 · Decided: 8 · Verified: 408
+**Open:** P0 0 · P1 0 · P2 1 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 408
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2920,6 +2920,12 @@ Status: OPEN
 Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: | Regression test:
 Repro: scores_oracle recomputes the Magic Formula ranks only from the stored inputs; BUG-374's 43 new ranks are checked by unit tests alone.
 Expected: an independent recompute of EBIT/EV and EBIT/(net working capital + net fixed assets).   Actual: none.
+### BUG-437 [P3][VAL] A delisted company is still valued and ranked at its last price (KVUE)
+Status: OPEN (decided)
+Found: the orchestrator (iteration 284; BUG-429's residual) | Fixed: | Regression test:
+Repro: Kimberly-Clark completed its acquisition of Kenvue on 2026-11-02 and KVUE stopped trading on the NYSE that day; KVUE's last price bar is 2026-10-30. The app values and ranks every stored company, so KVUE keeps a historical-value label, verdicts, scores and a Magic Formula rank at a frozen price; dropping it from a tickers file doesn't stop that, and nothing marks a company delisted.
+Expected: a company whose price stopped updating is marked delisted, not valued or ranked, its data kept.   Actual: valued at a frozen price.
+Decision (USER 2026-12-08): A, a delisted rule: a company whose latest price bar is older than 30 days is marked delisted and left out of valuations and ranks, its stored data kept; MEASURE FIRST (any company besides KVUE that the rule catches goes to the user). Later (C): refresh the S&P 500 list (python -m src.universe.sp500) when new members are next collected.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
