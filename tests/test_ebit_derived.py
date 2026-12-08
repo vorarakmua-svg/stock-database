@@ -94,11 +94,11 @@ def test_every_other_sector_derives(sector):
 
 def test_the_other_operating_income_metrics_stay_as_filed():
     # The decision names the Magic Formula's EBIT: NOPAT, ROIC, operating margin and interest coverage still read
-    # operating income, and EBITDA keeps its own fallback (net income + interest + taxes + D&A).
+    # operating income. EBITDA is the derived EBIT + D&A (BUG-433).
     m = CalculatedMetrics().calculate_all(NO_OI)
     assert m["nopat"] is None and m["roic"] is None
     assert m["operating_margin"] is None and m["interest_coverage"] is None
-    assert m["ebitda"] == pytest.approx(160.0 + 30.0 + 40.0 + 25.0)
+    assert m["ebitda"] == pytest.approx(200.0 + 30.0 + 25.0)
 
 
 def test_the_rule_is_per_year():

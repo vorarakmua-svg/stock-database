@@ -4302,3 +4302,13 @@ Result: BUG-436 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4941 passed, 2 skipped
 Commit: (this commit) qa(oracle): recompute the Magic Formula's EBIT, earnings yield and return on capital (BUG-436)
 Since review 46: 4 units.
+
+## Iteration 288: 2026-12-08: fix (BUG-433, EBITDA on EBIT's basis, the variant; code review 46)
+Picked: the bug433 worker (user decision: align, measure first; then the variant after the strict rule's measurement).
+Did: EBITDA = EBIT + D&A; the net-income fallback only where no operating or pretax income, named in ebitda_basis.
+- RED: 15 failed, 48 passed on HEAD's src; GREEN. Mutants bug433 13/13, bug374 23/23, bug436 15/15 killed.
+- Moves: 0 medians/verdicts; labels DOC, DVN, EMR, KKR; 4 stars; EBIT > EBITDA 93 -> 14. Applied at the user's standing OK.
+Result: BUG-433 VERIFIED; filed BUG-439 (negative stored D&A).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4959 passed, 2 skipped
+Commit: (this commit) fix(metrics): EBITDA on EBIT's basis; net-income fallback only without operating or pretax income (BUG-433)
+Since review 46: 5 units (review 47 due).

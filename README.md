@@ -753,7 +753,13 @@ any run re-ranks everyone.
   assets - cash - (current liabilities - short-term debt), counted as 0 when negative: a business its
   customers fund, as MA's, V's or BKNG's, ties up only its PP&E). EBIT is the year's operating income; a year
   that states none takes pretax income plus interest expense (GuruFocus's EBIT; an untagged interest counts as 0,
-  as the EPV's EBIT takes it), `metrics_annual`'s `ebit` by the rule its `ebit_basis` names (BUG-374). The rule is
+  as the EPV's EBIT takes it), `metrics_annual`'s `ebit` by the rule its `ebit_basis` names (BUG-374). Its `ebitda` is
+  that EBIT plus D&A, on the same basis (BUG-433: the fallback had started from net income to the parent, BX FY2025
+  EBIT 7,680M above EBITDA 4,787M), so EBIT exceeds it only where the stored D&A is negative (AES, KKR). A year with
+  neither operating nor pretax income has no EBIT, and its EBITDA keeps that fallback, net income + interest + taxes
+  + D&A, marked by `ebitda_basis` ("net income + interest + taxes + D&A; no operating or pretax income"; CASY,
+  NVR, PHM, PSX and several REITs' years); `ebitda_basis` is NULL where EBITDA is EBIT + D&A. No D&A, no EBITDA.
+  The rule is
   per year: of the 61 companies whose latest year tags no operating income in the 2026-11-20 data, 39 tag it in no
   year (XOM, CVX, LLY, MRK, PFE, IBM) and 22 did in earlier years (JNJ to FY2014, GE to FY2012, KLAC to FY2014, DE
   to FY2024). 55 of them file pretax income: 32 with an interest figure, 23 without one (JNJ, LLY, MRK, BMY, GE),

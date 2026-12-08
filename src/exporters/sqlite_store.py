@@ -54,9 +54,9 @@ _METRIC_COLUMNS = [
     "loss_ratio", "combined_ratio",
     "ffo", "affo", "ffo_per_share", "ffo_payout",
 ]
-# Text beside the ratios: how the year's EBIT was had, NULL for its filed operating income (BUG-374). Not a metric the
-# screener filters or charts.
-_METRIC_TEXT_COLUMNS = ["ebit_basis"]
+# Text beside the ratios: how the year's EBIT was had, NULL for its filed operating income (BUG-374); how its EBITDA
+# was had where it isn't EBIT + D&A, NULL otherwise (BUG-433). Not metrics the screener filters or charts.
+_METRIC_TEXT_COLUMNS = ["ebit_basis", "ebitda_basis"]
 
 # Point-in-time market/valuation columns for the snapshot table.
 _SNAPSHOT_COLUMNS = [

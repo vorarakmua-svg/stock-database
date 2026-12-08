@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 35 · NEEDS-USER 0 · Decided: 9 · Verified: 413
+**Open:** P0 0 · P1 0 · P2 0 · P3 35 · NEEDS-USER 0 · Decided: 9 · Verified: 414
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2903,11 +2903,14 @@ Repro: the proof that cost of revenue is filed in parts is decided per filing; a
 Expected: a period's cost of revenue summed wherever any filing proves its parts; no quarter mixes bases.   Actual: per-filing decision mixes summed and goods-only figures.
 Fix (iteration 285, `qa/evidence/bug432-investigation.txt`, `qa/evidence/bug432-verify-mine.txt`): a filing proven by its own statement is summed as before; one whose gross profit beside revenue shows otherwise stays as filed; any other reads the sum where a filing of the same day or earlier proved the same period (start, end) and the sums agree within 0.5% (no look-ahead; look-ahead 0 cells). Census (504 filers): 40 records at FISV, NOC, CRL; out-of-line quarters at the BUG-407 filers 79 (82276da) -> 63 (HEAD) -> 41. FISV Q1 2009-17 0.60-0.75B (was 0.13-0.18B); NOC Q1 2011 3.003 -> 5.355B; CRL FY2012 0.258 -> 0.737B, Q4 2012 -0.291 -> 0.189B (BUG-430's CRL case). Moves on DB copies: 0 medians, verdicts, model rows, owner-earnings verdicts, historical values, labels, indicators, Piotroski/Beneish/composites; gross margin CRL FY2012 77.18% -> 34.71%. Residual BUG-438. Mutants bug432 8/8, bug407-requoted 3/3 killed; bug407 15/15 (3 stale, requoted); look-ahead 0 cells.
 ### BUG-433 [P3][DATA] Derived EBIT above EBITDA in 88 years (EBIT from consolidated pretax, EBITDA fallback from the parent's net income)
-Status: OPEN
-Found: code review 46 (`qa/evidence/review46.txt`, Minor 1; BUG-374, 4540680) | Fixed: | Regression test:
+Status: VERIFIED (iteration 288; the variant, at the user's decision 2026-12-08)
+Found: code review 46 (`qa/evidence/review46.txt`, Minor 1; BUG-374, 4540680) | Fixed: (this commit) | Regression tests: tests/test_ebitda_basis.py (18 new), test_calculated_metrics.py, test_ebit_derived.py; RED on HEAD's src: 15 failed, 48 passed
 Repro: metrics_annual: BX latest year EBIT 7.68B vs EBITDA 4.79B; also KKR, IBKR, APO, ARES, DD, AES, VICI. The derived EBIT uses consolidated pretax income; EBITDA's fallback starts from net income to the parent (incl. discontinued operations). No Magic Formula rank moves. Options: align EBITDA's fallback (moves EBITDA: user's call, measure first) or document the two bases.
 Expected: EBIT and EBITDA on one basis, or the gap explained.   Actual: EBIT > EBITDA.
 Decision (USER 2026-12-08): align EBITDA's fallback to EBIT's basis (consolidated pretax income + interest + D&A, not net income to the parent); MEASURE FIRST, EV/EBITDA moves to the user before applying.
+Measured (iteration 288, `qa/evidence/bug433-investigation.txt`): the strict rule (EBITDA = EBIT + D&A only) lost EBITDA in 157 years at 26 tickers that state neither operating nor pretax income (REITs, PSX, PHM, NVR, CASY...) and moved 5 labels incl. PSX near -> far above.
+Decision (USER 2026-12-08, after the measurement): the variant: keep the net-income fallback only where a year states neither operating nor pretax income, marked as its own basis; re-measure. Applied at the user's standing OK (2026-12-08: "if you have question i will agree with your recommendation"; the orchestrator recommended applying).
+Fix (iteration 288, `qa/evidence/bug433-verify-mine.txt`): EBITDA = EBIT + D&A on ebit_and_basis's EBIT (operating income, else pretax + interest outside banks/insurers); where a year has neither operating nor pretax income, net income + interest + taxes + D&A, named in the new text column metrics_annual.ebitda_basis (157 years, 26 tickers, values as before). Moves on DB copies (502): EBIT > EBITDA years 93 -> 14 (all negative stored D&A: BUG-439); 0 EBITDA years lost, 1 gained (GPC FY2006); EBITDA moves in 704 years at 76 tickers (BX FY2025 4,787 -> 7,814M, KKR 3,162 -> 6,937M, IBKR 1,459 -> 4,832M); 0 medians, verdicts, model rows, owner-earnings verdicts, indicators; historical values 18 move, labels DOC below -> far below, DVN above -> near, EMR far above -> above, KKR below -> near; predictability stars BX 2.5 -> 2, IBKR 2.5 -> 3.5, JCI 1 -> 2.5, JNJ 3 -> 2.5; composites 23; snapshot EV/EBITDA at the next refresh 48 tickers (BX 31.2 -> 19.1, AES 15.8 -> 428.9 by its negative D&A). Mutants bug433 13/13, bug374 23/23, bug436 15/15 killed. Residuals BUG-439; IBKR/KKR EBITDA margins above 1.01.
 ### BUG-434 [P3][GATHER] The stored-CIK fallback warns "isn't in the SEC's ticker map" when the map couldn't be loaded at all
 Status: VERIFIED (iteration 286)
 Found: code review 46 (`qa/evidence/review46.txt`, Note 2; BUG-429, 067c731) | Fixed: (this commit) | Regression tests: tests/test_stored_cik.py (3 new); RED on HEAD's src: 2 failed
@@ -2939,6 +2942,11 @@ Status: OPEN
 Found: the bug432 worker (iteration 285; BUG-432 residual) | Fixed: | Regression test:
 Repro: RTX Q3/Q4 2008 (its 9M 2008 appears only in the 2009 10-Q), RTX Q2/Q4 2009 (H1/9M 2009 never proven), BKR Q2/Q3 2017 (its 2017 10-Q tags H1 2017's parts as 0; Q3 2017 cost 5.369B > revenue 5.301B), BKR Q2 2018 (no mapped revenue on its year-to-date keys). Option: sum a key the filing can't judge where the same or an earlier filing proves another period's two lines (fixes RTX 2009 only; not measured). Also out of line before BUG-407: GD Q4 2012, GE 2008-15, JCI, RVTY, TMUS Q4 2011. `qa/evidence/bug432-investigation.txt`.
 Expected: every quarter on one basis.   Actual: these quarters mix a summed and a goods-only figure.
+### BUG-439 [P3][DATA] A negative D&A is stored where the filing's net-of-accretion or sign-flipped tag outranks a positive one (AES, KKR, LLY FY2007...)
+Status: OPEN
+Found: the bug433 worker (iteration 288; BUG-433 residual) | Fixed: | Regression test:
+Repro: 22 annual years at 12 tickers store a negative depreciation_amortization: AES FY2022-25 DepreciationAmortizationAndAccretionNet -1,072..-1,457M beside DepreciationAndAmortization +1,072..+1,457M in the same 10-K; KKR FY2019/20/24/25 AccretionNet -34.5..-162.5M; LLY FY2007 DepreciationDepletionAndAmortization -1,047.9M (only tag); CSGP FY2009 -8.9M (Depreciation 7.6M); FFIV FY2008 -23.6M; GEN FY2008 -824.0M; GPC FY2007 -87.7M (DepreciationAndAmortization +87.7M); LUV FY2007 DepreciationAndAmortization -555.0M; no EBITDA effect: ALL FY2007-09, PRU FY2010, WRB FY2023-25, WTW FY2012. EBIT then exceeds EBITDA (14 years); AES's snapshot EV/EBITDA would read 428.9 at the next refresh (`qa/evidence/bug433-investigation.txt`, negative_da_H.txt).
+Expected: D&A as an add-back (positive), from a positive tag where the filing has one.   Actual: a negative figure.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
