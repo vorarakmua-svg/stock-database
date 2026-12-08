@@ -4321,3 +4321,12 @@ Result: BUG-081 part 1 VERIFIED; reviews 9 and 10's survivors remain (BUG-081 OP
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5005 passed, 2 skipped
 Commit: (this commit) test: hold code review 7's surviving mutants of the ADS and split rules (BUG-081 part 1)
 Since review 46: 5 units (review 47 running; test-only units not counted).
+
+## Iteration 290: 2026-12-08: code review 47 (scope 5819b92..bcf77f2: BUG-434/435, BUG-436, BUG-433)
+Picked: review 47 (5 units since review 46).
+Did: an opus reviewer, `qa/evidence/review47.txt`: 0 Critical, 0 Important, 4 Minor, 5 Notes; mutants 6/12 killed (2 real gaps folded into BUG-440, the rest equivalent).
+- Filed BUG-440 (quarterly summed-cost tag), BUG-441 (oracle ranked set), BUG-442 (scores_oracle ranks delisted), BUG-443 (docs).
+- Checked clean: the _summed mark doesn't leak; coverage prefix; BUG-434 flag lifecycle (a wording-only race with workers); EBITDA rule recomputed on V.db 9020/9020; every EBITDA consumer on one basis; ebitda_basis migration.
+Result: review 47 RECORDED.
+Commit: (this commit) qa: code review 47 (BUG-440..443)
+Since review 47: 0 units.

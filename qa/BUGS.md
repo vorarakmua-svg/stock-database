@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 35 · NEEDS-USER 0 · Decided: 9 · Verified: 414
+**Open:** P0 0 · P1 0 · P2 0 · P3 39 · NEEDS-USER 0 · Decided: 9 · Verified: 414
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2948,6 +2948,26 @@ Status: OPEN
 Found: the bug433 worker (iteration 288; BUG-433 residual) | Fixed: | Regression test:
 Repro: 22 annual years at 12 tickers store a negative depreciation_amortization: AES FY2022-25 DepreciationAmortizationAndAccretionNet -1,072..-1,457M beside DepreciationAndAmortization +1,072..+1,457M in the same 10-K; KKR FY2019/20/24/25 AccretionNet -34.5..-162.5M; LLY FY2007 DepreciationDepletionAndAmortization -1,047.9M (only tag); CSGP FY2009 -8.9M (Depreciation 7.6M); FFIV FY2008 -23.6M; GEN FY2008 -824.0M; GPC FY2007 -87.7M (DepreciationAndAmortization +87.7M); LUV FY2007 DepreciationAndAmortization -555.0M; no EBITDA effect: ALL FY2007-09, PRU FY2010, WRB FY2023-25, WTW FY2012. EBIT then exceeds EBITDA (14 years); AES's snapshot EV/EBITDA would read 428.9 at the next refresh (`qa/evidence/bug433-investigation.txt`, negative_da_H.txt).
 Expected: D&A as an add-back (positive), from a positive tag where the filing has one.   Actual: a negative figure.
+### BUG-440 [P3][DATA] A summed cost of revenue in a year's first quarter keeps tag CostOfGoodsSold (BUG-435 marks only annual periods)
+Status: OPEN
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 1; BUG-435, 0572241) | Fixed: | Regression test:
+Repro: _mark_summed_costs runs for the annual record and the vintages only (xbrl_parser.py ~2731, ~3515); extract_quarterly_financials' lone-rung first quarter takes the raw tag (~3302). Census (502): CRL, MTD, RTX, SLB, TMO, VZ at 2018-03-31, FISV 2019-03-31 (VZ 13.255B, summed, tagged CostOfGoodsSold). BUG-435's note "quarters already derived:ytd_diff" is wrong for these. Test gaps (review 47 Note): no test fails when _mark_summed_costs drops its end-date check or marks before _restore_agreed_figures/_read_together. Probe: review47 test_r47_m1.
+Expected: the quarter tagged derived:cost_parts_summed.   Actual: CostOfGoodsSold (values right).
+### BUG-441 [P3][QA] magic_formula_oracle takes the ranked set from the engine's own na_reasons, so it passes with nobody ranked
+Status: OPEN
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 2; BUG-436, aed4b2c) | Fixed: | Regression test:
+Repro: with DELISTED_DAYS = -1 (every company delisted) every gate passes: "agree 14/14; 0 ranked".
+Expected: the oracle recomputes the delisted set from price_bars (its own 30-day rule) and gates a minimum ranked count.   Actual: it trusts the stored set.
+### BUG-442 [P3][QA] scores_oracle ranks a delisted company (it ignores na_reasons["ranks"])
+Status: OPEN
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 3; BUG-437, 9baceb9) | Fixed: | Regression test:
+Repro: scores_oracle.py ~1172-1174; a stale-price company GONE fails the rank gate: "GONE magic_formula_rank: stored N/A oracle 1..1", "rank_strength stored N/A oracle 9". Real data will fail once a refresh puts KVUE past 30 days.
+Expected: delisted companies left out of the oracle's ranks, by its own rule.   Actual: ranked.
+### BUG-443 [P3][DOC] README says only the Magic Formula reads the derived EBIT, and doesn't say an old DB keeps its net-income EBITDA until re-collected
+Status: OPEN
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 4; BUG-433, bcf77f2) | Fixed: | Regression test:
+Repro: README.md ~2281 "Only the Magic Formula reads the derived EBIT" (EBITDA and all built on it now do); README ~2283-2284 and sqlite_store.py ~790 don't say an old DB keeps old-basis EBITDA with NULL ebitda_basis (read as "EBIT + D&A") until each ticker is collected again (H.db: 704 EBITDA values, 157 basis rows); the scores take stored EBITDA, so debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then. Also Note: a Yahoo-filled EBITDA carries basis None.
+Expected: the docs state it.   Actual: false/silent.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
