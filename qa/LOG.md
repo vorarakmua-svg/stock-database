@@ -4349,3 +4349,13 @@ Result: BUG-081 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5083 passed, 2 skipped
 Commit: (this commit) test: hold reviews 9 and 10's surviving mutants (BUG-081 part 2)
 Since review 47: 1 unit (test-only units not counted).
+
+## Iteration 293: 2026-12-09: fix (BUG-439, negative D&A)
+Picked: the bug439 worker (BUG-433 residual).
+Did: a negative D&A fact gives way to the next tag; a proven sign-flipped filing is read by magnitude.
+- RED: 13 failed on HEAD's src; GREEN. Mutants bug439 9/9; D&A specs killed (7 stale before). Look-ahead 0.
+- Moves: 0 medians/verdicts; KKR OE verdict cheap -> None, KKR label near -> below, AES star 1 -> 2.5; applied at the user's standing OK (orchestrator's recommendation).
+Result: BUG-439 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5096 passed, 2 skipped
+Commit: (this commit) fix(parser): a negative D&A gives way to the filing's positive figure; a proven flip is read by magnitude (BUG-439)
+Since review 47: 2 units.

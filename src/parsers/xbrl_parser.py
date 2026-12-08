@@ -1320,6 +1320,52 @@ def _span_at_least_a_year(key: Tuple[str, str, str]) -> bool:
     return (end - start).days >= _FULL_YEAR_MIN_DAYS
 
 
+def _below_zero(entry: Dict[str, Any]) -> bool:
+    return isinstance(entry.get("val"), (int, float)) and entry["val"] < 0
+
+
+def _da_signs_read(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
+    """*us_gaap* with D&A's figures below zero (``canonical.py``'s tags) set aside, or read by magnitude where the
+    filing is shown to have tagged them with the sign flipped (BUG-439).
+
+    D&A is an add-back, above zero. A figure below it is no D&A: a total net of accretion (AES's 10-K of 2026 tags
+    FY2025's DepreciationAmortizationAndAccretionNet -$1.457B beside its cash flow statement's
+    DepreciationAndAmortization $1.457B; KKR's, WRB's and ALL's, their discounts' accretion beyond their D&A), a line
+    negated beside the total (WTW's FY2012 -$79M, its depreciation, beside $138M), a net line (PRU's FY2010 -$104M):
+    set aside, so the period's next tag is read, and with none it has no D&A. A filing whose figures under a tag are
+    all below zero, where a later filing gives the tag at least one of them above zero, the same but for rounding, and
+    none of them below, tagged its D&A with the sign flipped; outside a vintage (its own filing's view) its figures
+    are read by magnitude: the first XBRL 10-Ks of LLY, LUV, FFIV, GEN, CSGP and GPC, whose next 10-Ks give the two
+    later years above zero, and their earliest year only there (LLY's FY2007 $1.048B). Only filings filed by then are
+    read."""
+    tags = [tag for tag in _FIELDS["depreciation_amortization"].tags
+            if any(_below_zero(e) for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []))]
+    if not tags:
+        return us_gaap
+    out = dict(us_gaap)
+    for tag in tags:
+        entries = us_gaap[tag]["units"]["USD"]
+        flipped: Set[str] = set()
+        if view != _VINTAGE_VIEW:
+            by_accn: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+            for e in entries:
+                if e.get("accn") and e.get("start") and isinstance(e.get("val"), (int, float)):
+                    by_accn[e["accn"]].append(e)
+            for accn, own in by_accn.items():
+                if not all(e["val"] < 0 for e in own):
+                    continue
+                filed = min(e.get("filed") or "" for e in own)
+                later = [(e, o) for e in own for o in entries if (o.get("filed") or "") > filed
+                         and (o.get("start"), o.get("end")) == (e["start"], e.get("end"))
+                         and isinstance(o.get("val"), (int, float))]
+                if any(_agree(o["val"], -e["val"]) for e, o in later) and not any(o["val"] < 0 for _, o in later):
+                    flipped.add(accn)
+        read = [e if not _below_zero(e) else {**e, "val": -e["val"]} for e in entries
+                if not _below_zero(e) or e.get("accn") in flipped]
+        out[tag] = {**us_gaap[tag], "units": {**us_gaap[tag]["units"], "USD": read}}
+    return out
+
+
 def _da_totals_displaced(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     """*us_gaap* less the D&A totals under a tag the filer's filings show to carry a part of its D&A (BUG-327).
 
@@ -1989,8 +2035,8 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
             view)))))))
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(
-        _current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined, held_by_totals)))),
-        view)
+        _da_signs_read(_current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined,
+                                              held_by_totals), view)))), view)
 
 
 #: The quarterly reports, whose balance sheets are a quarter's: a 10-K's year end is the annual record's.

@@ -359,7 +359,8 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # BUG-170, BUG-274). With no total, a line the filing shows to hold the depreciation and that amortization is
         # read as the D&A (WDAY's OtherDepreciationAndAmortization), and one it shows to be the amortization line
         # beside the depreciation is added to it (FLEX's; MTD's AmortizationOfDeferredCharges)
-        # (``xbrl_parser._da_other_lines``, BUG-276).
+        # (``xbrl_parser._da_other_lines``, BUG-276). A figure below zero is no D&A: set aside, or read by magnitude
+        # where a later filing shows its filing tagged the sign flipped (``xbrl_parser._da_signs_read``, BUG-439).
         ("DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
          "DepreciationAmortizationAndOther", "DepreciationAndAmortization", "Depreciation"),
         description="Depreciation and amortization: the filing's total, else its depreciation and its amortization of "

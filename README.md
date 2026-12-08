@@ -755,7 +755,7 @@ any run re-ranks everyone.
   that states none takes pretax income plus interest expense (GuruFocus's EBIT; an untagged interest counts as 0,
   as the EPV's EBIT takes it), `metrics_annual`'s `ebit` by the rule its `ebit_basis` names (BUG-374). Its `ebitda` is
   that EBIT plus D&A, on the same basis (BUG-433: the fallback had started from net income to the parent, BX FY2025
-  EBIT 7,680M above EBITDA 4,787M), so EBIT exceeds it only where the stored D&A is negative (AES, KKR). A year with
+  EBIT 7,680M above EBITDA 4,787M), so EBIT doesn't exceed it: a year's D&A is never below zero (BUG-439). A year with
   neither operating nor pretax income has no EBIT, and its EBITDA keeps that fallback, net income + interest + taxes
   + D&A, marked by `ebitda_basis` ("net income + interest + taxes + D&A; no operating or pretax income"; CASY,
   NVR, PHM, PSX and several REITs' years); `ebitda_basis` is NULL where EBITDA is EBIT + D&A (and in a year stored
@@ -2625,7 +2625,14 @@ numbers SEC filings report:
   a filing repeats a period's D&A as an earlier filing tagged it alone and tags a smaller figure
   beside it under a higher-ranked tag (UPS's 10-K of 2026: a note's rounded $2.8B/$3.0B/$3.0B of
   depreciation beside the cash flow statement's $3.37B/$3.61B/$3.75B); the D&A then enters under
-  the part's tag, and a year's 10-Qs are read so only together.
+  the part's tag, and a year's 10-Qs are read so only together. A figure below zero under a D&A
+  tag is no D&A (BUG-439): a total net of accretion (AES's FY2025 -$1.46B beside its cash flow
+  statement's $1.46B; KKR's, WRB's, Allstate's) or a negated line (WTW's FY2012) is set aside and
+  the period's next tag read, else it has none (KKR's FY2024-25, Prudential's FY2010). A filing
+  that tagged its D&A with the sign flipped, all its figures under the tag below zero where a later
+  filing gives one of them above zero and none below, is read by magnitude, once that later filing
+  is known and outside its own vintage (the first XBRL 10-Ks of Eli Lilly, Southwest, F5, Gen,
+  CoStar and Genuine Parts: Lilly's FY2007 $1.05B).
 - **Balance-sheet checkpoints** at every quarter-end (instant facts), full history.
 - **`fiscal_quarter`** (1–4, company calendar) and **`calendar_quarter`** (1–4, calendar)
   are both attached; `calendar_quarter` comes from the SEC frame (or SEC's rule where no
