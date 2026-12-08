@@ -16,10 +16,14 @@ Gates (each figure valued on both sides, or N/A on both); any that fails makes t
 - Beneish M and its eight variables within 0.5%; N/A for banks, insurers and REITs.
 - The Sloan ratio within 0.1 percentage points.
 - Predictability stars exactly, and each fitted series' R-squared within 0.01.
-- The five ranks, the composite and the Magic Formula rank, exactly, from the stored components.
+- The delisted companies (BUG-437), recomputed from price_bars by this oracle's own rule (below): exactly the companies
+  whose stored na_reasons["ranks"] sets them aside.
+- The five ranks, the composite and the Magic Formula rank, exactly, from the stored components, over the companies
+  this oracle doesn't count delisted; a delisted company has none (BUG-442).
 - The industry ranks (Milestone 5; docs/superpowers/specs/2026-10-25-universe-automation-design.md, "SIC codes and
   industries"), exactly, from companies.sic and the stored components: each company's industry group, its label and
-  size; the five industry ranks and the industry composite; and the same companies without any industry rank.
+  size; the five industry ranks and the industry composite; and the same companies without any industry rank. A
+  delisted company is in no group, count or percentile.
 - The companyfacts spot-check (BUG-196): every other gate reads financials_annual, the code's own parse, so a tag
   mapping error would be shared. PP&E, long-term debt and operating income of each company's FY t and t-1 are read
   from the SEC companyfacts in the collector's cache (offline; --companyfacts) with this oracle's own tag lists
@@ -77,18 +81,23 @@ Readings of the spec where it leaves a choice (each also noted where it's used):
 - Magic Formula: rank 1 is the highest earnings yield (return on capital), tied values share the best rank; the
   stored rank is the company's position when ordered by the sum of its two ranks (1 = lowest sum), and any
   order inside an exact tie of the sum is accepted, since the spec names no tie-break.
-- Industries: the groups are formed over the companies with a quality_scores row, a code being four ASCII digits
-  as stored (anything else is no code). A company's group is its 3-digit prefix when 10 or more of them share it,
-  else its 2-digit prefix when 10 or more do. A group's members are the companies whose group it is when 10 or more
-  of them (a 2-digit group's left-overs outside its 3-digit groups), else every one whose code starts with it (a
+- Delisted (BUG-437's rule, as its decision and src/valuation/listing.py's docstring state it): a company whose
+  latest price bar is more than DELISTED_DAYS (30) days before the market's day, the lower median of the companies'
+  latest price-bar days; a company without bars is never delisted and counts for nothing in the median. The
+  companies are those of the companies table (so not the ^GSPC benchmark). A delisted company is left out of every
+  ranking: the universe's and the sector's percentiles, the Magic Formula's and the industries'.
+- Industries: the groups are formed over the companies with a quality_scores row not delisted, a code being four ASCII
+  digits as stored (anything else is no code). A company's group is its 3-digit prefix when 10 or more of them share
+  it, else its 2-digit prefix when 10 or more do. A group's members are the companies whose group it is when 10 or
+  more of them (a 2-digit group's left-overs outside its 3-digit groups), else every one whose code starts with it (a
   2-digit group with fewer left over takes in its 3-digit groups' companies), so a group has 10 members or more
-  (BUG-238). Its label is "SIC <group>: " and the members' three most common descriptions as stored, by count, then
-  in string order, joined with "; " ("SIC <group>" without any), a 2-digit group with 3-digit groups formed in it
-  saying "SIC <group> (outside <them>)" or "SIC <group> (with <them>)" (in order, ", "-joined) as its members leave
-  them out or take them in; its size, the members. A component counts toward a company's industry rank when 10 or more
-  of its group's members have it (the percentile then among them, as above), and a rank needs two such components
-  (one for valuation and momentum), so a component left out doesn't count toward that minimum; the industry
-  composite is 10 x the mean of four or more industry ranks.
+  (BUG-238). Its label is "SIC <group>: " and the members' three most common descriptions as stored, by count, then in
+  string order, joined with "; " ("SIC <group>" without any), a 2-digit group with 3-digit groups formed in it saying
+  "SIC <group> (outside <them>)" or "SIC <group> (with <them>)" (in order, ", "-joined) as its members leave them out
+  or take them in; its size, the members. A component counts toward a company's industry rank when 10 or more of its
+  group's members have it (the percentile then among them, as above), and a rank needs two such components (one for
+  valuation and momentum), so a component left out doesn't count toward that minimum; the industry composite is 10 x
+  the mean of four or more industry ranks.
 
 Usage: python qa/oracle/scores_oracle.py --db PATH [--companyfacts DIR]
 """
@@ -143,6 +152,8 @@ NO_ALTMAN = FINANCIALS + ("reit", "utility")
 NO_BENEISH = FINANCIALS + ("reit",)
 NO_SLOAN = FINANCIALS  # BUG-197: accruals leave financials out, as Beneish does
 NO_MAGIC = FINANCIALS + ("utility", "reit")
+#: BUG-437's rule: a company whose latest price bar is more than this many days before the market's day is delisted.
+DELISTED_DAYS = 30
 
 #: The stored JSON's names (src/scores' layouts, read for the names only).
 PIOTROSKI_TESTS = ("roa_positive", "cfo_positive", "roa_up", "cfo_above_ni", "leverage_down", "current_ratio_up",
@@ -376,6 +387,13 @@ class Data:
             self.ps[(r["ticker"], int(r["fiscal_year"]))] = {k: r[k] for k in SERIES}
         self.signs = rows(db, "SELECT * FROM warning_signs ORDER BY ticker, code")
         self.tickers = sorted(set(self.sector) | set(self.qs))
+        latest: Dict[str, str] = {}
+        for t, day in db.execute("SELECT ticker, MAX(substr(date, 1, 10)) FROM price_bars GROUP BY ticker"):
+            if day and t in self.sector:  # the companies' bars, not the benchmark's
+                latest[t] = day
+        self.delisted, self.market_day = delisted_of(latest)
+        # The scored companies the rankings count (BUG-442).
+        self.ranked: Dict[str, Dict[str, Any]] = {t: q for t, q in self.qs.items() if t not in self.delisted}
 
     def stored_json(self, t: str, column: str) -> Dict[str, Any]:
         raw = (self.qs.get(t) or {}).get(column)
@@ -385,6 +403,18 @@ class Data:
         """Whether fiscal year *y* ends before the first price bar + 1 year (no bars or no year end: no)."""
         end, cutoff = self.period_end.get((t, y)), self.listed.get(t)
         return bool(end and cutoff and end < cutoff)
+
+
+def delisted_of(latest: Dict[str, str]) -> Tuple[Dict[str, str], Optional[str]]:
+    """From each company's latest price-bar day (YYYY-MM-DD): the delisted ones, each with its day, and the market's
+    day (the lower median of the days; None without any)."""
+    if not latest:
+        return {}, None
+    days = sorted(latest.values())
+    market = days[(len(days) - 1) // 2]
+    cutoff = date.fromisoformat(market)
+    return {t: day for t, day in sorted(latest.items())
+            if (cutoff - date.fromisoformat(day)).days > DELISTED_DAYS}, market
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1137,14 +1167,15 @@ def percentile(value: float, group: List[float], lower_better: bool, ties: str) 
 
 
 def oracle_ranks(d: Data, ties: str = "top") -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, list]]]:
-    """Every company's five ranks, composite and Magic Formula position range, from the stored components."""
-    comps = {t: json.loads(q.get("components") or "{}") for t, q in d.qs.items()}
-    sector = {t: d.sector.get(t, "general") for t in d.qs}
-    out: Dict[str, Dict[str, Any]] = {t: {} for t in d.qs}
+    """Every company's five ranks, composite and Magic Formula position range, from the stored components; a
+    delisted company's none, and it is in no other company's."""
+    comps = {t: json.loads(q.get("components") or "{}") for t, q in d.ranked.items()}
+    sector = {t: d.sector.get(t, "general") for t in d.ranked}
+    out: Dict[str, Dict[str, Any]] = {t: {} for t in d.ranked}
     detail: Dict[str, Dict[str, list]] = {t: {} for t in d.qs}
     for rank in RANKS:
         names = sorted({n for c in comps.values() for n in (c.get(rank) or {})})
-        pcts: Dict[str, List[Fraction]] = {t: [] for t in d.qs}
+        pcts: Dict[str, List[Fraction]] = {t: [] for t in d.ranked}
         for name in names:
             values = {t: float(c[rank][name]) for t, c in comps.items()
                       if (c.get(rank) or {}).get(name) is not None}
@@ -1159,33 +1190,50 @@ def oracle_ranks(d: Data, ties: str = "top") -> Tuple[Dict[str, Dict[str, Any]],
                 pcts[t].append(p)
                 detail[t].setdefault(rank, []).append((name, v, where, len(group), p))
         need = 1 if rank in ("valuation", "momentum") else 2  # a reading: those two have one component each
-        for t in d.qs:
+        for t in d.ranked:
             if len(pcts[t]) >= need:
                 mean = sum(pcts[t], Fraction(0)) / len(pcts[t])
                 out[t][f"rank_{rank}"] = max(1, math.ceil(10 * mean))
                 out[t][f"mean_{rank}"] = mean
             else:
                 out[t][f"rank_{rank}"] = None
-    for t in d.qs:
+    for t in d.ranked:
         given = [out[t][f"rank_{r}"] for r in RANKS if out[t][f"rank_{r}"] is not None]
         out[t]["composite_score"] = Fraction(10 * sum(given), len(given)) if len(given) >= MIN_RANKS else None
-    eligible = {t: (float(q["earnings_yield"]), float(q["return_on_capital"])) for t, q in d.qs.items()
+    eligible = {t: (float(q["earnings_yield"]), float(q["return_on_capital"])) for t, q in d.ranked.items()
                 if sector[t] not in NO_MAGIC and q.get("earnings_yield") is not None
                 and q.get("return_on_capital") is not None}
     ey = {t: 1 + sum(1 for u in eligible.values() if u[0] > v[0]) for t, v in eligible.items()}
     roc = {t: 1 + sum(1 for u in eligible.values() if u[1] > v[1]) for t, v in eligible.items()}
     total = {t: ey[t] + roc[t] for t in eligible}
-    for t in d.qs:
+    for t in d.ranked:
         if t in total:
             low = 1 + sum(1 for s in total.values() if s < total[t])
             high = sum(1 for s in total.values() if s <= total[t])
             out[t]["magic"] = (low, high, total[t], ey[t], roc[t])
         else:
             out[t]["magic"] = None
+    for t in d.qs:
+        if t not in d.ranked:  # delisted: in no ranking
+            out[t] = {**{f"rank_{r}": None for r in RANKS}, "composite_score": None, "magic": None}
     out["_ties"] = {"ey": len(eligible) - len({v[0] for v in eligible.values()}),
                     "roc": len(eligible) - len({v[1] for v in eligible.values()}),
                     "eligible": len(eligible)}
     return out, detail
+
+
+def check_delisted(d: Data, failures: List[str]) -> None:
+    print(f"== the delisted companies: latest price bar more than {DELISTED_DAYS} days before the market's day "
+          f"({d.market_day or 'none'}, the lower median of the companies' latest bar days)")
+    mine = {t for t in d.qs if t in d.delisted}
+    stored = {t for t in d.qs if "ranks" in d.stored_json(t, "na_reasons")}
+    gate("delisted companies (stored na_reasons['ranks'])", mine == stored,
+         f"oracle {len(mine)}, stored {len(stored)}"
+         + (", the same" if mine == stored else f"; only oracle: {', '.join(sorted(mine - stored)) or '-'}, only "
+            f"stored: {', '.join(sorted(stored - mine)) or '-'}"), failures)
+    for t in sorted(mine | stored):
+        print(f"    {t}: latest bar {d.delisted.get(t, 'within the window')}; stored "
+              f"{d.stored_json(t, 'na_reasons').get('ranks')!r}")
 
 
 def check_ranks(d: Data, failures: List[str]) -> Dict[str, Dict[str, Any]]:
@@ -1267,20 +1315,20 @@ def sic4(value: Any) -> Optional[str]:
 def oracle_industries(d: Data) -> Dict[str, Dict[str, Any]]:
     """Every scored company's industry group, label and size, and its five ranks and composite within the group, from
     companies.sic and the stored components: exact fractions, one company at a time."""
-    code = {t: sic4(d.sic.get(t)) for t in d.qs}
-    comps = {t: json.loads(q.get("components") or "{}") for t, q in d.qs.items()}
+    code = {t: sic4(d.sic.get(t)) for t in d.ranked}  # a delisted company is in no group (BUG-442)
+    comps = {t: json.loads(q.get("components") or "{}") for t, q in d.ranked.items()}
 
     def sharing(prefix: str) -> List[str]:
         return sorted(t for t, c in code.items() if c is not None and c[:len(prefix)] == prefix)
 
     group_of: Dict[str, Optional[str]] = {}
-    for t in sorted(d.qs):
+    for t in sorted(d.ranked):
         c = code[t]
         group_of[t] = None if c is None else next((p for p in (c[:3], c[:2]) if len(sharing(p)) >= MIN_INDUSTRY),
                                                   None)
     out: Dict[str, Dict[str, Any]] = {}
     for t in sorted(d.qs):
-        group = group_of[t]
+        group = group_of.get(t)
         if group is None:
             out[t] = {col: None for col in INDUSTRY_GROUP_COLUMNS + INDUSTRY_RANK_COLUMNS}
             continue
@@ -1387,11 +1435,11 @@ def check_industries(d: Data, failures: List[str]) -> None:
             groups.setdefault(o["industry_group"], []).append(t)
     for group in sorted(groups):
         first = ours[groups[group][0]]
-        members = sorted(t for t in d.qs if (sic4(d.sic.get(t)) or "").startswith(group))
+        members = sorted(t for t in d.ranked if (sic4(d.sic.get(t)) or "").startswith(group))
         print(f"    group {group}: {first['industry_size']} members, {len(groups[group])} ranked in it; "
               f"{first['industry_label']}; codes starting with it {', '.join(members)}")
-    no_code = sorted(t for t in d.qs if sic4(d.sic.get(t)) is None)
-    small = sorted(t for t in d.qs if t not in no_code and ours[t]["industry_group"] is None)
+    no_code = sorted(t for t in d.ranked if sic4(d.sic.get(t)) is None)
+    small = sorted(t for t in d.ranked if t not in no_code and ours[t]["industry_group"] is None)
     print(f"    without a group: {len(no_code) + len(small)} ({len(no_code)} without a code"
           + (f": {', '.join(no_code)}" if no_code else "") + f"; {len(small)} in an industry under {MIN_INDUSTRY}"
           + (f": {', '.join(f'{t} {d.sic.get(t)}' for t in small)}" if small else "") + ")")
@@ -1704,6 +1752,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     check_beneish(d, mine, failures)
     check_sloan(d, mine, failures)
     stars_of = check_predictability(d, mine, differ, failures)
+    check_delisted(d, failures)
     check_ranks(d, failures)
     check_industries(d, failures)
     check_companyfacts(d, os.path.normpath(args.companyfacts), failures)

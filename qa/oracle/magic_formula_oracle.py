@@ -14,8 +14,13 @@ Gates (each figure valued on both sides, or N/A on both); any that fails makes t
   operating income as filed.
 - The earnings yield and the return on capital of the scored year, each within RATIO_TOL (relative; the stored values
   are doubles of the same arithmetic, so any real difference is a different figure). Banks and insurers have neither.
+- The delisted companies (BUG-437), recomputed from price_bars by this oracle's own rule (below): exactly the
+  companies whose stored na_reasons["ranks"] sets them aside (BUG-441: the rank gate took that set from the stored
+  reasons, so a rank pass that set every company aside ranked nobody and passed).
 - The Magic Formula rank, exactly (any position inside a tie of the rank sums), from this oracle's own two ratios
-  over the companies it values, so a wrong input moves the ranks the gate sees.
+  over the companies it values and doesn't count delisted, so a wrong input moves the ranks the gate sees.
+- The ranked count: the stored Magic Formula ranks are at least MIN_RANKED_SHARE of the companies this oracle gives
+  both ratios outside banks, insurers, utilities and REITs (a floor, so a gate agreeing on N/A everywhere fails).
 
 Reported, not gated: the companies valued, N/A by reason, EBIT derived from pretax income, and the stored
 na_reasons["magic_formula"] of each N/A (a company N/A on both sides without a stored reason is listed).
@@ -37,8 +42,11 @@ the build's documented decision, BUG-191 / BUG-374, restated here, not read from
   (cash and equivalents only).
 - The rank: 1 is the highest earnings yield (return on capital), tied values share the best rank; the stored
   rank is the position when ordered by the sum of the two ranks (1 = lowest sum); any position inside an exact tie of
-  the sum is accepted. Banks, insurers, utilities and REITs are left out, and a company the rank pass set aside
-  (na_reasons["ranks"], BUG-437: delisted) is in no ranking.
+  the sum is accepted. Banks, insurers, utilities and REITs are left out, and so is a delisted company.
+- Delisted (BUG-437's rule, as its decision and src/valuation/listing.py's docstring state it): a company whose
+  latest price bar is more than DELISTED_DAYS (30) days before the market's day, the lower median of the companies'
+  latest price-bar days; a company without bars is never delisted and counts for nothing in the median. The
+  companies are those of the companies table (so not the ^GSPC benchmark).
 
 Usage: python qa/oracle/magic_formula_oracle.py --db PATH
 """
@@ -49,6 +57,7 @@ import json
 import sqlite3
 import sys
 from collections import Counter
+from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 Num = Optional[float]
@@ -57,6 +66,10 @@ Num = Optional[float]
 #: may be loosened to make a gate pass.
 RATIO_TOL = 1e-6  # relative, on the earnings yield and the return on capital
 EBIT_TOL = 1e-6  # relative, on EBIT
+#: BUG-437's rule: a company whose latest price bar is more than this many days before the market's day is delisted.
+DELISTED_DAYS = 30
+#: The floor of the ranked count, as a share of the companies this oracle gives both ratios outside NO_MAGIC (BUG-441).
+MIN_RANKED_SHARE = 0.5
 
 FINANCIALS = ("bank", "insurance")
 NO_MAGIC = FINANCIALS + ("utility", "reit")
@@ -182,6 +195,18 @@ def rank_ranges(values: Dict[str, Tuple[float, float]]) -> Tuple[Dict[str, Tuple
             len(values) - len({v[1] for v in values.values()}))
 
 
+def delisted_of(latest: Dict[str, str]) -> Tuple[Dict[str, str], Optional[str]]:
+    """From each company's latest price-bar day (YYYY-MM-DD): the delisted ones, each with its day, and the market's
+    day (the lower median of the days; None without any)."""
+    if not latest:
+        return {}, None
+    days = sorted(latest.values())
+    market = days[(len(days) - 1) // 2]
+    cutoff = date.fromisoformat(market)
+    return {t: day for t, day in sorted(latest.items())
+            if (cutoff - date.fromisoformat(day)).days > DELISTED_DAYS}, market
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Loading
 
@@ -216,6 +241,11 @@ class Data:
             db, "SELECT ticker, fiscal_year, earnings_yield, return_on_capital, magic_formula_rank, na_reasons "
             "FROM quality_scores")}
         self.tickers = sorted(self.qs)
+        latest: Dict[str, str] = {}
+        for t, day in db.execute("SELECT ticker, MAX(substr(date, 1, 10)) FROM price_bars GROUP BY ticker"):
+            if day and t in self.sector:  # the companies' bars, not the benchmark's
+                latest[t] = day
+        self.delisted, self.market_day = delisted_of(latest)
 
     def na_reasons(self, t: str) -> Dict[str, Any]:
         raw = (self.qs.get(t) or {}).get("na_reasons")
@@ -305,11 +335,25 @@ def check_ratios(d: Data, mine: Dict[str, Dict[str, Any]], failures: List[str]) 
             print(line)
 
 
+def check_delisted(d: Data, failures: List[str]) -> None:
+    print(f"== the delisted companies: latest price bar more than {DELISTED_DAYS} days before the market's day "
+          f"({d.market_day or 'none'}, the lower median of the companies' latest bar days)")
+    mine = {t for t in d.tickers if t in d.delisted}
+    stored = {t for t in d.tickers if "ranks" in d.na_reasons(t)}
+    gate("delisted companies (stored na_reasons['ranks'])", mine == stored,
+         f"oracle {len(mine)}, stored {len(stored)}"
+         + (", the same" if mine == stored else f"; only oracle: {', '.join(sorted(mine - stored)) or '-'}, only "
+            f"stored: {', '.join(sorted(stored - mine)) or '-'}"), failures)
+    for t in sorted(mine | stored):
+        print(f"    {t}: latest bar {d.delisted.get(t, 'within the window')}; stored "
+              f"{d.na_reasons(t).get('ranks')!r}")
+
+
 def check_rank(d: Data, mine: Dict[str, Dict[str, Any]], failures: List[str]) -> None:
     print("== the Magic Formula rank, from this oracle's own earnings yield and return on capital")
-    eligible = {t: (m["ey"], m["roc"]) for t, m in mine.items()
-                if d.sector.get(t, "general") not in NO_MAGIC and m["ey"] is not None and m["roc"] is not None
-                and "ranks" not in d.na_reasons(t)}
+    candidates = {t: (m["ey"], m["roc"]) for t, m in mine.items()
+                  if d.sector.get(t, "general") not in NO_MAGIC and m["ey"] is not None and m["roc"] is not None}
+    eligible = {t: v for t, v in candidates.items() if t not in d.delisted}
     ranges, ey_ties, roc_ties = rank_ranges(eligible)  # type: ignore[arg-type]
     checked = agreed = 0
     lines: List[str] = []
@@ -331,6 +375,11 @@ def check_rank(d: Data, mine: Dict[str, Dict[str, Any]], failures: List[str]) ->
          failures)
     for line in lines:
         print(line)
+    ranked = sum(1 for t in d.tickers if d.qs[t]["magic_formula_rank"] is not None)
+    gate(f"ranked count at least {MIN_RANKED_SHARE:.0%} of the companies with both ratios",
+         ranked > 0 and ranked >= MIN_RANKED_SHARE * len(candidates),
+         f"{ranked} stored ranks, {len(candidates)} companies with both ratios ({len(candidates) - len(eligible)} "
+         "of them delisted)", failures)
 
 
 def report(d: Data, mine: Dict[str, Dict[str, Any]]) -> None:
@@ -369,6 +418,7 @@ def run(db: sqlite3.Connection) -> List[str]:
     check_fiscal_year(d, failures)
     check_ebit(d, failures)
     check_ratios(d, mine, failures)
+    check_delisted(d, failures)
     check_rank(d, mine, failures)
     report(d, mine)
     return failures

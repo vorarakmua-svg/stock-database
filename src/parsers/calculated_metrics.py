@@ -28,7 +28,8 @@ EBIT_FROM_PRETAX_NO_INTEREST = "pretax income; no interest expense tagged, count
 EBIT_AS_FILED = (BANK, INSURANCE)
 #: ``ebitda_basis`` where a year states neither operating nor pretax income, so there is no EBIT, and EBITDA falls back
 #: to net income + interest + taxes + D&A (BUG-433's variant); NULL (None) where EBITDA is EBIT + D&A on the basis
-#: ``ebit_basis`` names, or there is none.
+#: ``ebit_basis`` names, or there is none, and beside Yahoo's trailing EBITDA where it fills the latest year's
+#: (``ebitda_source`` "yahoo"; not stored in metrics_annual).
 EBITDA_FROM_NET_INCOME = "net income + interest + taxes + D&A; no operating or pretax income"
 
 

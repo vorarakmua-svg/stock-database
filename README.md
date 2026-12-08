@@ -758,7 +758,8 @@ any run re-ranks everyone.
   EBIT 7,680M above EBITDA 4,787M), so EBIT exceeds it only where the stored D&A is negative (AES, KKR). A year with
   neither operating nor pretax income has no EBIT, and its EBITDA keeps that fallback, net income + interest + taxes
   + D&A, marked by `ebitda_basis` ("net income + interest + taxes + D&A; no operating or pretax income"; CASY,
-  NVR, PHM, PSX and several REITs' years); `ebitda_basis` is NULL where EBITDA is EBIT + D&A. No D&A, no EBITDA.
+  NVR, PHM, PSX and several REITs' years); `ebitda_basis` is NULL where EBITDA is EBIT + D&A (and in a year stored
+  before BUG-433, until its next collection: [Sector-aware metrics](#sector-aware-metrics), EBIT). No D&A, no EBITDA.
   The rule is
   per year: of the 61 companies whose latest year tags no operating income in the 2026-11-20 data, 39 tag it in no
   year (XOM, CVX, LLY, MRK, PFE, IBM) and 22 did in earlier years (JNJ to FY2014, GE to FY2012, KLAC to FY2014, DE
@@ -822,7 +823,9 @@ Where it shows:
   predictability stars, ROIC - WACC, the scores' debt / EBITDA) are on the page (BUG-201).
 
 Checked by `qa/oracle/scores_oracle.py`, which imports nothing from `src` and recomputes from the raw tables,
-with its own split basis (each year's count from its latest filing, times the declared splits after it). All 9
+with its own split basis (each year's count from its latest filing, times the declared splits after it) and its own
+reading of the delisted companies (BUG-437's rule from `price_bars`, gated against the stored `na_reasons["ranks"]`;
+they are in none of its rankings, BUG-442). All 9
 gates pass on the 127 companies (`qa/evidence/scores-m2-5-oracle.txt`): the fiscal year scored (127/127), the
 per-share series within 2% (6,630/6,630 values), the CAGRs within 0.5 points (1,367/1,367), each Piotroski
 test and F (1,397/1,397), Altman Z and its zone within 0.5% (127/127), Beneish M and its variables within 0.5%
@@ -831,7 +834,7 @@ ranks, composite and Magic Formula rank recomputed from the stored components (8
 company's first price bar plus a year (160 per-share values, 30 CAGRs) aren't compared: their basis is an
 approximation the filings don't state.
 
-`qa/oracle/magic_formula_oracle.py` (BUG-436; imports nothing from `src`) recomputes the Magic Formula's inputs, which `scores_oracle` takes as stored: each year's EBIT (operating income, else pretax income plus interest expense, a bank's stored N/A) and its basis against `metrics_annual`, then the latest year's earnings yield (EBIT / (market cap + total debt - cash - short-term investments)) and return on capital (EBIT / (net working capital without cash and short-term debt, floored at 0, + net PP&E)) within 1e-6, and the Magic Formula rank from its own two ratios, each failure naming the company. `tests/test_magic_formula_oracle.py` runs it over the engine's own output on a database holding each kind of year; breaking the EBIT, EV or capital rule in the code fails it.
+`qa/oracle/magic_formula_oracle.py` (BUG-436; imports nothing from `src`) recomputes the Magic Formula's inputs, which `scores_oracle` takes as stored: each year's EBIT (operating income, else pretax income plus interest expense, a bank's stored N/A) and its basis against `metrics_annual`, then the latest year's earnings yield (EBIT / (market cap + total debt - cash - short-term investments)) and return on capital (EBIT / (net working capital without cash and short-term debt, floored at 0, + net PP&E)) within 1e-6, and the Magic Formula rank from its own two ratios, each failure naming the company. `tests/test_magic_formula_oracle.py` runs it over the engine's own output on a database holding each kind of year; breaking the EBIT, EV or capital rule in the code fails it. It recomputes the delisted companies itself, from `price_bars` by BUG-437's rule (a latest bar more than 30 days before the lower median of the companies' latest bar days), gates them against the stored `na_reasons["ranks"]` and ranks without them, and fails when the stored ranks are fewer than half the companies it gives both ratios (BUG-441: it had taken the set-aside from the stored reasons, so a rank pass that set every company aside passed every gate).
 
 The oracle's first run found BUG-185: the fiscal years folded mergers, spin-off price factors and a swinging
 count as if they were splits (RTX, DELL, LIN, BX; BX's 10-year EPS CAGR read 1.51% against 14.04%). The 14
@@ -2278,11 +2281,15 @@ insurers, it is pretax income plus interest expense (an untagged interest counti
 `pretax income + interest expense` or `pretax income; no interest expense tagged, counted as 0` (NULL where the
 EBIT is the operating income as filed, or there is none). A bank's interest is the cost of its lending and an
 insurer's investment income part of its operations, so theirs is never derived (a bank's EBIT is suppressed, an
-insurer's is its operating income as filed). Only the Magic Formula reads the derived EBIT: NOPAT, ROIC, operating
-margin, interest coverage and the Altman Z stay on the operating income as filed (BUG-374). The quality scores apply
-the rule to the year's own figures, so on a database collected before it a valuation run
+insurer's is its operating income as filed). The Magic Formula and EBITDA (BUG-433: EBIT + D&A, so the EBITDA
+margin, debt/EBITDA, EV/EBITDA, EBITDA per share and its CAGRs and the predictability stars too) read the derived EBIT;
+NOPAT, ROIC, operating margin, interest coverage and the Altman Z stay on the operating income as filed (BUG-374). The
+quality scores apply the rule to the year's own figures, so on a database collected before it a valuation run
 (`python -m src.valuation.backfill`) ranks those companies; `metrics_annual.ebit` and `ebit_basis` fill at their next
-collection.
+collection. `ebitda` and `ebitda_basis` likewise: a year stored before BUG-433 keeps its former EBITDA (net income +
+interest + taxes + D&A where it stated no operating income) with a NULL basis, which reads as EBIT + D&A, until its
+company's next collection; the scores take the EBITDA as stored, so until then that company's debt/EBITDA and
+EBITDA-per-share CAGRs stay on the former basis.
 
 **Energy & utilities.** Both use the general operating-company schema. `operating_income` is
 **not a required field** for any sector — integrated oil & gas majors and other diversified
@@ -2718,7 +2725,9 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   filing of that day or before proved the same period's two lines and the sums agree, so a period reads one basis
   in every filing: Fiserv's second quarters were the summed half-year less a goods-only first quarter its 10-Ks
   repeated (cost 99% of revenue in Q2 2014; BUG-432). A summed figure's source tag is `derived:cost_parts_summed`
-  (not `CostOfGoodsSold`), and the coverage report counts it derived (BUG-435). With no such proof (Deere's finance income, GE's and T-Mobile's
+  (not `CostOfGoodsSold`), in the annual record, each filing's view and the quarters (a year's first quarter read
+  from its own summed 3-month figure, Verizon's Q1 2018; BUG-440), and the coverage report counts it derived
+  (BUG-435). With no such proof (Deere's finance income, GE's and T-Mobile's
   other revenues in most of their filings) the cost of goods is still read alone, and a quarter whose year-to-date
   periods aren't proven alike (RTX Q4 2008, Baker Hughes Q2 2018) can still difference two bases.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry

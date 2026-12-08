@@ -267,3 +267,38 @@ def test_a_figure_that_isnt_the_summed_facts_isnt_named_a_sum():
     _mark_summed_costs(us_gaap, [mine, other])
     assert mine["_source_tags"]["cost_of_revenue"] == SUMMED
     assert other["_source_tags"]["cost_of_revenue"] == "CostOfGoodsSold"
+
+
+def test_a_first_quarter_read_from_its_own_summed_figure_names_the_sum():
+    # BUG-440: a year with only its first 10-Q filed (VZ's 2018-03-31, 13.255B, and six others): the lone rung's
+    # 3-month figure is the summed cost (100M + 400M), and its tag said the cost of goods alone.
+    q1 = {"SalesRevenueNet": 1000.0e6, "SalesRevenueGoodsNet": 300.0e6, "SalesRevenueServicesNet": 700.0e6,
+          "CostOfGoodsSold": 100.0e6, "CostOfServices": 400.0e6}
+    facts = _facts(("2015-09-01", "10-K", _FY2015, _INTU), ("2015-11-20", "10-Q", ("2015-08-01", "2015-10-31"), q1))
+    facts["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [usd(5000.0e6, None, "2015-10-31", fy=2016, fp="Q1",
+                                                                  form="10-Q", filed="2015-11-20")]}}
+    quarter = XBRLParser().extract_quarterly_financials(facts)["2015-10-31"]
+    assert quarter["cost_of_revenue"] == pytest.approx(500.0e6)
+    assert quarter["_source_tags"]["cost_of_revenue"] == SUMMED
+
+
+def test_a_summed_fact_of_another_period_with_the_same_figure_names_no_sum():
+    # The same filing's summed fact for FY2015, 695M, doesn't name FY2016's 695M of the cost of goods a sum.
+    from src.parsers.xbrl_parser import _mark_summed_costs
+    us_gaap = _cost_parts_summed(_facts(("2015-09-01", "10-K", _FY2015, _INTU))["facts"]["us-gaap"])
+    later = {"period_end": "2016-07-31", "cost_of_revenue": 695.0e6,
+             "_source_tags": {"cost_of_revenue": "CostOfGoodsSold"}}
+    _mark_summed_costs(us_gaap, [later])
+    assert later["_source_tags"]["cost_of_revenue"] == "CostOfGoodsSold"
+
+
+def test_a_summed_figure_a_repair_puts_back_is_named_a_sum():
+    # The 10-K of 2016 tags FY2015's cost of goods alone at 1,000 times the 2015 10-K's sum (a scale error); the
+    # years around side with the sum, which is put back, and named a sum: marked after the repair, not before it.
+    year = _year(("2014-09-01", "10-K", ("2013-08-01", "2014-07-31"), {"CostOfGoodsSold": 600.0e6}),
+                 ("2015-09-01", "10-K", _FY2015, _INTU),
+                 ("2016-09-01", "10-K", _FY2015, {"CostOfGoodsSold": 695.0e9}),
+                 ("2016-09-01", "10-K", ("2015-08-01", "2016-07-31"), {"CostOfGoodsSold": 750.0e6}))
+    assert year["cost_of_revenue"] == pytest.approx(695.0e6)
+    assert [r["kind"] for r in year["_repairs"]] == ["scale x10^3"]
+    assert year["_source_tags"]["cost_of_revenue"] == SUMMED

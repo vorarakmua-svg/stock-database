@@ -242,3 +242,81 @@ def test_the_oracle_imports_nothing_from_src():
     text = (ROOT / "qa" / "oracle" / "magic_formula_oracle.py").read_text(encoding="utf-8")
     code = [ln for ln in text.splitlines() if ln.startswith(("import ", "from "))]
     assert not [ln for ln in code if "src" in ln.split()[1].split(".")[0:1]], code
+
+
+# ---------- BUG-441: the delisted set, recomputed, and a floor on the ranked count ----------
+
+def test_the_oracles_delisted_rule_is_more_than_30_days_before_the_lower_median_day():
+    # The lower median of four days is the second earliest, 2026-01-29: C and D, 31 days before the upper one, aren't
+    # delisted.
+    latest = {"A": "2026-03-01", "B": "2026-03-01", "C": "2026-01-29", "D": "2026-01-29"}
+    assert oracle.delisted_of(latest) == ({}, "2026-01-29")
+    gone, market = oracle.delisted_of({"A": "2026-01-30", "B": "2026-01-30", "C": "2026-01-30", "D": "2025-12-31",
+                                       "E": "2025-12-30"})
+    assert market == "2026-01-30" and gone == {"E": "2025-12-30"}  # 31 days before; D, 30 days before, isn't
+    assert oracle.delisted_of({}) == ({}, None)
+
+
+def test_every_gate_fails_where_the_rank_pass_sets_every_company_aside(tmp_path, capsys, monkeypatch):
+    # Review 47's probe: with every company counted delisted the engine ranks nobody, and the oracle passed.
+    from src.valuation import listing
+    monkeypatch.setattr(listing, "DELISTED_DAYS", -1)
+    path = _seed(tmp_path / "all_gone.db")
+    assert compute_and_store(path) == len(CASES)
+    failures, out = _run(path, capsys)
+    assert "delisted companies (stored na_reasons['ranks'])" in failures, out
+    assert "Magic Formula rank" in failures, out
+    assert any(f.startswith("ranked count") for f in failures), out
+    assert "oracle 0, stored 14" in out, out
+
+
+def _gone(tmp_path):
+    cases = {**CASES, "GONE": ("general", 500.0, {"operating_income": 400.0})}
+    path = _seed(tmp_path / "gone.db", cases, stale=("GONE",))
+    assert compute_and_store(path) == len(cases)
+    return path
+
+
+def test_a_stored_set_aside_that_isnt_the_oracles_delisted_set_fails_naming_the_company(tmp_path, capsys):
+    path = _gone(tmp_path)
+    db = sqlite3.connect(path)
+    db.execute("UPDATE quality_scores SET na_reasons = '{}' WHERE ticker = 'GONE'")
+    db.commit()
+    db.close()
+    failures, out = _run(path, capsys)
+    assert "delisted companies (stored na_reasons['ranks'])" in failures and "only oracle: GONE" in out, out
+
+
+def test_a_rank_set_aside_without_the_rule_fails(tmp_path, capsys):
+    path = _gone(tmp_path)
+    db = sqlite3.connect(path)
+    db.execute("UPDATE quality_scores SET na_reasons = '{\"ranks\": \"delisted\"}', magic_formula_rank = NULL "
+               "WHERE ticker = 'OPINC'")
+    db.commit()
+    db.close()
+    failures, out = _run(path, capsys)
+    assert "delisted companies (stored na_reasons['ranks'])" in failures and "only stored: OPINC" in out, out
+    assert "Magic Formula rank" in failures, out
+
+
+def test_a_ranked_count_under_the_floor_fails(stored, tmp_path, capsys):
+    copy = tmp_path / "unranked.db"
+    src, dst = sqlite3.connect(stored), sqlite3.connect(copy)
+    src.backup(dst)
+    src.close()
+    dst.execute("UPDATE quality_scores SET magic_formula_rank = NULL WHERE ticker NOT IN ('OPINC', 'DERIVED', "
+                "'NOINT')")
+    dst.commit()
+    dst.close()
+    failures, out = _run(copy, capsys)
+    assert any(f.startswith("ranked count") for f in failures), out
+    assert "3 stored ranks, 8 companies with both ratios" in out, out
+
+
+def test_the_benchmarks_bars_are_no_companys(tmp_path):
+    path = _seed(tmp_path / "bench.db")
+    db = sqlite3.connect(path)
+    db.execute("INSERT INTO price_bars (ticker, date, close) VALUES ('^GSPC', '2024-01-30', 4000.0)")
+    db.commit()
+    assert "^GSPC" not in oracle.Data(db).delisted
+    db.close()

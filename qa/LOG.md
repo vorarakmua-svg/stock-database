@@ -4330,3 +4330,13 @@ Did: an opus reviewer, `qa/evidence/review47.txt`: 0 Critical, 0 Important, 4 Mi
 Result: review 47 RECORDED.
 Commit: (this commit) qa: code review 47 (BUG-440..443)
 Since review 47: 0 units.
+
+## Iteration 291: 2026-12-09: fix (BUG-440..443, code review 47's Minors)
+Picked: the rev47fix worker.
+Did: quarterly summed-cost tag; both oracles recompute the delisted set and gate the ranked count; docs.
+- RED: 13 failed, 50 passed on HEAD's src; GREEN. Mutants bug440 5/5, bug441 9/9, bug442 8/8; covering bug435, bug432, bug436, bug437 killed.
+- Moves: 0 values, medians, verdicts, labels; 7 quarterly source_tags. Oracles on V.db pass (magic 7/7, scores 14/14).
+Result: BUG-440, 441, 442, 443 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5021 passed, 2 skipped
+Commit: (this commit) fix: tag a summed first-quarter cost; oracles recompute the delisted set (BUG-440..443)
+Since review 47: 1 unit.

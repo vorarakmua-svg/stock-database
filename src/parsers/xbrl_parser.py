@@ -478,8 +478,9 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
 def _mark_summed_costs(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
     """Name a cost of revenue ``_cost_parts_summed`` made the sum of two parts, in the period's ``_source_tags``
     (``_SUMMED_TAG``), where its figure is the one such a fact gives for the period's end (and the filing its
-    ``_source_filings`` names, where it names one): the tag alone said the cost of goods (BUG-435). Last, after every
-    step that reads the tag (a repair, ``_read_together``)."""
+    ``_source_filings`` names, where it names one): the tag alone said the cost of goods (BUG-435), in the annual
+    record, each filing's view and the quarters (a year's first quarter read from its own 3-month fact, BUG-440).
+    Last, after every step that reads the tag (a repair, ``_read_together``)."""
     for period in periods:
         tags, value = period.get("_source_tags") or {}, period.get("cost_of_revenue")
         tag = tags.get("cost_of_revenue")
@@ -2804,6 +2805,7 @@ class XBRLParser:
         if level is not None:
             self._instants_on_year_basis(periods, instants_filed, level)
         self._apply_quarter_calendar(periods, frames)
+        _mark_summed_costs(us_gaap, periods.values())  # a quarter read from its own summed figure (BUG-440)
 
         sorted_ends = sorted(periods.keys(), reverse=True)
         if quarters_back:

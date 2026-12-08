@@ -788,7 +788,9 @@ class SQLiteStore:
                                             **{c: "REAL" for c in _CANONICAL_COLUMNS}},
             "financials_annual_known": {c: "REAL" for c in _CANONICAL_COLUMNS},
             # The EBIT's basis (BUG-374): NULL in a year stored before the column, whose EBIT is its operating
-            # income, until the next collection.
+            # income, until the next collection. The EBITDA's (BUG-433) likewise: NULL in a year stored before it,
+            # whose EBITDA stays the former one (net income + interest + taxes + D&A where the year states no
+            # operating income), though NULL reads as EBIT + D&A, until the company's next collection.
             "metrics_annual": {**{c: "REAL" for c in _METRIC_COLUMNS},
                                **{c: "TEXT" for c in _METRIC_TEXT_COLUMNS}},
             "market_snapshots": {**{c: "REAL" for c in _SNAPSHOT_COLUMNS},

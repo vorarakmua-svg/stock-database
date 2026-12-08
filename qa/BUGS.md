@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 39 · NEEDS-USER 0 · Decided: 9 · Verified: 414
+**Open:** P0 0 · P1 0 · P2 0 · P3 35 · NEEDS-USER 0 · Decided: 9 · Verified: 418
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2923,7 +2923,7 @@ Status: VERIFIED (iteration 286)
 Found: code review 46 (`qa/evidence/review46.txt`, Note 3; BUG-407, 14447f5) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (6 new); RED on HEAD's src: 3 failed
 Repro: _source_tags names the goods tag alone and coverage.py counts the cell REPORTED.
 Expected: provenance says the figure is a sum of parts.   Actual: one tag, reported.
-Fix (iteration 286, `qa/evidence/bug434-investigation.txt`): a cost fact _cost_parts_summed made the sum of the two parts is marked, and at the end of the annual record and the vintages (after every step that looks the tag up) a period whose cost is that fact's figure gets source tag `derived:cost_parts_summed`; coverage counts any `derived...` tag derived. Census (504 filers): 0 values move; 121 annual cells (19 filers) and 324 vintage cells (20) change tag; quarters already `derived:ytd_diff`; latest-year coverage of cost_of_revenue unchanged (288 reported). DB copies: only source_tags text in financials_annual_known and _vintages; 0 medians, verdicts, labels, indicators. Mutants bug435 7/7, bug435-requoted407 2/2 killed; bug407 13/13 (5 stale: 3 before, 2 requoted), bug407-requoted 3/3, bug432 8/8.
+Fix (iteration 286, `qa/evidence/bug434-investigation.txt`): a cost fact _cost_parts_summed made the sum of the two parts is marked, and at the end of the annual record and the vintages (after every step that looks the tag up) a period whose cost is that fact's figure gets source tag `derived:cost_parts_summed`; coverage counts any `derived...` tag derived. Census (504 filers): 0 values move; 121 annual cells (19 filers) and 324 vintage cells (20) change tag; quarters already `derived:ytd_diff` except 7 lone-rung first quarters (BUG-440); latest-year coverage of cost_of_revenue unchanged (288 reported). DB copies: only source_tags text in financials_annual_known and _vintages; 0 medians, verdicts, labels, indicators. Mutants bug435 7/7, bug435-requoted407 2/2 killed; bug407 13/13 (5 stale: 3 before, 2 requoted), bug407-requoted 3/3, bug432 8/8.
 ### BUG-436 [P3][QA] No oracle recomputes earnings yield and return on capital from the financials
 Status: VERIFIED (iteration 287)
 Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: (this commit) | Regression tests: tests/test_magic_formula_oracle.py (14 new; a new QA tool, green on HEAD's src by design)
@@ -2949,25 +2949,29 @@ Found: the bug433 worker (iteration 288; BUG-433 residual) | Fixed: | Regression
 Repro: 22 annual years at 12 tickers store a negative depreciation_amortization: AES FY2022-25 DepreciationAmortizationAndAccretionNet -1,072..-1,457M beside DepreciationAndAmortization +1,072..+1,457M in the same 10-K; KKR FY2019/20/24/25 AccretionNet -34.5..-162.5M; LLY FY2007 DepreciationDepletionAndAmortization -1,047.9M (only tag); CSGP FY2009 -8.9M (Depreciation 7.6M); FFIV FY2008 -23.6M; GEN FY2008 -824.0M; GPC FY2007 -87.7M (DepreciationAndAmortization +87.7M); LUV FY2007 DepreciationAndAmortization -555.0M; no EBITDA effect: ALL FY2007-09, PRU FY2010, WRB FY2023-25, WTW FY2012. EBIT then exceeds EBITDA (14 years); AES's snapshot EV/EBITDA would read 428.9 at the next refresh (`qa/evidence/bug433-investigation.txt`, negative_da_H.txt).
 Expected: D&A as an add-back (positive), from a positive tag where the filing has one.   Actual: a negative figure.
 ### BUG-440 [P3][DATA] A summed cost of revenue in a year's first quarter keeps tag CostOfGoodsSold (BUG-435 marks only annual periods)
-Status: OPEN
-Found: code review 47 (`qa/evidence/review47.txt`, Minor 1; BUG-435, 0572241) | Fixed: | Regression test:
+Status: VERIFIED (iteration 291)
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 1; BUG-435, 0572241) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (3 new; RED on HEAD's src: 1 failed, the 2 mutant-killing tests pass)
 Repro: _mark_summed_costs runs for the annual record and the vintages only (xbrl_parser.py ~2731, ~3515); extract_quarterly_financials' lone-rung first quarter takes the raw tag (~3302). Census (502): CRL, MTD, RTX, SLB, TMO, VZ at 2018-03-31, FISV 2019-03-31 (VZ 13.255B, summed, tagged CostOfGoodsSold). BUG-435's note "quarters already derived:ytd_diff" is wrong for these. Test gaps (review 47 Note): no test fails when _mark_summed_costs drops its end-date check or marks before _restore_agreed_figures/_read_together. Probe: review47 test_r47_m1.
 Expected: the quarter tagged derived:cost_parts_summed.   Actual: CostOfGoodsSold (values right).
+Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): _mark_summed_costs also runs at the end of extract_quarterly_financials (end date and value decide; quarters carry no _source_filings). Census (502): 0 value moves; exactly 7 quarterly tags move to derived:cost_parts_summed (CRL, MTD, RTX, SLB, TMO, VZ 2018-03-31; FISV 2019-03-31). DB copies: only those 7 financials_quarterly source_tags; 0 medians, verdicts, labels, indicators. Look-ahead 0. Mutants bug440 5/5 (incl. review 47's end-date and marking-order survivors) killed; bug435 7/7, bug432 8/8.
 ### BUG-441 [P3][QA] magic_formula_oracle takes the ranked set from the engine's own na_reasons, so it passes with nobody ranked
-Status: OPEN
-Found: code review 47 (`qa/evidence/review47.txt`, Minor 2; BUG-436, aed4b2c) | Fixed: | Regression test:
+Status: VERIFIED (iteration 291)
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 2; BUG-436, aed4b2c) | Fixed: (this commit) | Regression tests: tests/test_magic_formula_oracle.py (6 new; RED 6/6)
 Repro: with DELISTED_DAYS = -1 (every company delisted) every gate passes: "agree 14/14; 0 ranked".
 Expected: the oracle recomputes the delisted set from price_bars (its own 30-day rule) and gates a minimum ranked count.   Actual: it trusts the stored set.
+Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): the oracle recomputes the delisted set from price_bars (companies only, lower-median market day, > 30 days; no bars never delisted), gates it against the stored na_reasons["ranks"], ranks by its own set, and gates the ranked count (> 0 and >= 50% of the companies it values outside banks, insurers, utilities, REITs). Real copy (V.db): 7/7 pass, 357 ranked of 357; KVUE what-if (bars cut, 35 days): 7/7, 356 ranked. Mutants bug441 9/9; bug436 15/15, bug437 19/19.
 ### BUG-442 [P3][QA] scores_oracle ranks a delisted company (it ignores na_reasons["ranks"])
-Status: OPEN
-Found: code review 47 (`qa/evidence/review47.txt`, Minor 3; BUG-437, 9baceb9) | Fixed: | Regression test:
+Status: VERIFIED (iteration 291)
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 3; BUG-437, 9baceb9) | Fixed: (this commit) | Regression tests: tests/test_scores_oracle_delisted.py (7 new; RED 6 failed, the src-independence test passes)
 Repro: scores_oracle.py ~1172-1174; a stale-price company GONE fails the rank gate: "GONE magic_formula_rank: stored N/A oracle 1..1", "rank_strength stored N/A oracle 9". Real data will fail once a refresh puts KVUE past 30 days.
 Expected: delisted companies left out of the oracle's ranks, by its own rule.   Actual: ranked.
+Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): scores_oracle applies the same delisted rule (its own copy, so each oracle stays standalone): delisted companies are out of the universe/sector percentiles, composite, Magic Formula, industry groups and ranks; the delisted set is gated. Real copy: 14/14 pass (13/13 at HEAD); KVUE what-if: HEAD 9/13 (ranks 3286/3514...), fix 14/14. Mutants bug442 8/8. Residual: the rule lives in two oracles and the app.
 ### BUG-443 [P3][DOC] README says only the Magic Formula reads the derived EBIT, and doesn't say an old DB keeps its net-income EBITDA until re-collected
-Status: OPEN
-Found: code review 47 (`qa/evidence/review47.txt`, Minor 4; BUG-433, bcf77f2) | Fixed: | Regression test:
+Status: VERIFIED (iteration 291)
+Found: code review 47 (`qa/evidence/review47.txt`, Minor 4; BUG-433, bcf77f2) | Fixed: (this commit) | Regression tests: none (docs and comments)
 Repro: README.md ~2281 "Only the Magic Formula reads the derived EBIT" (EBITDA and all built on it now do); README ~2283-2284 and sqlite_store.py ~790 don't say an old DB keeps old-basis EBITDA with NULL ebitda_basis (read as "EBIT + D&A") until each ticker is collected again (H.db: 704 EBITDA values, 157 basis rows); the scores take stored EBITDA, so debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then. Also Note: a Yahoo-filled EBITDA carries basis None.
 Expected: the docs state it.   Actual: false/silent.
+Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): README says the Magic Formula and EBITDA (and what is built on it) read the derived EBIT; a year stored before BUG-433 keeps its former EBITDA with NULL ebitda_basis until its company's next collection (debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then); sqlite_store migration and calculated_metrics comments (basis None beside a Yahoo-filled EBITDA); the oracle paragraphs describe the new gates.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
