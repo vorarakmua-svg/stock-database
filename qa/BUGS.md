@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 33 · NEEDS-USER 0 · Decided: 10 · Verified: 420
+**Open:** P0 0 · P1 0 · P2 0 · P3 31 · NEEDS-USER 0 · Decided: 11 · Verified: 422
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2778,20 +2778,23 @@ Repro: after BUG-405, CBRE's Q1 2016 cost of revenue is still a 12.4M stray (no 
 Expected: quarters on one basis, the Q1 stray not read.   Actual: as above.
 Fix (iteration 280, with BUG-407): `_stray_costs` also takes another filing's report of the same period, filed that day or before (not the filing's own accession), as the part a stray is measured against, so a first quarter is checked: CBRE Q1 2016 0.0124B -> 2.0136B, Q2 4.2554B -> 2.2542B. Q4 2016 is NOT fixed (6.900B: the 2019 10-K's restated FY2016 less the first-filed nine months; revenue's Q4 mixes the same way): a one-basis Q4 needs a ladder-wide rule for every flow field, filed as BUG-430. Mutants bug407 18/18 killed; covering specs rev44 (+2 requoted), vintage1, bug392, mc1-b397 (+requoted), valid2-b393 all killed (4 stale, stale at HEAD too).
 ### BUG-409 [P3][VALID] HST FY2013-15 long-term debt reads NotesPayable (the senior notes alone, 2.4-2.6B) after BUG-331
-Status: OPEN
-Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: | Regression test:
+Status: VERIFIED (iteration 294)
+Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: (this commit) | Regression tests: tests/test_notes_in_debt_and_leases.py (10 new; RED 6 failed); test_debt_and_lease_obligations.py's half-or-more case loses NotesPayable
 Repro: BUG-331 reads DebtAndCapitalLeaseObligations for HST FY2008-12 and FY2016-25 (3.6-5.9B); FY2013-15 rank NotesPayable first and read the senior notes only.
 Expected: HST's debt on one basis.   Actual: three years low.
+Fix (iteration 294, `qa/evidence/debt4-investigation.txt`, `qa/evidence/debt4-verify-mine.txt`): _PARTS_OF: NotesPayable at or below 95% of the DebtAndCapitalLeaseObligations the same filing tags beside it is a part, set aside (every other pair keeps BUG-319's 0.5; no read filer falls between 63% and 94.5%; a strict bound would move AFL 0.1-2.5%). HST FY2013-15 2.647/2.472/2.376B -> 4.759/3.957/3.867B and 7 quarters; debt/EBITDA FY2013-15 2.19/1.78/1.77 -> 3.94/2.85/2.89; valuation_history fair value up to +3.0%. 0 medians, verdicts, OE verdicts, labels, EPV, scores. Bound 95% accepted by the orchestrator (user's standing OK 2026-12-08). Residual: AFL's notes read without its lease line.
 ### BUG-410 [P3][VALID] Ford and PNC read their whole debt as long-term after BUG-331 (no current part tagged)
-Status: OPEN
+Status: WONTFIX (iteration 294; option A, orchestrator at the user's standing OK 2026-12-08)
 Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: | Regression test:
 Repro: F FY2008-17 99-154B (all debt, Ford Credit's included) and PNC FY2013-21 30.8-60.3B: DebtAndCapitalLeaseObligations less a current part neither tags; where it holds only the maturities the current part taken off may be wrong too.
 Expected: long-term debt less the current part the statements show.   Actual: the whole.
+Investigation (iteration 294, `qa/evidence/debt4-investigation.txt`, `qa/evidence/debt4-verify-mine.txt`): Ford FY2008-17 tags only DebtAndCapitalLeaseObligations (all debt incl. Ford Credit; its balance-sheet lines are extension concepts the companyfacts lack), no current figure, no maturity schedule; PNC is a bank with an unclassified balance sheet (its total is borrowed funds, the basis of its own LongTermDebt from FY2022). Total debt is right; only the long/short split can't be had. Options: A WONTFIX, document (0 moves); B set the total aside without a current figure (reverts HST, BUG-331's case); C next-twelve-months maturities as the current part (Ford has none); D a bank rule (PNC series inconsistent). Decision: A. Banks' EV-based valuations are suppressed, so PNC moves nothing.
 ### BUG-411 [P3][VALID] MET FY2013-20 long-term debt falls 0.005-1.455B after BUG-331: DebtAndCapitalLeaseObligations leaves out its consolidated securitization entities' debt
-Status: OPEN
-Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: | Regression test:
+Status: VERIFIED (iteration 294)
+Found: the debt3 worker (iteration 274, BUG-331 residual) | Fixed: (this commit) | Regression tests: tests/test_debt_and_leases_narrower.py (12 new; RED 7 failed)
 Repro: MET's DACLO excludes CSE debt the earlier LongTermDebt reading held; FY2012 gains 16.5B (none read before).
 Expected: MET's debt as its balance sheet totals it.   Actual: a narrower figure.
+Fix (iteration 294, `qa/evidence/debt4-investigation.txt`, `qa/evidence/debt4-verify-mine.txt`): _narrower_debt_and_leases (after Q23's subtraction): on a filing date tagging both, obligations read smaller than the long-term debt read are set aside there and, outside the vintage view, the same figure in any other filing on that date (earlier filings included); as-of from the filing's day. MET FY2013 17.198 -> 18.653B, FY2014 16.135 -> 16.286, FY2015 17.889 -> 18.023, FY2016 16.429 -> 16.441, FY2017-20 +0.005-0.006; total debt FY2013 17.373 -> 18.828. 0 valuation moves. Census: 100 records at HST and MET only. Mutants debt4 12/12, bug319-requoted-debt4 4/4; bug331, bug383, q23, q20-requoted-q23 killed (stale as at HEAD). Look-ahead 0. Residual: MET FY2012 (no long-term debt line tagged for it).
 ### BUG-412 [P3][VALID] Short-term debt: borrowings that may hold the maturities, nothing in the filings to say so (GEHC, BE FY2025, YUM 2016-09-03, PEP FY2010 vintage, AMAT FY2024)
 Status: OPEN
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
@@ -2975,6 +2978,11 @@ Found: code review 47 (`qa/evidence/review47.txt`, Minor 4; BUG-433, bcf77f2) | 
 Repro: README.md ~2281 "Only the Magic Formula reads the derived EBIT" (EBITDA and all built on it now do); README ~2283-2284 and sqlite_store.py ~790 don't say an old DB keeps old-basis EBITDA with NULL ebitda_basis (read as "EBIT + D&A") until each ticker is collected again (H.db: 704 EBITDA values, 157 basis rows); the scores take stored EBITDA, so debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then. Also Note: a Yahoo-filled EBITDA carries basis None.
 Expected: the docs state it.   Actual: false/silent.
 Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): README says the Magic Formula and EBITDA (and what is built on it) read the derived EBIT; a year stored before BUG-433 keeps its former EBITDA with NULL ebitda_basis until its company's next collection (debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then); sqlite_store migration and calculated_metrics comments (basis None beside a Yahoo-filled EBITDA); the oracle paragraphs describe the new gates.
+### BUG-444 [P3][VALID] Ford's FY2018-20 long-term debt reads a small piece (0.60/0.47/0.29B) and FY2021-25 nothing
+Status: OPEN
+Found: the debt4 worker (iteration 294; BUG-410's investigation, not measured) | Fixed: | Regression test:
+Repro: after FY2017 Ford stops tagging DebtAndCapitalLeaseObligations; the long-term debt read in FY2018-20 is a minor line, and FY2021-25 have none (`qa/evidence/debt4-investigation.txt`).
+Expected: Ford's debt, or an explained N/A.   Actual: a fraction of it, then nothing.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

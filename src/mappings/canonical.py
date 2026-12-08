@@ -271,13 +271,15 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # balance sheet doesn't show, or under half of another of its kind under a later tag, is a note's or a
         # part, not read (``xbrl_parser._debt_on_balance_sheet_dates``, ``_debt_parts_set_aside``; BUG-319).
         # Then the debt and lease obligations, a total of LongTermDebt's kind (HST's balance sheet's debt beside
-        # its facility's LongTermDebt), less its current part as the totals below (BUG-331).
+        # its facility's LongTermDebt and its senior notes' NotesPayable, 95% of it or less: BUG-409), less its
+        # current part as the totals below (BUG-331).
         # Last the totals with current debt of filers that tag no other (GM's
         # LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities, PGR's
         # DebtLongtermAndShorttermCombinedAmount); on a date beside the current debt they hold, which
         # they would count twice, less the current part the same filing tags there, and unread where it
         # tags none (KVUE's, TRV's; ``xbrl_parser._totals_beside_current_debt_set_aside``; BUG-203,
-        # BUG-364, Q23).
+        # BUG-364, Q23). The total with the maturities outranks debt and lease obligations its filing tags beside
+        # it where it is the larger as read (MET's, without its securitization entities' debt; BUG-411).
         ("LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations",
          "LongTermNotesPayable", "UnsecuredLongTermDebt", "ConvertibleLongTermNotesPayable",
          "NotesPayable", "DebtAndCapitalLeaseObligations",

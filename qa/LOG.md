@@ -4359,3 +4359,13 @@ Result: BUG-439 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5096 passed, 2 skipped
 Commit: (this commit) fix(parser): a negative D&A gives way to the filing's positive figure; a proven flip is read by magnitude (BUG-439)
 Since review 47: 2 units.
+
+## Iteration 294: 2026-12-09: fix (BUG-409, BUG-411 debt totals; BUG-410 WONTFIX)
+Picked: the debt4 worker (BUG-331's residuals).
+Did: HST's senior notes set aside beside the obligations total; MET's narrower obligations set aside beside its long-term debt line.
+- RED: 13 failed, 22 passed on HEAD's src; GREEN. Mutants debt4 12/12, bug319-requoted-debt4 4/4; covering specs killed. Look-ahead 0.
+- Moves: 0 medians, verdicts, labels, scores; HST/MET debt and valuation_history EV. BUG-410 WONTFIX (A); filed BUG-444 (Ford FY2018-25).
+Result: BUG-409, BUG-411 VERIFIED; BUG-410 WONTFIX.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5115 passed, 2 skipped
+Commit: (this commit) fix(parser): HST's notes and MET's narrower obligations give way to the balance sheet's debt (BUG-409, BUG-411)
+Since review 47: 3 units.

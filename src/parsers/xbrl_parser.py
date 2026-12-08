@@ -792,6 +792,11 @@ def _noncurrent_debt(us_gaap: Dict[str, Any], tags: Tuple[str, ...] = _DEBT_NONC
 _DEBT_KINDS = (("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT,
                (_DEBT_TOTAL, "NotesPayable", "DebtAndCapitalLeaseObligations"))
 _PART = 0.5
+#: Notes payable are a part of the debt and lease obligations beside them where they fall short of them by more than
+#: a lease line: HST's FY2014-15 10-Ks tag NotesPayable on their senior notes ($2.376B for FY2015) beside the balance
+#: sheet's debt with the credit facility and the mortgages ($4.017B), over half of it; AFL's notes are its $7.402B
+#: line of notes payable and lease obligations (FY2024) less $96M of leases, the same debt (BUG-409).
+_PARTS_OF = {("NotesPayable", "DebtAndCapitalLeaseObligations"): 0.95}
 
 
 def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
@@ -806,7 +811,8 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     (AXON's FY2024 10-K/A moved its $680M of notes to current debt: noncurrent $0). A noncurrent figure below a total
     is the total less its current maturities, which BUG-141 weighs (``_debt_totals_set_aside``): those stay. HST's
     10-Ks tag LongTermDebt on their credit facility's loans ($0.896B for FY2024) beside the balance sheet's debt,
-    DebtAndCapitalLeaseObligations $5.083B: the facility is a part of it (BUG-331)."""
+    DebtAndCapitalLeaseObligations $5.083B: the facility is a part of it (BUG-331); their notes payable, 95% or less of
+    it, too (``_PARTS_OF``; BUG-409)."""
     aside: Dict[str, Set[Tuple[str, str]]] = defaultdict(set)
     for kind in _DEBT_KINDS:
         tags = [tag for tag in _FIELDS["long_term_debt"].tags if tag in kind]
@@ -816,7 +822,8 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         parts: Dict[Tuple[str, str, float], str] = {}  # (tag, end, figure): the first filing that shows it a part
         for i, tag in enumerate(tags):
             for (accn, end), value in figures[tag].items():
-                if any((accn, end) in figures[later] and figures[later][(accn, end)] * _PART > value
+                if any((accn, end) in figures[later]
+                       and figures[later][(accn, end)] * _PARTS_OF.get((tag, later), _PART) > value
                        for later in tags[i + 1:]):
                     part = (tag, end, value)
                     parts[part] = min(parts.get(part, filed[accn]), filed[accn])
@@ -1824,6 +1831,31 @@ def _current_part(figures: Dict[str, Dict[Tuple[str, str], float]], total: str, 
     return sum(found) if found else None
 
 
+def _narrower_debt_and_leases(us_gaap: Dict[str, Any], read: Dict[str, Dict[Tuple[str, str], Optional[float]]],
+                              view: str) -> Set[Tuple[str, str]]:
+    """The filing dates ``(accn, end)`` whose debt and lease obligations long-term debt doesn't read: where the filing
+    tags its long-term debt with the current maturities there too and that, as long-term debt reads it (*read*: the
+    totals less their current parts, ``_totals_beside_current_debt_set_aside``), is the larger, the debt and lease
+    obligations leave some of the debt out. MetLife's FY2014 10-K tags $17.373B of them at 2013-12-31, its debt
+    without the $1.455B of its consolidated securitization entities, beside the balance sheet's long-term debt,
+    $18.653B, and $175M of short-term debt (BUG-411). Outside a vintage the same figure on the date in another filing
+    goes with it (the FY2013 10-K's, which tags no long-term debt beside it); a vintage is its own filing's view, and
+    an as-of snapshot reads the facts known on its day."""
+    debt, with_maturities = _by_filing(us_gaap, _OWN_DEBT_AND_LEASES), _by_filing(us_gaap, _WITH_MATURITIES)
+
+    def long_term(total: str, figures: Dict[Tuple[str, str], float], key: Tuple[str, str]) -> Optional[float]:
+        return read[total][key] if key in read.get(total, {}) else figures[key]
+
+    shown = {key for key in debt.keys() & with_maturities.keys()
+             for own, other in ((long_term(_OWN_DEBT_AND_LEASES, debt, key),
+                                 long_term(_WITH_MATURITIES, with_maturities, key)),)
+             if own is not None and other is not None and own < other}
+    if view == _VINTAGE_VIEW or not shown:
+        return shown
+    figures = {(end, debt[(accn, end)]) for accn, end in shown}
+    return {(accn, end) for (accn, end), value in debt.items() if (end, value) in figures}
+
+
 def _totals_beside_current_debt_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
     """*us_gaap* with a total with current debt (``_HELD_BY_TOTALS``) tagged on a date beside a current figure above
     zero the total holds read as the total less its current part the same filing tags there (``_current_part``; Q23):
@@ -1852,6 +1884,9 @@ def _totals_beside_current_debt_set_aside(us_gaap: Dict[str, Any], view: str) ->
             if keys:
                 aside[total] = {key: (None if part is None or part > value else value - part)
                                 for key, value in keys.items() for part in (_current_part(figures, total, key),)}
+    narrower = _narrower_debt_and_leases(us_gaap, aside, view)
+    if narrower:
+        aside[_OWN_DEBT_AND_LEASES] = {**aside.get(_OWN_DEBT_AND_LEASES, {}), **dict.fromkeys(narrower)}
     if not aside:
         return us_gaap
     out = dict(us_gaap)

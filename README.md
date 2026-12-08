@@ -2471,7 +2471,8 @@ numbers SEC filings report:
   maturities, total debt $7.0B, not $9.4B).
 - **Totals with current debt.** A filer that tags no long-term debt figure the field reads before has
   its debt and lease obligations read, a total of LongTermDebt's kind, whose LongTermDebt under half of it is
-  a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), then its total with the current
+  a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), and whose notes payable at 95% of it or
+  less (Host Hotels' FY2015: $3.9B, not its senior notes' $2.4B), then its total with the current
   maturities (General Motors': $131.6B for FY2025) or its own total of all its debt (Progressive's $6.9B).
   On a date where a current figure that total holds is tagged beside it,
   which would count it twice, the total is read less the current part the same filing tags there: the
@@ -2479,6 +2480,9 @@ numbers SEC filings report:
   paper no short-term figure holds of the filer's own and of the debt and lease obligations (Travelers'
   FY2025: $9.3B less $0.3B of current debt, $9.0B), so total debt is the filer's own total. Where that filing tags no such part (a DebtCurrent alone
   beside the total with maturities, as it can hold borrowings too) the total stays unread there.
+  Where a filing tags the total with the current maturities beside the debt and lease obligations and it is,
+  as read, the larger, the obligations leave some debt out and the total is read (MetLife's FY2013: $18.7B,
+  not $17.2B without its securitization entities' debt).
   JPMorgan's long-term debt with its maturities is read beside its short-term borrowings, a line it
   doesn't hold. A 10-Q that tags neither (General Motors' since 2021) leaves its quarter without long-term
   debt, so the valuation history has no EV there. The as-of snapshots judge it by the filings known on

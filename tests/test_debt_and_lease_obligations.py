@@ -52,9 +52,10 @@ def test_the_debt_and_lease_obligations_alone_are_read():
     assert _ltd(_year(_facts(DebtAndCapitalLeaseObligations=5.083e9))) == (5.083e9, "DebtAndCapitalLeaseObligations")
 
 
-@pytest.mark.parametrize("total", ["LongTermDebt", "NotesPayable"])
+@pytest.mark.parametrize("total", ["LongTermDebt"])
 def test_a_total_of_its_kind_at_half_of_it_or_more_is_read(total):
-    # RF's FY2024: LongTermDebt $5.993B beside $6.493B; HST's FY2015 notes payable, $2.376B beside $4.017B
+    # RF's FY2024: LongTermDebt $5.993B beside $6.493B (notes payable 95% or less of it are a part: BUG-409,
+    # tests/test_notes_in_debt_and_leases.py)
     assert _ltd(_year(_facts(**{total: 2.5415e9, "DebtAndCapitalLeaseObligations": 5.083e9}))) == (2.5415e9, total)
 
 
