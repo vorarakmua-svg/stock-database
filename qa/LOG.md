@@ -4272,3 +4272,13 @@ Result: BUG-437 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4907 passed, 2 skipped
 Commit: (this commit) fix(valuation): a company with no price for 30 days is delisted, not valued or ranked (BUG-437)
 Since review 46: 1 unit.
+
+## Iteration 285: 2026-12-08: fix (BUG-432, cost of revenue summed per period, code review 46)
+Picked: the bug432 worker (review 46's Important; regression from BUG-407).
+Did: an unproven filing reads the summed cost where an earlier-or-same-day filing proved the same period.
+- RED: RED on HEAD's src: 5 failed, 20 passed; GREEN. Mutants bug432 8/8, bug407-requoted 3/3 killed; bug407 15/15 (3 stale, requoted); look-ahead 0 cells
+- Moves: 0 medians, verdicts, labels, scores; gross margin CRL FY2012 77.18% -> 34.71%.
+Result: BUG-432 VERIFIED; residual BUG-438 filed.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4916 passed, 2 skipped
+Commit: (this commit) fix(parser): a period proven summed is read summed in every filing that repeats it (BUG-432)
+Since review 46: 2 units.

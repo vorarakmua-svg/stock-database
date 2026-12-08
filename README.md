@@ -2703,8 +2703,13 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   FY2015 cost of revenue is its product and service costs, $0.695B, not the product cost alone ($0.139B, a gross
   margin of 96.7%); Waste Management, Schlumberger, Verizon, Halliburton, Northrop Grumman and others likewise in
   their filings before 2018 (BUG-407). A gross profit that is revenue less another figure leaves them as filed
-  (Axon's cost of products sold already holds its services), and so do parts beside revenue they don't make (Deere's
-  finance income, GE's, T-Mobile's other revenues): there the cost of goods is still read alone.
+  (Axon's cost of products sold already holds its services). A filing that can't show the proof itself (a 10-K's
+  quarterly note, a later report's comparative column) or whose revenue holds other lines reads the sum where a
+  filing of that day or before proved the same period's two lines and the sums agree, so a period reads one basis
+  in every filing: Fiserv's second quarters were the summed half-year less a goods-only first quarter its 10-Ks
+  repeated (cost 99% of revenue in Q2 2014; BUG-432). With no such proof (Deere's finance income, GE's and T-Mobile's
+  other revenues in most of their filings) the cost of goods is still read alone, and a quarter whose year-to-date
+  periods aren't proven alike (RTX Q4 2008, Baker Hughes Q2 2018) can still difference two bases.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

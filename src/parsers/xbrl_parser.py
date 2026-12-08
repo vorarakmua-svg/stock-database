@@ -417,15 +417,22 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     service cost of $556M, its product and service revenue making its $4.192B (a gross margin of 96.7% for 83.4%); WM,
     SLB, VZ, HAL, NOC, RTX and others likewise, until their filings of 2018 tag the whole. A gross profit that is
     revenue less another figure leaves them as filed (AXON's 10-K of 2013: its cost of products sold, $47.0M, holds its
-    $3.9M of services), and so do parts beside revenue they don't make (DE's net sales and services beside its finance
-    income), whose costs needn't be the cost of revenue. One filing's figures alone, so each view reads each filing's
-    figure as summed or not, and no record reads a later filing's evidence."""
+    $3.9M of services). Parts beside revenue they don't make (DE's net sales and services beside its finance income),
+    whose costs needn't be the cost of revenue, and parts a filing's statement can't judge (no gross profit or revenue
+    parts beside a revenue figure: a 10-K's quarterly note, a later report's comparative column) are summed where a
+    filing of that day or before proves the same period's two lines, and their sum is that filing's (BUG-432: FISV's
+    10-Ks repeat each first quarter's costs without the proof, and its second quarters were the summed half-year less a
+    goods-only first quarter; NOC's 10-Qs of 2012 split 2011's same sum anew between the two); else they stay as filed.
+    No filing reads a later filing's evidence, so each view reads each filing's figure as of its day."""
+    filed: Dict[Tuple[Any, Any, Any], str] = {}
+
     def tagged(tags: Iterable[str]) -> Dict[Tuple[Any, Any, Any], List[float]]:
         figures: Dict[Tuple[Any, Any, Any], List[float]] = defaultdict(list)
         for tag in tags:
             for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
                 if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
                     figures[_fact_key(entry)].append(float(entry["val"]))
+                    filed.setdefault(_fact_key(entry), entry.get("filed") or "")
         return figures
 
     goods, services = (tagged((tag,)) for tag in _COST_PARTS)
@@ -433,14 +440,25 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     revenues = tagged(tag for tag in _FIELDS["revenue"].tags if tag not in _REVENUE_PARTS)
     goods_revenue, services_revenue = (tagged((tag,)) for tag in _REVENUE_PARTS)
     sums: Dict[Tuple[Any, Any, Any], float] = {}
+    unjudged: List[Tuple[Any, Any, Any]] = []
+    proofs: Dict[Tuple[Any, Any], List[Tuple[str, float]]] = defaultdict(list)
     for key in (goods.keys() & services.keys()) - wholes.keys():
         total = goods[key][0] + services[key][0]
-        if key in gross:
-            shown = any(_agree(revenue - profit, total) for revenue in revenues.get(key, ()) for profit in gross[key])
+        if key in gross and key in revenues:
+            shown = any(_agree(revenue - profit, total) for revenue in revenues[key] for profit in gross[key])
+            if not shown:
+                continue  # its gross profit shows them otherwise
         else:
             shown = any(_agree(part + other, revenue) for part in goods_revenue.get(key, ())
                         for other in services_revenue.get(key, ()) for revenue in revenues.get(key, ()))
         if shown:
+            sums[key] = total
+            proofs[key[1:]].append((filed[key], total))
+        else:
+            unjudged.append(key)
+    for key in unjudged:
+        total = goods[key][0] + services[key][0]
+        if any(day <= filed[key] and _agree(total, proven) for day, proven in proofs.get(key[1:], ())):
             sums[key] = total
     if not sums:
         return us_gaap

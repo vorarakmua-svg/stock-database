@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 37 · NEEDS-USER 0 · Decided: 8 · Verified: 409
+**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 8 · Verified: 410
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2890,16 +2890,18 @@ Status: OPEN
 Found: the bug407 worker (iteration 280, BUG-408 residual) | Fixed: | Regression test:
 Repro: CBRE Q4 2016 cost of revenue 6.900B = the 2019 10-K's restated FY2016 13.42B less the 2016 10-Qs' 6.52B nine months; revenue's Q4 2016 the same (8.121B). After BUG-407 CRL Q4 2012 -0.291B, HPQ Q4 FY2014 -17.772B, INTU Q4 FY2011 -0.013B (HEAD's values were wrong too).
 Expected: a fourth quarter from one basis (the year and the nine months from the same filing or vintage).   Actual: two bases.
+Note (iteration 285): CRL Q4 2012 was BUG-432's shape and is fixed there (0.189B); HPQ, INTU, CBRE and GE Q4 2014 remain.
 ### BUG-431 [P3][DATA] Interest expense filed as InterestExpenseNonoperating isn't mapped, so 23 filers' derived EBIT counts interest as 0
 Status: OPEN
 Found: the bug374 worker (iteration 279; BUG-374 follow-up at the user's decision 2026-12-07) | Fixed: | Regression test:
 Repro: canonical interest_expense maps InterestExpense, InterestExpenseDebt, InterestAndDebtExpense, InterestExpenseBorrowings, InterestExpenseOther, InterestCostsIncurred only; 23 of the filers BUG-374 derives EBIT for tag no such interest (likely InterestExpenseNonoperating), so 16 of the 43 newly ranked rank on pretax income alone (`qa/evidence/bug374-investigation.txt`).
 Expected: their interest read, EBIT = pretax income + interest.   Actual: interest counted as 0.
 ### BUG-432 [P2][VALID] BUG-407's per-filing summation puts quarters on two bases (FISV Q2s, BKR Q3 2017 cost above revenue)
-Status: OPEN
-Found: code review 46 (`qa/evidence/review46.txt`, Important 1; regression from BUG-407, 14447f5) | Fixed: | Regression test:
+Status: VERIFIED (iteration 285; the per-filing shape; year-to-date periods no filing proves are BUG-438)
+Found: code review 46 (`qa/evidence/review46.txt`, Important 1; regression from BUG-407, 14447f5) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (9 new, 1 replaced); RED on HEAD's src: 5 failed, 20 passed
 Repro: the proof that cost of revenue is filed in parts is decided per filing; a 10-K's quarterly note or a later filing's comparative column repeats the goods-only figure without the proof, so it stays unsummed. FISV every Q1 2009-2017 goods-only while Q2 = summed half less it (Q2 2014 cost 1.244B on revenue 1.253B; 82276da 0.171B); BKR 2017-09-30 cost 5.369B on revenue 5.301B (was 2.551B); GE, RTX, NOC quarters at 1.15-1.78x revenue. 19 new quarters out of line, mostly Q2s (not BUG-430's restated Q4 shape). Probes D:\stockdb-qa\review46\src\tests\test_review46.py, census D:\stockdb-qa\review46\cmp.txt.
 Expected: a period's cost of revenue summed wherever any filing proves its parts; no quarter mixes bases.   Actual: per-filing decision mixes summed and goods-only figures.
+Fix (iteration 285, `qa/evidence/bug432-investigation.txt`, `qa/evidence/bug432-verify-mine.txt`): a filing proven by its own statement is summed as before; one whose gross profit beside revenue shows otherwise stays as filed; any other reads the sum where a filing of the same day or earlier proved the same period (start, end) and the sums agree within 0.5% (no look-ahead; look-ahead 0 cells). Census (504 filers): 40 records at FISV, NOC, CRL; out-of-line quarters at the BUG-407 filers 79 (82276da) -> 63 (HEAD) -> 41. FISV Q1 2009-17 0.60-0.75B (was 0.13-0.18B); NOC Q1 2011 3.003 -> 5.355B; CRL FY2012 0.258 -> 0.737B, Q4 2012 -0.291 -> 0.189B (BUG-430's CRL case). Moves on DB copies: 0 medians, verdicts, model rows, owner-earnings verdicts, historical values, labels, indicators, Piotroski/Beneish/composites; gross margin CRL FY2012 77.18% -> 34.71%. Residual BUG-438. Mutants bug432 8/8, bug407-requoted 3/3 killed; bug407 15/15 (3 stale, requoted); look-ahead 0 cells.
 ### BUG-433 [P3][DATA] Derived EBIT above EBITDA in 88 years (EBIT from consolidated pretax, EBITDA fallback from the parent's net income)
 Status: OPEN
 Found: code review 46 (`qa/evidence/review46.txt`, Minor 1; BUG-374, 4540680) | Fixed: | Regression test:
@@ -2927,6 +2929,11 @@ Repro: Kimberly-Clark completed its acquisition of Kenvue on 2026-11-02 and KVUE
 Expected: a company whose price stopped updating is marked delisted, not valued or ranked, its data kept.   Actual: valued at a frozen price.
 Decision (USER 2026-12-08): A, a delisted rule: a company whose latest price bar is older than 30 days is marked delisted and left out of valuations and ranks, its stored data kept; MEASURE FIRST (any company besides KVUE that the rule catches goes to the user). Later (C): refresh the S&P 500 list (python -m src.universe.sp500) when new members are next collected.
 Fix (iteration 284, `qa/evidence/bug437-investigation.txt`, `qa/evidence/bug437-verify-mine.txt`): new src/valuation/listing.py: a company is delisted when its latest price bar is more than 30 days before the market day, the lower median of the companies' latest bar days (not the clock: an old DB copy would mark everyone; not the newest bar: one late collection would); ^GSPC ignored; a company with no bars never marked. A delisted company's 6 models, 8 valuation ranges and 5 indicators are N/A with the reason ("delisted: no price since D, more than 30 days before M, ..."); its scores are kept, its ranks NULL and it is left out of the universe, sector, industry and Magic Formula ranks; STAT tab shows the reason. Moves on DB copies (rev44 H.db, engine over 502): HEAD vs fix every table identical: KVUE's last bar 2026-10-30 is 21 days before the market day 2026-11-20, so nobody is marked until a refresh stores bars from 2026-12-01. What-if at 20 days (KVUE only): KVUE medians/verdict None; 278 Magic Formula ranks move 1-4; 10 universe/sector composites +-2; industry group SIC 28 size 17 -> 16. Residuals: the screener still lists the row (valuation/rank fields NULL; Yahoo snapshot fields frozen); price-based scores stay at the frozen price; if over half the companies stop trading none is marked. Mutants bug437 19/19, requoted 6/6 killed; covering bug193 40/41 (m193 short-window survives at HEAD too) 2 stale, bug353 19/19 1 stale, industries-m5-2 76/76 5 stale, ttm1 27/27 2 stale (the newly stale requoted in bug437-requoted).
+### BUG-438 [P3][VALID] Year-to-date cost of revenue no filing proves stays goods-only (RTX 2008-09, BKR 2017-18)
+Status: OPEN
+Found: the bug432 worker (iteration 285; BUG-432 residual) | Fixed: | Regression test:
+Repro: RTX Q3/Q4 2008 (its 9M 2008 appears only in the 2009 10-Q), RTX Q2/Q4 2009 (H1/9M 2009 never proven), BKR Q2/Q3 2017 (its 2017 10-Q tags H1 2017's parts as 0; Q3 2017 cost 5.369B > revenue 5.301B), BKR Q2 2018 (no mapped revenue on its year-to-date keys). Option: sum a key the filing can't judge where the same or an earlier filing proves another period's two lines (fixes RTX 2009 only; not measured). Also out of line before BUG-407: GD Q4 2012, GE 2008-15, JCI, RVTY, TMUS Q4 2011. `qa/evidence/bug432-investigation.txt`.
+Expected: every quarter on one basis.   Actual: these quarters mix a summed and a goods-only figure.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

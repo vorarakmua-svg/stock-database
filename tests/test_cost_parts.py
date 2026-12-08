@@ -91,12 +91,101 @@ def test_one_part_alone_is_read_as_filed():
     assert _year(("2015-09-01", "10-K", _FY2015, tagged))["cost_of_revenue"] == 556.0e6
 
 
-def test_each_filing_is_judged_on_its_own_figures():
-    # The 10-K of 2016 gives FY2015 again without its revenue parts: its own figures prove nothing, and it is the
-    # latest report of the year's revenue.
-    later = {k: v for k, v in _INTU.items() if k not in ("SalesRevenueGoodsNet", "SalesRevenueServicesNet")}
+_LATER = {k: v for k, v in _INTU.items() if k not in ("SalesRevenueGoodsNet", "SalesRevenueServicesNet")}
+
+
+def test_a_later_report_repeating_a_proven_periods_parts_reads_their_sum():
+    # The 10-K of 2016 gives FY2015 again without its revenue parts (BUG-432): its own figures prove nothing, but they
+    # are the two lines the 10-K of 2015 proved for the year, and it is the latest report of the year's revenue.
     assert _year(("2015-09-01", "10-K", _FY2015, _INTU),
-                 ("2016-09-01", "10-K", _FY2015, later))["cost_of_revenue"] == 139.0e6
+                 ("2016-09-01", "10-K", _FY2015, _LATER))["cost_of_revenue"] == pytest.approx(695.0e6)
+    # Its gross profit beside its revenue is no proof either, until there is a revenue figure to judge it by.
+    no_revenue = {k: v for k, v in _LATER.items() if k != "SalesRevenueNet"}
+    facts = _facts(("2015-09-01", "10-K", _FY2015, _INTU),
+                   ("2016-09-01", "10-K", _FY2015, {**no_revenue, "GrossProfit": 3497.0e6}))
+    later = [e for e in _cost_parts_summed(facts["facts"]["us-gaap"])["CostOfGoodsSold"]["units"]["USD"]
+             if e["accn"] == "2016-09-01"]
+    assert [e["val"] for e in later] == [pytest.approx(695.0e6)]
+
+
+@pytest.mark.parametrize("goods, services", [(150.0e6, 556.0e6), (139.0e6, 600.0e6)])
+def test_a_later_report_whose_parts_differ_from_the_proven_ones_is_read_as_filed(goods, services):
+    later = {**_LATER, "CostOfGoodsSold": goods, "CostOfServices": services}
+    assert _year(("2015-09-01", "10-K", _FY2015, _INTU),
+                 ("2016-09-01", "10-K", _FY2015, later))["cost_of_revenue"] == goods
+
+
+def test_a_later_report_splitting_the_proven_sum_anew_reads_it():
+    # NOC's 10-Q of 2012-04-25 gives Q1 2011 as 3,003M of goods and 2,352M of services, with no revenue figure; its
+    # 10-Q of 2011-04-27 proved 2,842M + 2,513M, the same 5,355M (the costs moved between the two lines).
+    later = {**_LATER, "CostOfGoodsSold": 189.0e6, "CostOfServices": 506.0e6}
+    assert _year(("2015-09-01", "10-K", _FY2015, _INTU),
+                 ("2016-09-01", "10-K", _FY2015, later))["cost_of_revenue"] == pytest.approx(695.0e6)
+
+
+def test_a_proof_is_its_own_periods():
+    # The 10-K of 2015 proves FY2014's two lines; the 10-K of 2016 gives FY2015's, the same figures, with no proof.
+    assert _year(("2015-09-01", "10-K", ("2013-08-01", "2014-07-31"), _INTU),
+                 ("2016-09-01", "10-K", _FY2015, _LATER))["cost_of_revenue"] == 139.0e6
+
+
+def test_a_report_whose_gross_profit_shows_otherwise_is_read_as_filed():
+    # A later report whose gross profit is its revenue less the goods cost alone (AXON's shape) keeps its own figures
+    # whatever an earlier report proved.
+    own = {**_LATER, "GrossProfit": 4192.0e6 - 139.0e6}
+    assert _year(("2015-09-01", "10-K", _FY2015, _INTU),
+                 ("2016-09-01", "10-K", _FY2015, own))["cost_of_revenue"] == 139.0e6
+
+
+def test_a_report_whose_revenue_holds_other_lines_reads_a_proven_sum():
+    # RTX's 10-K of 2010 gives FY2008's Revenues with its other income, which its goods and services revenue don't
+    # make; the same two cost lines proved by an earlier filing are its cost of revenue all the same.
+    own = {**_INTU, "SalesRevenueNet": 4300.0e6}
+    assert _year(("2015-09-01", "10-K", _FY2015, _INTU),
+                 ("2016-09-01", "10-K", _FY2015, own))["cost_of_revenue"] == pytest.approx(695.0e6)
+    assert _year(("2015-09-01", "10-K", _FY2015, own),
+                 ("2016-09-01", "10-K", _FY2015, own))["cost_of_revenue"] == 139.0e6  # no proof: as filed
+
+
+def test_an_earlier_report_reads_no_later_reports_proof():
+    # The 10-K of 2015 proves nothing for FY2015; the 10-K of 2016 does. The record reads the later report's sum, but
+    # the 10-K of 2015's own view (vintage, as of its day) keeps its figure as filed: no look-ahead.
+    facts = _facts(("2015-09-01", "10-K", _FY2015, _LATER), ("2016-09-01", "10-K", _FY2015, _INTU))
+    assert XBRLParser().extract_annual_financials(facts)["2015"]["cost_of_revenue"] == pytest.approx(695.0e6)
+    vintages = XBRLParser().extract_annual_vintages(facts)["2015"]
+    assert vintages["2015-09-01"]["cost_of_revenue"] == 139.0e6
+    assert vintages["2016-09-01"]["cost_of_revenue"] == pytest.approx(695.0e6)
+    summed = _cost_parts_summed(facts["facts"]["us-gaap"])["CostOfGoodsSold"]["units"]["USD"]
+    assert {e["accn"]: e["val"] for e in summed} == {"2015-09-01": 139.0e6, "2016-09-01": pytest.approx(695.0e6)}
+
+
+def test_a_proof_filed_the_same_day_counts():
+    us_gaap = _facts(("2015-09-01", "10-K", _FY2015, _INTU), ("2015-09-01", "10-K", _FY2015, _LATER))["facts"][
+        "us-gaap"]
+    for tag in us_gaap:   # two filings of one day: the second without the proof
+        units = us_gaap[tag]["units"]["USD"]
+        if len(units) == 2:
+            units[1] = {**units[1], "accn": "0000000000-15-000002"}
+    summed = _cost_parts_summed(us_gaap)
+    assert [e["val"] for e in summed["CostOfServices"]["units"]["USD"]] == [pytest.approx(695.0e6)] * 2
+
+
+def test_a_first_quarter_a_10k_repeats_is_on_the_basis_of_the_half_year():
+    # FISV (BUG-432): its 10-Q of 2014-04-30 proves Q1 2014's 180M + 541M (goods 207M + services 1,027M revenue make
+    # its 1,234M); its 10-Ks of 2015 and 2016 repeat the 180M and 541M with no revenue parts, and the latest report of
+    # the quarter is the 10-K of 2016. The 10-Q of 2014-07-30 proves the half-year's 351M + 1,073M. Q2 read 1,424M
+    # less a goods-only 180M, 1,244M on revenue of 1,253M.
+    q1, h1 = ("2014-01-01", "2014-03-31"), ("2014-01-01", "2014-06-30")
+    q1_10q = {"Revenues": 1234.0e6, "SalesRevenueGoodsNet": 207.0e6, "SalesRevenueServicesNet": 1027.0e6,
+              "CostOfGoodsSold": 180.0e6, "CostOfServices": 541.0e6}
+    q1_10k = {"Revenues": 1234.0e6, "CostOfGoodsSold": 180.0e6, "CostOfServices": 541.0e6}
+    h1_10q = {"Revenues": 2487.0e6, "SalesRevenueGoodsNet": 409.0e6, "SalesRevenueServicesNet": 2078.0e6,
+              "CostOfGoodsSold": 351.0e6, "CostOfServices": 1073.0e6}
+    facts = _facts(("2014-04-30", "10-Q", q1, q1_10q), ("2014-07-30", "10-Q", h1, h1_10q),
+                   ("2015-02-20", "10-K", q1, q1_10k), ("2016-02-19", "10-K", q1, q1_10k))
+    quarters = XBRLParser().extract_quarterly_financials(facts)
+    assert quarters["2014-03-31"]["cost_of_revenue"] == pytest.approx(721.0e6)
+    assert quarters["2014-06-30"]["cost_of_revenue"] == pytest.approx(703.0e6)  # 1,424M less 721M
 
 
 def test_the_quarters_and_each_filings_view_read_the_sum():
