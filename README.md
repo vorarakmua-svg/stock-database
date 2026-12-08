@@ -825,6 +825,8 @@ ranks, composite and Magic Formula rank recomputed from the stored components (8
 company's first price bar plus a year (160 per-share values, 30 CAGRs) aren't compared: their basis is an
 approximation the filings don't state.
 
+`qa/oracle/magic_formula_oracle.py` (BUG-436; imports nothing from `src`) recomputes the Magic Formula's inputs, which `scores_oracle` takes as stored: each year's EBIT (operating income, else pretax income plus interest expense, a bank's stored N/A) and its basis against `metrics_annual`, then the latest year's earnings yield (EBIT / (market cap + total debt - cash - short-term investments)) and return on capital (EBIT / (net working capital without cash and short-term debt, floored at 0, + net PP&E)) within 1e-6, and the Magic Formula rank from its own two ratios, each failure naming the company. `tests/test_magic_formula_oracle.py` runs it over the engine's own output on a database holding each kind of year; breaking the EBIT, EV or capital rule in the code fails it.
+
 The oracle's first run found BUG-185: the fiscal years folded mergers, spin-off price factors and a swinging
 count as if they were splits (RTX, DELL, LIN, BX; BX's 10-year EPS CAGR read 1.51% against 14.04%). The 14
 severe warning signs (5 Altman, 5 Beneish, 4 Sloan) were each traced to their raw figures: none is a data error.
@@ -2159,6 +2161,7 @@ stock-database/
 │   │   ├── valuation_oracle.py    # The valuation models
 │   │   ├── history_vs_yahoo.py    # The valuation history against Yahoo's figures
 │   │   ├── scores_oracle.py       # The quality scores and the industry ranks
+│   │   ├── magic_formula_oracle.py # The Magic Formula's EBIT, earnings yield and return on capital
 │   │   ├── thirteenf_oracle.py    # The gurus' 13F holdings against the filings
 │   │   ├── indicators_oracle.py   # The other valuation indicators
 │   │   └── market_oracle.py       # The market series and views

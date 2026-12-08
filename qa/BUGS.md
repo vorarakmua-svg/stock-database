@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 36 · NEEDS-USER 0 · Decided: 9 · Verified: 412
+**Open:** P0 0 · P1 0 · P2 0 · P3 35 · NEEDS-USER 0 · Decided: 9 · Verified: 413
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2921,10 +2921,11 @@ Repro: _source_tags names the goods tag alone and coverage.py counts the cell RE
 Expected: provenance says the figure is a sum of parts.   Actual: one tag, reported.
 Fix (iteration 286, `qa/evidence/bug434-investigation.txt`): a cost fact _cost_parts_summed made the sum of the two parts is marked, and at the end of the annual record and the vintages (after every step that looks the tag up) a period whose cost is that fact's figure gets source tag `derived:cost_parts_summed`; coverage counts any `derived...` tag derived. Census (504 filers): 0 values move; 121 annual cells (19 filers) and 324 vintage cells (20) change tag; quarters already `derived:ytd_diff`; latest-year coverage of cost_of_revenue unchanged (288 reported). DB copies: only source_tags text in financials_annual_known and _vintages; 0 medians, verdicts, labels, indicators. Mutants bug435 7/7, bug435-requoted407 2/2 killed; bug407 13/13 (5 stale: 3 before, 2 requoted), bug407-requoted 3/3, bug432 8/8.
 ### BUG-436 [P3][QA] No oracle recomputes earnings yield and return on capital from the financials
-Status: OPEN
-Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: | Regression test:
+Status: VERIFIED (iteration 287)
+Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: (this commit) | Regression tests: tests/test_magic_formula_oracle.py (14 new; a new QA tool, green on HEAD's src by design)
 Repro: scores_oracle recomputes the Magic Formula ranks only from the stored inputs; BUG-374's 43 new ranks are checked by unit tests alone.
 Expected: an independent recompute of EBIT/EV and EBIT/(net working capital + net fixed assets).   Actual: none.
+Fix (iteration 287, `qa/evidence/bug436-investigation.txt`, `qa/evidence/bug436-verify-mine.txt`): new qa/oracle/magic_formula_oracle.py (imports nothing from src; read-only) recomputes each year's EBIT and basis, the latest year's earnings yield and return on capital (1e-6 relative) and the Magic Formula rank from its own ratios. On a 502-company DB copy at 5819b92: fiscal year 502/502, EBIT and basis 9020/9020, earnings yield 499/499, return on capital 499/499, rank 502/502 (357 ranked): no mismatch. Mutants bug436 15/15 killed (each breaks the app's EBIT/EV/capital rule and the oracle's gate fails); bug374 23/23. Not covered: the financials themselves against the filings; ratios of earlier years.
 ### BUG-437 [P3][VAL] A delisted company is still valued and ranked at its last price (KVUE)
 Status: VERIFIED (iteration 284; option A at the user's decision 2026-12-08)
 Found: the orchestrator (iteration 284; BUG-429's residual) | Fixed: (this commit) | Regression tests: tests/test_delisted.py (10 new); RED on HEAD's src: 9 failed, 1 passed

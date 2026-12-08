@@ -4292,3 +4292,13 @@ Result: BUG-434, BUG-435 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4927 passed, 2 skipped
 Commit: (this commit) fix: name a ticker map that failed to load; tag a summed cost of revenue derived (BUG-434, BUG-435)
 Since review 46: 3 units.
+
+## Iteration 287: 2026-12-08: QA tool (BUG-436, Magic Formula oracle, code review 46)
+Picked: the bug436 worker (review 46 Note 1).
+Did: an independent oracle for EBIT, earnings yield, return on capital and the Magic Formula rank.
+- Tests 14 new (green on HEAD by design). Mutants bug436 15/15, bug374 23/23 killed.
+- Real data (502 copy): 0 mismatches in every gate.
+Result: BUG-436 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4941 passed, 2 skipped
+Commit: (this commit) qa(oracle): recompute the Magic Formula's EBIT, earnings yield and return on capital (BUG-436)
+Since review 46: 4 units.
