@@ -471,7 +471,9 @@ them:
   - `rank_strength`, `rank_profitability`, `rank_growth`, `rank_valuation` and `rank_momentum` (1-10),
     `composite_score` (out of 100) and `magic_formula_rank`;
   - `components` (JSON: the values each rank is built from), `warning_count`, `na_reasons` (JSON: why a score
-    is NULL), `computed_at` and `ranked_at`;
+    is NULL, with two notes beside the reasons: `predictability_note`, why a rating is 1 star, and
+    `magic_formula_note`, how the EBIT was had where the year files no operating income), `computed_at` and
+    `ranked_at`;
   - the industry group and the same ranks within it (Milestone 5): `industry_group`, `industry_label`,
     `industry_size`, `ind_rank_strength` ... `ind_rank_momentum` and `ind_composite` (see
     [The Universe and Industries](#the-universe-and-industries)).

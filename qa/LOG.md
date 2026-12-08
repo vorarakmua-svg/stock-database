@@ -4245,3 +4245,13 @@ Result: BUG-429 VERIFIED. The user also chose BUG-374 option A (applied next).
 Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4866 passed, 2 skipped
 Commit: (this commit) fix(fetch): a ticker the SEC's map no longer lists is read under its stored CIK (BUG-429)
 Since review 45: 4 units.
+
+## Iteration 282: 2026-12-08: fix (BUG-374, EBIT derived where no operating income is filed)
+Picked: the bug374 set; the user chose option A (2026-12-07).
+Did: per year, outside banks and insurers, EBIT = pretax income + interest expense where no operating income is tagged, marked as derived; only the Magic Formula reads it. Filed BUG-431 (InterestExpenseNonoperating).
+- RED: RED on HEAD's src: 31 failed, 55 passed; GREEN. Mutants bug374 23/23, requoted-ttm1 2/2 killed; covering bug179 14/14, bug193 42/43 (m193_predictability_short_window_reason_changed survives at HEAD too, unrelated), bug193-requoted 1/1, bug197-199 2/2, bug198 28/28, bug353 20/20, industries-m5-2 77/77 (4 stale), ttm1 27/27 (2 stale), web2 13/13
+- Moves (measured on 82276da): 0 medians, verdicts, owner-earnings verdicts, labels; Magic Formula ranked 314 -> 357.
+Result: BUG-374 VERIFIED; BUG-431 filed.
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4897 passed, 2 skipped
+Commit: (this commit) fix(scores): EBIT is pretax income plus interest where no operating income is filed (BUG-374)
+Since review 45: 5 units -> review 46 due.

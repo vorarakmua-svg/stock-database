@@ -9,6 +9,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from ..parsers.calculated_metrics import EBIT_FROM_PRETAX, ebit_and_basis
 from ..parsers.sector_metrics import SUPPRESSED_BY_SECTOR
 from ..valuation.assumptions import derive_discount
 from .fundamentals import AnnualRow, Fundamentals
@@ -84,6 +85,8 @@ class Scores:
     ncav_per_share: Optional[float] = None
     earnings_yield: Optional[float] = None
     return_on_capital: Optional[float] = None
+    #: How the Magic Formula's EBIT was had where the year states no operating income (BUG-374).
+    magic_formula_note: Optional[str] = None
     debt_to_ebitda: Optional[float] = None
     na_reasons: Dict[str, str] = field(default_factory=dict)
 
@@ -418,7 +421,9 @@ def compute_scores(f: Fundamentals, market: Market) -> Scores:
         s.na_reasons["ncav"] = "missing " + ", ".join(
             _missing(cur, (("current_assets", "current assets"), ("total_liabilities", "total liabilities")))
             + ([] if cur.shares else ["the share count"]))
-    ebit = c.get("ebit") if c.get("ebit") is not None else c.get("operating_income")
+    # metrics_annual's EBIT, by its rule on the year's own figures: a year stored before BUG-374 has none where it
+    # states no operating income, and takes pretax income plus interest expense here too.
+    ebit, ebit_basis = ebit_and_basis(c, sector)
     debt, ebitda = _total_debt(cur), c.get("ebitda")
     s.debt_to_ebitda = debt / ebitda if debt is not None and ebitda is not None and ebitda > 0 else None
     reason: Optional[str] = None
@@ -426,6 +431,10 @@ def compute_scores(f: Fundamentals, market: Market) -> Scores:
         s.earnings_yield, s.return_on_capital, reason = _magic_inputs(cur, ebit, market)
     if sector in MAGIC_EXCLUDED:
         reason = MAGIC_EXCLUDED_REASON
+    elif ebit_basis is not None:
+        how = ("pretax income plus interest expense" if ebit_basis == EBIT_FROM_PRETAX
+               else "pretax income, no interest expense tagged (counted as 0)")
+        s.magic_formula_note = f"EBIT is {how}: FY{cur.fiscal_year} files no operating income"
     if reason:
         s.na_reasons["magic_formula"] = reason
     return s
@@ -434,9 +443,10 @@ def compute_scores(f: Fundamentals, market: Market) -> Scores:
 def _magic_inputs(cur: AnnualRow, ebit: Optional[float],
                   market: Market) -> Tuple[Optional[float], Optional[float], Optional[str]]:
     """Greenblatt's earnings yield (EBIT / EV) and return on capital (EBIT / (net working capital + net PPE)),
-    and why the rank can't use them where either is missing (BUG-191)."""
+    and why the rank can't use them where either is missing (BUG-191). EBIT is the operating income, else pretax
+    income plus interest expense (BUG-374)."""
     if ebit is None:
-        return None, None, "no operating income (EBIT)"
+        return None, None, "no operating income or pretax income (EBIT)"
     if not market.market_cap:
         return None, None, "no market cap"
     c = cur.figures

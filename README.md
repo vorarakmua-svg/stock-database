@@ -655,7 +655,8 @@ history" for momentum), or the zero total the ratio divides by (BUG-193):
   and shows as "Not tested" (BUG-186), and the tests that ran are stored ("F out of N tested"). N/A for
   banks and insurers (no current ratio or gross margin).
 - **Altman Z**, the original model: `1.2·WC/TA + 1.4·RE/TA + 3.3·EBIT/TA + 0.6·MVE/TL + 1.0·Sales/TA`, with
-  WC = current assets - current liabilities, EBIT = operating income and MVE the latest snapshot's market cap.
+  WC = current assets - current liabilities, EBIT = operating income (as filed: not the Magic Formula's derived
+  EBIT, so a year without operating income has no Z) and MVE the latest snapshot's market cap.
   Below 1.81 is the distress zone, 1.81-2.99 grey, above 2.99 safe. N/A for banks, insurers, REITs and
   utilities (a regulated utility's heavy assets read as distress: D, DUK, NEE and SO all score below 1.2).
   Z'', Altman's variant for non-manufacturers, needs the SIC code. It is stored since Milestone 5 (see
@@ -740,13 +741,21 @@ any run re-ranks everyone.
 - The **Magic Formula rank** (Greenblatt) sums the ranks of the earnings yield (EBIT / EV, EV = market cap +
   net debt) and the return on capital (EBIT / (net working capital + net PP&E), net working capital = current
   assets - cash - (current liabilities - short-term debt), counted as 0 when negative: a business its
-  customers fund, as MA's, V's or BKNG's, ties up only its PP&E). It ranks the companies with both, 314 of the
-  389 outside banks, insurers, utilities and REITs in the 2026-11-20 data; 1 is best, and a tie goes to the higher
-  earnings yield. The STAT tab says why the others have no rank (BUG-191): for those four sectors the sector rule,
-  whatever input a REIT or a utility misses (BUG-353), and for the rest the missing input: 61 tag no operating
-  income (JNJ, LLY, MRK, PFE, XOM, CVX, IBM, GE, DE, KLAC and others; no tag holds it, so it needs an EBIT
-  definition, BUG-203), 5 no PP&E (GM, GEHC, GEV, ICE, URI), 3 no current assets or liabilities, 3 a debt the
-  mapping doesn't read and 3 no annual financials. PP&E is the net figure, else the line with finance-lease
+  customers fund, as MA's, V's or BKNG's, ties up only its PP&E). EBIT is the year's operating income; a year
+  that states none takes pretax income plus interest expense (GuruFocus's EBIT; an untagged interest counts as 0,
+  as the EPV's EBIT takes it), `metrics_annual`'s `ebit` by the rule its `ebit_basis` names (BUG-374). The rule is
+  per year: of the 61 companies whose latest year tags no operating income in the 2026-11-20 data, 39 tag it in no
+  year (XOM, CVX, LLY, MRK, PFE, IBM) and 22 did in earlier years (JNJ to FY2014, GE to FY2012, KLAC to FY2014, DE
+  to FY2024). 55 of them file pretax income: 32 with an interest figure, 23 without one (JNJ, LLY, MRK, BMY, GE),
+  whose EBIT is their pretax income alone and so understates it by their interest. The STAT tab and the API's
+  `magic_formula.note` say so ("EBIT is pretax income plus interest expense: FY2025 files no operating income").
+  It ranks the companies with both, 357 of the 389 outside banks, insurers, utilities and REITs in the 2026-11-20
+  data (314 before BUG-374; 43 of those 55 joined); 1 is best, and a tie goes to the higher earnings yield. The STAT
+  tab says why the others have no rank (BUG-191): for those four sectors the sector rule, whatever input a REIT or a
+  utility misses (BUG-353), and for the rest the missing input: 13 no current assets or liabilities (APO, ARES, BX,
+  DE, DHI, IBKR, KKR, LEN, PCAR and TXT of the 55; BLK, IVZ, TROW), 6 neither operating nor pretax income (CASY,
+  INVH, NVR, PHM, PSX, SKYD), 6 no PP&E (GE, GEHC, GEV, GM, ICE, URI), 4 a debt the mapping doesn't read (EME, HOOD,
+  VRSN, XYZ) and 3 no annual financials. PP&E is the net figure, else the line with finance-lease
   right-of-use assets that UNP, HD, TSLA, META, GOOGL, LOW and T tag instead (BUG-203).
 
 It is computed with the valuations, after a collection, a web job or `python -m src.valuation.backfill`, into
@@ -2244,6 +2253,17 @@ combined ratio = `benefits_and_expenses / premiums_earned`;
 FFO = `net_income + total D&A` (no real-estate-specific D&A or gains-on-sale
 adjustment); AFFO = `FFO − total capex`. Each proxy is flagged in the metrics
 JSON under `_basis`.
+
+**EBIT.** `metrics_annual.ebit` is the year's operating income; where the year states none, outside banks and
+insurers, it is pretax income plus interest expense (an untagged interest counting as 0), and `ebit_basis` says so:
+`pretax income + interest expense` or `pretax income; no interest expense tagged, counted as 0` (NULL where the
+EBIT is the operating income as filed, or there is none). A bank's interest is the cost of its lending and an
+insurer's investment income part of its operations, so theirs is never derived (a bank's EBIT is suppressed, an
+insurer's is its operating income as filed). Only the Magic Formula reads the derived EBIT: NOPAT, ROIC, operating
+margin, interest coverage and the Altman Z stay on the operating income as filed (BUG-374). The quality scores apply
+the rule to the year's own figures, so on a database collected before it a valuation run
+(`python -m src.valuation.backfill`) ranks those companies; `metrics_annual.ebit` and `ebit_basis` fill at their next
+collection.
 
 **Energy & utilities.** Both use the general operating-company schema. `operating_income` is
 **not a required field** for any sector — integrated oil & gas majors and other diversified

@@ -13,10 +13,36 @@ Provides automatic calculation of derived metrics from SEC/Yahoo data:
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from ..mappings.sectors import BANK, INSURANCE
 from .metric_utils import field_value
 from .sector_metrics import apply_sector
+
+#: ``ebit_basis`` where a year states no operating income and EBIT is derived (BUG-374); NULL (None) where EBIT is the
+#: filed operating income, or there is none.
+EBIT_FROM_PRETAX = "pretax income + interest expense"
+EBIT_FROM_PRETAX_NO_INTEREST = "pretax income; no interest expense tagged, counted as 0"
+#: Sectors whose EBIT is never derived: a bank's interest is its cost of funding loans, an insurer's investment income
+#: its operations, so pretax income plus interest expense isn't their operating profit.
+EBIT_AS_FILED = (BANK, INSURANCE)
+
+
+def ebit_and_basis(financials: Dict[str, Any], sector: Optional[str] = None) -> Tuple[Optional[float], Optional[str]]:
+    """A year's EBIT and how it was had (BUG-374): its operating income (basis None); where it states none, outside
+    banks and insurers, pretax income plus interest expense (GuruFocus's EBIT), an untagged interest counting as 0 as
+    the EPV's EBIT takes it; else (None, None). The rule is per year, as every metric here reads one year's figures:
+    JNJ tags operating income to FY2014 and none since, XOM in no year."""
+    operating_income = field_value(financials, ["operating_income"])
+    if operating_income is not None:
+        return operating_income, None
+    pretax = field_value(financials, ["pretax_income"])
+    if pretax is None or sector in EBIT_AS_FILED:
+        return None, None
+    interest = field_value(financials, ["interest_expense"])
+    if interest is None:
+        return pretax, EBIT_FROM_PRETAX_NO_INTEREST
+    return pretax + interest, EBIT_FROM_PRETAX
 
 
 class CalculatedMetrics:
@@ -69,7 +95,7 @@ class CalculatedMetrics:
             if yahoo_ebitda:
                 metrics["ebitda"] = yahoo_ebitda
                 metrics["ebitda_source"] = "yahoo"
-        metrics["ebit"] = self._calculate_ebit(financials)
+        metrics["ebit"], metrics["ebit_basis"] = ebit_and_basis(financials, sector)
         metrics["nopat"] = self._calculate_nopat(financials)
 
         # Cash flow metrics
@@ -187,10 +213,6 @@ class CalculatedMetrics:
             return result
 
         return None
-
-    def _calculate_ebit(self, financials: Dict[str, Any]) -> Optional[float]:
-        """Calculate EBIT (Operating Income)."""
-        return self._get_value(financials, ["operating_income"])
 
     def _calculate_nopat(self, financials: Dict[str, Any]) -> Optional[float]:
         """

@@ -94,9 +94,11 @@ def compute_ticker(conn: sqlite3.Connection, ticker: str) -> Tuple[Dict[str, Any
         "momentum": mom,
         "components": json.dumps(components(f, s, g, history, mom)),
         "warning_count": len(signs),
-        # Why a 1-star rating is 1 star, beside the reasons (BUG-192): not a score of its own, so no column.
-        "na_reasons": json.dumps({**s.na_reasons, **({"predictability_note": s.predictability_note}
-                                                      if s.predictability_note else {})}),
+        # Why a 1-star rating is 1 star (BUG-192), and how the Magic Formula's EBIT was had where the year states no
+        # operating income (BUG-374), beside the reasons: not scores of their own, so no columns.
+        "na_reasons": json.dumps({**s.na_reasons,
+                                  **({"predictability_note": s.predictability_note} if s.predictability_note else {}),
+                                  **({"magic_formula_note": s.magic_formula_note} if s.magic_formula_note else {})}),
     }
     return row, per_share_rows(f), signs
 

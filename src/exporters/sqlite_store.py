@@ -54,6 +54,9 @@ _METRIC_COLUMNS = [
     "loss_ratio", "combined_ratio",
     "ffo", "affo", "ffo_per_share", "ffo_payout",
 ]
+# Text beside the ratios: how the year's EBIT was had, NULL for its filed operating income (BUG-374). Not a metric the
+# screener filters or charts.
+_METRIC_TEXT_COLUMNS = ["ebit_basis"]
 
 # Point-in-time market/valuation columns for the snapshot table.
 _SNAPSHOT_COLUMNS = [
@@ -341,6 +344,7 @@ class SQLiteStore:
                 ticker TEXT NOT NULL,
                 fiscal_year INTEGER NOT NULL,
                 {_cols_ddl(_METRIC_COLUMNS)},
+                {_cols_ddl(_METRIC_TEXT_COLUMNS, "TEXT")},
                 PRIMARY KEY (ticker, fiscal_year)
             );
 
@@ -783,7 +787,10 @@ class SQLiteStore:
             "financials_annual_vintages": {"calendar_year": "INTEGER", "source_tags": "TEXT",
                                             **{c: "REAL" for c in _CANONICAL_COLUMNS}},
             "financials_annual_known": {c: "REAL" for c in _CANONICAL_COLUMNS},
-            "metrics_annual": {c: "REAL" for c in _METRIC_COLUMNS},
+            # The EBIT's basis (BUG-374): NULL in a year stored before the column, whose EBIT is its operating
+            # income, until the next collection.
+            "metrics_annual": {**{c: "REAL" for c in _METRIC_COLUMNS},
+                               **{c: "TEXT" for c in _METRIC_TEXT_COLUMNS}},
             "market_snapshots": {**{c: "REAL" for c in _SNAPSHOT_COLUMNS},
                                  **{c: "TEXT" for c in _SNAPSHOT_TEXT_COLUMNS}},
             # What a run's SEC read lacked (BUG-251, BUG-279): NULL in every run stored before the column, which
@@ -1078,7 +1085,7 @@ class SQLiteStore:
             if year_metrics and "error" not in year_metrics:
                 mrow = {"ticker": stock.ticker,
                         "fiscal_year": row["fiscal_year"]}
-                mrow.update({c: year_metrics.get(c) for c in _METRIC_COLUMNS})
+                mrow.update({c: year_metrics.get(c) for c in _METRIC_COLUMNS + _METRIC_TEXT_COLUMNS})
                 self._upsert(conn, "metrics_annual", ["ticker", "fiscal_year"], mrow)
 
         # financials_quarterly

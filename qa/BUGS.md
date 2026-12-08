@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 32 · NEEDS-USER 1 · Decided: 8 · Verified: 407
+**Open:** P0 0 · P1 0 · P2 0 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 408
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2539,13 +2539,15 @@ Expected: the stored sector class (as BUG-309's fallback) decides.   Actual: the
 Fix (iteration 222, `qa/evidence/bug358-investigation.txt`): BUG-309's stored-sector fallback runs in the SEC block before the parse when the company facts are present (the later copy removed), so a bank whose submissions request fails still skips MarketableSecurities. Also: a filer with facts but no annual record now takes its stored sector on such a run. Offline re-collection reads cached submissions, so 0 cells move; shown by the unit test only.
 
 ### BUG-374 [P3][DATA] 61 filers tag no operating income, so EBIT-based metrics are empty for them
-Status: NEEDS-USER (iteration 279: measured; options A / A2 / hold)
-Found: split from BUG-203 (iteration 221) | Fixed: | Regression test:
+Status: VERIFIED (iteration 282; option A at the user's decision 2026-12-07)
+Found: split from BUG-203 (iteration 221) | Fixed: (this commit) | Regression tests: tests/test_ebit_derived.py (new), tests/test_scores_scores.py, tests/test_web_api_scores.py; RED on HEAD's src: 31 failed, 55 passed
 Repro: Q20's census: 61 filers have no OperatingIncomeLoss in any year; return on capital, EV/EBIT and the Magic Formula skip them.
 Expected: a stated EBIT derivation (e.g. pretax income + interest expense) or an explained N/A.   Actual: blank.
 
 Decision (USER 2026-12-06): derive EBIT = pretax income + interest expense where a filer tags no operating income, marked as derived in the data and the docs; MEASURE FIRST (Magic Formula, EV/EBIT, return on capital move), moves to the user before applying.
 Measured (iteration 279, `qa/evidence/bug374-investigation.txt`; set built: `D:\stockdb-qa\bug374\out`, not applied): per year, not per filer (only 39 of the 61 tag no operating income in any year; JNJ, GE, DE, KLAC tagged it earlier). EBIT = operating income where tagged, else pretax income + gross interest expense, else pretax income alone (interest 0, as the EPV); banks and insurers never derive; only the Magic Formula uses it (ROIC, margins, coverage, Altman stay on filed operating income); marked by metrics_annual.ebit_basis and a magic_formula note. Moves on all 502: 0 medians, verdicts, owner-earnings verdicts, labels, warning signs, composites; metrics_annual.ebit gains 955 years; Magic Formula ranked 314 -> 357 (43 new: ADP, CLX, JNJ, MRK, XOM, CVX, LLY...; 299 shift up to 44 places). 55 of the 61 gain EBIT; 23 have no interest tagged (likely InterestExpenseNonoperating, unmapped), so 16 of the 43 rank on pretax income alone. Options: A apply as built; A2 require an interest figure (or a debt-free year): those 16 stay unranked; hold. RED 31 failed; GREEN; mutants 23/23; pytest 4857 passed.
+Decision (USER 2026-12-07): A, apply as built (16 of the 43 new ranks rest on pretax income alone); map InterestExpenseNonoperating as a follow-up (BUG-431).
+Fix (iteration 282, `qa/evidence/bug374-investigation.txt`, `qa/evidence/bug374-verify-mine.txt`): per year, outside banks and insurers, EBIT is operating income where tagged, else pretax income + interest expense, else pretax income alone; marked by metrics_annual.ebit_basis and quality_scores.na_reasons magic_formula_note (API scores magic_formula.note, STAT tab). Only the Magic Formula reads the derived EBIT. Moves as measured: 0 medians, verdicts, owner-earnings verdicts, labels; Magic Formula ranked 314 -> 357. Mutants bug374 23/23, requoted-ttm1 2/2 killed; covering bug179 14/14, bug193 42/43 (m193_predictability_short_window_reason_changed survives at HEAD too, unrelated), bug193-requoted 1/1, bug197-199 2/2, bug198 28/28, bug353 20/20, industries-m5-2 77/77 (4 stale), ttm1 27/27 (2 stale), web2 13/13.
 ### BUG-375 [P3][DATA] AES, TXT and PCAR file debt only with segment dimensions, so no debt is read
 Status: OPEN
 Found: split from BUG-364 (iteration 221) | Fixed: | Regression test:
@@ -2888,6 +2890,11 @@ Status: OPEN
 Found: the bug407 worker (iteration 280, BUG-408 residual) | Fixed: | Regression test:
 Repro: CBRE Q4 2016 cost of revenue 6.900B = the 2019 10-K's restated FY2016 13.42B less the 2016 10-Qs' 6.52B nine months; revenue's Q4 2016 the same (8.121B). After BUG-407 CRL Q4 2012 -0.291B, HPQ Q4 FY2014 -17.772B, INTU Q4 FY2011 -0.013B (HEAD's values were wrong too).
 Expected: a fourth quarter from one basis (the year and the nine months from the same filing or vintage).   Actual: two bases.
+### BUG-431 [P3][DATA] Interest expense filed as InterestExpenseNonoperating isn't mapped, so 23 filers' derived EBIT counts interest as 0
+Status: OPEN
+Found: the bug374 worker (iteration 279; BUG-374 follow-up at the user's decision 2026-12-07) | Fixed: | Regression test:
+Repro: canonical interest_expense maps InterestExpense, InterestExpenseDebt, InterestAndDebtExpense, InterestExpenseBorrowings, InterestExpenseOther, InterestCostsIncurred only; 23 of the filers BUG-374 derives EBIT for tag no such interest (likely InterestExpenseNonoperating), so 16 of the 43 newly ranked rank on pretax income alone (`qa/evidence/bug374-investigation.txt`).
+Expected: their interest read, EBIT = pretax income + interest.   Actual: interest counted as 0.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
