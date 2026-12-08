@@ -403,6 +403,10 @@ def _noncontrolling_interest_derived(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
 #: A cost of revenue filed in two parts, the cost of goods and the cost of services (``_cost_parts_summed``), and the
 #: revenue parts whose costs they are.
 _COST_PARTS = ("CostOfGoodsSold", "CostOfServices")
+#: The mark on a cost fact made the sum of the two parts, and the source tag of the figure read from one (BUG-435): the
+#: codebase's "derived:" family, as a year-to-date difference's ("derived:ytd_diff") and a D&A spread's.
+_SUMMED = "_summed"
+_SUMMED_TAG = "derived:cost_parts_summed"
 _REVENUE_PARTS = ("SalesRevenueGoodsNet", "SalesRevenueServicesNet")
 #: The cost of revenue's whole, which a filing that tags it beside the parts gives as filed.
 _COST_WHOLES = ("CostOfRevenue", "CostOfGoodsAndServicesSold")
@@ -466,9 +470,28 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     for tag in _COST_PARTS:
         units = us_gaap[tag]["units"]
         summed[tag] = {**us_gaap[tag], "units": {**units, "USD": [
-            {**entry, "val": sums[_fact_key(entry)]} if _fact_key(entry) in sums else entry
+            {**entry, "val": sums[_fact_key(entry)], _SUMMED: True} if _fact_key(entry) in sums else entry
             for entry in units["USD"]]}}
     return summed
+
+
+def _mark_summed_costs(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
+    """Name a cost of revenue ``_cost_parts_summed`` made the sum of two parts, in the period's ``_source_tags``
+    (``_SUMMED_TAG``), where its figure is the one such a fact gives for the period's end (and the filing its
+    ``_source_filings`` names, where it names one): the tag alone said the cost of goods (BUG-435). Last, after every
+    step that reads the tag (a repair, ``_read_together``)."""
+    for period in periods:
+        tags, value = period.get("_source_tags") or {}, period.get("cost_of_revenue")
+        tag = tags.get("cost_of_revenue")
+        if tag not in _COST_PARTS or not isinstance(value, (int, float)):
+            continue
+        accn = (period.get("_source_filings", {}).get("cost_of_revenue") or {}).get("accn")
+        for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            if (entry.get(_SUMMED) and entry.get("end") == period.get("period_end")
+                    and (not accn or entry.get("accn") == accn)
+                    and isinstance(entry.get("val"), (int, float)) and abs(entry["val"]) == abs(value)):
+                tags["cost_of_revenue"] = _SUMMED_TAG
+                break
 
 
 #: The direct cost lines an income statement can show beside its cost of revenue, each the cost of a part of its
@@ -2705,6 +2728,7 @@ class XBRLParser:
                         flow_ends.setdefault(period, {})[field.key] = entry.get("end")
 
         self._apply_calendar(data, period_frames, flow_ends)
+        _mark_summed_costs(us_gaap, data.values())
         if not keep_year_end:
             for period_dict in data.values():
                 period_dict.pop("_year_end", None)  # the annual record's and the snapshots' alone
@@ -3488,6 +3512,7 @@ class XBRLParser:
         )
         self._restore_agreed_figures(us_gaap, data, key)
         self._read_together(us_gaap, data, key, aside)
+        _mark_summed_costs(us_gaap, data.values())
         return data
 
     def _read_together(self, us_gaap: Dict[str, Any], data: Dict[Any, Dict[str, Any]], period_key_fn,

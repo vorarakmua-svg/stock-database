@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 410
+**Open:** P0 0 · P1 0 · P2 0 · P3 36 · NEEDS-USER 0 · Decided: 9 · Verified: 412
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2909,15 +2909,17 @@ Repro: metrics_annual: BX latest year EBIT 7.68B vs EBITDA 4.79B; also KKR, IBKR
 Expected: EBIT and EBITDA on one basis, or the gap explained.   Actual: EBIT > EBITDA.
 Decision (USER 2026-12-08): align EBITDA's fallback to EBIT's basis (consolidated pretax income + interest + D&A, not net income to the parent); MEASURE FIRST, EV/EBITDA moves to the user before applying.
 ### BUG-434 [P3][GATHER] The stored-CIK fallback warns "isn't in the SEC's ticker map" when the map couldn't be loaded at all
-Status: OPEN
-Found: code review 46 (`qa/evidence/review46.txt`, Note 2; BUG-429, 067c731) | Fixed: | Regression test:
+Status: VERIFIED (iteration 286)
+Found: code review 46 (`qa/evidence/review46.txt`, Note 2; BUG-429, 067c731) | Fixed: (this commit) | Regression tests: tests/test_stored_cik.py (3 new); RED on HEAD's src: 2 failed
 Repro: ticker_to_cik returns None both for a miss and for a map that failed to load; the fallback then warns every ticker that it isn't in the map (the data read is right).
 Expected: a map-load failure named as such.   Actual: a misleading per-ticker warning.
+Fix (iteration 286, `qa/evidence/bug434-investigation.txt`, `qa/evidence/bug434-verify-mine.txt`): SECHandler records that the map fetch failed with nothing cached (cleared on a later success); fetch_all's not-found result carries cik_map_unavailable, and the stored-CIK fallback then warns "the SEC's ticker map couldn't be loaded: read under the CIK stored for it" instead of naming the ticker a miss. The data read is unchanged. Residual: the warning is still one per ticker that falls back. Mutants bug434 5/5, bug434-requoted429 1/1 killed; bug429 8/8 (m429_no_warning stale, requoted).
 ### BUG-435 [P3][DATA] A summed cost of revenue keeps source tag CostOfGoodsSold and counts as reported
-Status: OPEN
-Found: code review 46 (`qa/evidence/review46.txt`, Note 3; BUG-407, 14447f5) | Fixed: | Regression test:
+Status: VERIFIED (iteration 286)
+Found: code review 46 (`qa/evidence/review46.txt`, Note 3; BUG-407, 14447f5) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (6 new); RED on HEAD's src: 3 failed
 Repro: _source_tags names the goods tag alone and coverage.py counts the cell REPORTED.
 Expected: provenance says the figure is a sum of parts.   Actual: one tag, reported.
+Fix (iteration 286, `qa/evidence/bug434-investigation.txt`): a cost fact _cost_parts_summed made the sum of the two parts is marked, and at the end of the annual record and the vintages (after every step that looks the tag up) a period whose cost is that fact's figure gets source tag `derived:cost_parts_summed`; coverage counts any `derived...` tag derived. Census (504 filers): 0 values move; 121 annual cells (19 filers) and 324 vintage cells (20) change tag; quarters already `derived:ytd_diff`; latest-year coverage of cost_of_revenue unchanged (288 reported). DB copies: only source_tags text in financials_annual_known and _vintages; 0 medians, verdicts, labels, indicators. Mutants bug435 7/7, bug435-requoted407 2/2 killed; bug407 13/13 (5 stale: 3 before, 2 requoted), bug407-requoted 3/3, bug432 8/8.
 ### BUG-436 [P3][QA] No oracle recomputes earnings yield and return on capital from the financials
 Status: OPEN
 Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: | Regression test:

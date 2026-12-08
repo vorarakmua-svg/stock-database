@@ -350,7 +350,8 @@ python diagnose.py AAPL MSFT GOOGL
 - The SEC's ticker map (`company_tickers.json`), which gives each ticker its CIK: cached for a week, then fetched
   again (a stale copy stands, with a warning, when the SEC can't be reached); a ticker the cached map lacks has it
   fetched again once a run (BUG-235); one the map no longer lists (KVUE, after its acquisition) is read under the CIK
-  the database stores for it, with a warning, so its SEC rows are parsed again (BUG-429). Cached submissions carry the version of their shape and are fetched again when
+  the database stores for it, with a warning, so its SEC rows are parsed again (BUG-429); when the map couldn't be loaded at all (no cached copy,
+  the SEC unreachable) the warning says so instead of naming each ticker a miss (BUG-434). Cached submissions carry the version of their shape and are fetched again when
   an earlier build wrote them (BUG-296), and such a file then doesn't date the run's SEC read (BUG-371)
 - Insider transactions (Form 4): each filing's XML for the last 3 years, parsed (see
   [SEC ownership](#sec-ownership-insiders-and-gurus))
@@ -2707,7 +2708,8 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   quarterly note, a later report's comparative column) or whose revenue holds other lines reads the sum where a
   filing of that day or before proved the same period's two lines and the sums agree, so a period reads one basis
   in every filing: Fiserv's second quarters were the summed half-year less a goods-only first quarter its 10-Ks
-  repeated (cost 99% of revenue in Q2 2014; BUG-432). With no such proof (Deere's finance income, GE's and T-Mobile's
+  repeated (cost 99% of revenue in Q2 2014; BUG-432). A summed figure's source tag is `derived:cost_parts_summed`
+  (not `CostOfGoodsSold`), and the coverage report counts it derived (BUG-435). With no such proof (Deere's finance income, GE's and T-Mobile's
   other revenues in most of their filings) the cost of goods is still read alone, and a quarter whose year-to-date
   periods aren't proven alike (RTX Q4 2008, Baker Hughes Q2 2018) can still difference two bases.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry

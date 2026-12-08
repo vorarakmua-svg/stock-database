@@ -245,10 +245,13 @@ class StockDataFetcher:
                 sec_data = self.sec_handler.fetch_all(ticker)
                 # A ticker the SEC's map no longer lists (KVUE, acquired) is read under the CIK stored for it: else
                 # its SEC rows stay as an earlier build parsed them (BUG-429).
+                map_failed = bool(sec_data.get("cik_map_unavailable"))
                 stored_cik = self._stored_cik(ticker) if sec_data.get("cik_not_found") else None
                 if stored_cik:
                     sec_data = self.sec_handler.fetch_all(ticker, cik=stored_cik)
-                    stock.add_warning(f"SEC EDGAR: {ticker} isn't in the SEC's ticker map: read under the CIK stored "
+                    why = (f"{ticker}: the SEC's ticker map couldn't be loaded" if map_failed
+                           else f"{ticker} isn't in the SEC's ticker map")
+                    stock.add_warning(f"SEC EDGAR: {why}: read under the CIK stored "
                                       f"for it ({sec_data.get('cik', stored_cik)})")
                 stock.merge_sec_data(sec_data)
                 # A finance SIC is a bank only if the companyfacts tag deposits (Q9). Without the facts (a failed

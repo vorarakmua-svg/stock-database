@@ -100,3 +100,53 @@ def test_fetch_all_reads_a_given_cik_without_the_map(tmp_path, monkeypatch):
     assert asked == [KVUE]
     assert (data["cik"], data["ticker"]) == (KVUE, "KVUE")
     assert "error" not in data
+
+
+def test_a_map_that_could_not_be_loaded_is_named_not_reported_as_a_miss(tmp_path, monkeypatch):
+    """BUG-434: the data read is the same (the stored CIK), the warning names the load failure."""
+    fetcher, asked = _fetcher(tmp_path, monkeypatch, None, KVUE)
+    sec = fetcher.sec_handler
+    monkeypatch.undo()
+    monkeypatch.setattr(sec, "_request", lambda url, timeout=30: (_ for _ in ()).throw(ConnectionError("down")))
+    monkeypatch.setattr(sec, "get_company_facts", lambda cik: asked.append(cik) or _facts(7.071e9))
+    monkeypatch.setattr(sec, "get_submissions", lambda cik: {"name": "Kenvue Inc.", "sic": "2834", "filings": []})
+    monkeypatch.setattr(sec, "get_insider_transactions", lambda cik, limit=50: [])
+    monkeypatch.setattr(fetcher.fred_handler, "get_risk_free_rate_details", lambda maturity="10y": None)
+    monkeypatch.setattr(fetcher.fred_handler, "get_market_risk_premium", lambda: {})
+    stock = fetcher.fetch_ticker("KVUE", include_yahoo=False)
+    assert asked == [KVUE]
+    assert stock.cik == KVUE
+    assert stock.financials_annual["2025"]["long_term_debt"] == 7.071e9
+    assert any("ticker map couldn't be loaded" in w and KVUE in w for w in stock.warnings)
+    assert not any("isn't in the SEC's ticker map" in w for w in stock.warnings)
+
+
+def test_a_loaded_map_without_the_ticker_still_says_it_isnt_in_the_map(tmp_path, monkeypatch):
+    fetcher, asked = _fetcher(tmp_path, monkeypatch, None, KVUE)
+    sec = fetcher.sec_handler
+    monkeypatch.undo()
+    sec._cik_mapping = {"AAPL": "320193"}
+    sec._cik_map_asked = True
+    monkeypatch.setattr(sec, "get_company_facts", lambda cik: asked.append(cik) or _facts(7.071e9))
+    monkeypatch.setattr(sec, "get_submissions", lambda cik: {"name": "Kenvue Inc.", "sic": "2834", "filings": []})
+    monkeypatch.setattr(sec, "get_insider_transactions", lambda cik, limit=50: [])
+    monkeypatch.setattr(fetcher.fred_handler, "get_risk_free_rate_details", lambda maturity="10y": None)
+    monkeypatch.setattr(fetcher.fred_handler, "get_market_risk_premium", lambda: {})
+    stock = fetcher.fetch_ticker("KVUE", include_yahoo=False)
+    assert any("KVUE isn't in the SEC's ticker map" in w for w in stock.warnings)
+    assert not any("couldn't be loaded" in w for w in stock.warnings)
+
+
+def test_fetch_all_flags_an_unloadable_map(tmp_path, monkeypatch):
+    fetcher = _make_fetcher(tmp_path, 1)
+    sec = fetcher.sec_handler
+    monkeypatch.setattr(sec, "_request", lambda url, timeout=30: (_ for _ in ()).throw(ConnectionError("down")))
+    data = sec.fetch_all("KVUE")
+    assert data["cik_not_found"] is True and data["cik_map_unavailable"] is True
+    sec._cik_mapping = {"AAPL": "320193"}
+    sec._cik_map_asked = True
+    sec._cik_map_failed = False
+    data = sec.fetch_all("KVUE")
+    assert data["cik_not_found"] is True and data["cik_map_unavailable"] is False
+    sec._cik_map_failed = True  # a stale flag beside a map that is loaded
+    assert sec.fetch_all("KVUE")["cik_map_unavailable"] is False

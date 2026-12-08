@@ -81,7 +81,7 @@ def analyze(ticker: str, facts: Dict[str, Any], submissions: Optional[Dict[str, 
         source_tags = period.get("_source_tags", {})
         for f in CANONICAL_FIELDS:
             if period.get(f.key) is not None:
-                status[f.key] = DERIVED if source_tags.get(f.key) == DERIVED else REPORTED
+                status[f.key] = DERIVED if str(source_tags.get(f.key)).startswith(DERIVED) else REPORTED
 
     return CompanyCoverage(ticker, sector, fiscal_year, calendar_year, status,
                            detect_unmapped(facts or {}))

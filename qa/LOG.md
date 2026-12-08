@@ -4282,3 +4282,13 @@ Result: BUG-432 VERIFIED; residual BUG-438 filed.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4916 passed, 2 skipped
 Commit: (this commit) fix(parser): a period proven summed is read summed in every filing that repeats it (BUG-432)
 Since review 46: 2 units.
+
+## Iteration 286: 2026-12-08: fix (BUG-434 map-load warning, BUG-435 summed cost provenance, code review 46)
+Picked: the bug434 worker (review 46 Notes 2 and 3).
+Did: a map that couldn't be loaded is named as such; a summed cost of revenue is tagged derived:cost_parts_summed.
+- RED: 5 failed on HEAD's src; GREEN. Mutants 15/15 new killed (+3 requoted); covering bug429, bug407, bug432 killed.
+- Moves: 0 values, medians, verdicts, labels; source_tags text only (121 annual, 324 vintage cells).
+Result: BUG-434, BUG-435 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4927 passed, 2 skipped
+Commit: (this commit) fix: name a ticker map that failed to load; tag a summed cost of revenue derived (BUG-434, BUG-435)
+Since review 46: 3 units.

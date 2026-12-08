@@ -209,3 +209,61 @@ def test_both_parts_carry_the_sum_and_a_filing_with_a_whole_keeps_its_facts():
     assert [summed[tag]["units"]["USD"][0]["val"] for tag in ("CostOfGoodsSold", "CostOfServices")] == [695.0e6] * 2
     with_whole = _facts(("2015-09-01", "10-K", _FY2015, {**_INTU, "CostOfRevenue": 725.0e6}))["facts"]["us-gaap"]
     assert _cost_parts_summed(with_whole) is with_whole
+
+
+SUMMED = "derived:cost_parts_summed"
+
+
+def test_a_summed_cost_names_itself_in_its_source_tag_not_the_cost_of_goods_alone():
+    # BUG-435: the sum took the tag of the goods and was counted reported.
+    year = _year(("2015-09-01", "10-K", _FY2015, _INTU))
+    assert year["_source_tags"]["cost_of_revenue"] == SUMMED
+    view = XBRLParser().extract_annual_vintages(_facts(("2015-09-01", "10-K", _FY2015, _INTU)))["2015"]["2015-09-01"]
+    assert view["_source_tags"]["cost_of_revenue"] == SUMMED
+
+
+@pytest.mark.parametrize("tagged,tag", [
+    ({k: v for k, v in _INTU.items() if k != "CostOfGoodsSold"}, "CostOfServices"),          # one part alone
+    ({**_INTU, "CostOfRevenue": 720.0e6}, "CostOfRevenue"),                                  # a whole tagged
+    ({k: v for k, v in _INTU.items() if k != "SalesRevenueServicesNet"}, "CostOfGoodsSold"),  # no proof: as filed
+])
+def test_a_cost_read_as_filed_keeps_its_tag(tagged, tag):
+    assert _year(("2015-09-01", "10-K", _FY2015, tagged))["_source_tags"]["cost_of_revenue"] == tag
+
+
+def test_a_quarter_of_summed_costs_is_a_year_to_date_difference_already():
+    nine = {"SalesRevenueNet": 3000.0e6, "SalesRevenueGoodsNet": 900.0e6, "SalesRevenueServicesNet": 2100.0e6,
+            "CostOfGoodsSold": 100.0e6, "CostOfServices": 400.0e6}
+    facts = _facts(("2015-05-22", "10-Q", ("2014-08-01", "2015-04-30"), nine), ("2015-09-01", "10-K", _FY2015, _INTU))
+    quarter = XBRLParser().extract_quarterly_financials(facts)["2015-07-31"]
+    assert quarter["_source_tags"]["cost_of_revenue"] == "derived:ytd_diff"
+
+
+def test_coverage_counts_a_summed_cost_derived_and_a_reported_one_reported():
+    from src.analysis.coverage import DERIVED, REPORTED, analyze
+    summed = analyze("INTU", _facts(("2015-09-01", "10-K", _FY2015, _INTU)), None)
+    assert summed.status["cost_of_revenue"] == DERIVED
+    whole = analyze("INTU", _facts(("2015-09-01", "10-K", _FY2015, {**_INTU, "CostOfRevenue": 720.0e6})), None)
+    assert whole.status["cost_of_revenue"] == REPORTED
+
+
+def test_a_later_filings_single_part_over_a_summed_figure_is_not_named_a_sum():
+    # The 10-K of 2016 repeats FY2015's cost of goods alone, 695M, and is read as filed over the 2015 10-K's sum.
+    later = {"CostOfGoodsSold": 695.0e6}
+    year = _year(("2015-09-01", "10-K", _FY2015, _INTU), ("2016-09-01", "10-K", _FY2015, later))
+    assert year["cost_of_revenue"] == pytest.approx(695.0e6)
+    assert year["_source_filings"]["cost_of_revenue"]["accn"] == "2016-09-01"
+    assert year["_source_tags"]["cost_of_revenue"] == "CostOfGoodsSold"
+
+
+def test_a_figure_that_isnt_the_summed_facts_isnt_named_a_sum():
+    # A repair or another filing's figure under the tag, for a period whose end a summed fact shares.
+    from src.parsers.xbrl_parser import _mark_summed_costs
+    us_gaap = _cost_parts_summed(_facts(("2015-09-01", "10-K", _FY2015, _INTU))["facts"]["us-gaap"])
+    mine = {"period_end": "2015-07-31", "cost_of_revenue": 695.0e6,
+            "_source_tags": {"cost_of_revenue": "CostOfGoodsSold"}}
+    other = {"period_end": "2015-07-31", "cost_of_revenue": 700.0e6,
+            "_source_tags": {"cost_of_revenue": "CostOfGoodsSold"}}
+    _mark_summed_costs(us_gaap, [mine, other])
+    assert mine["_source_tags"]["cost_of_revenue"] == SUMMED
+    assert other["_source_tags"]["cost_of_revenue"] == "CostOfGoodsSold"
