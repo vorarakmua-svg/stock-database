@@ -4340,3 +4340,12 @@ Result: BUG-440, 441, 442, 443 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5021 passed, 2 skipped
 Commit: (this commit) fix: tag a summed first-quarter cost; oracles recompute the delisted set (BUG-440..443)
 Since review 47: 1 unit.
+
+## Iteration 292: 2026-12-09: tests (BUG-081 part 2, reviews 9 and 10's surviving mutants)
+Picked: the bug081b worker.
+Did: 62 tests holding the migration lock, ADS count, TTM counts, split-seam and EPS-scale rules.
+- Mutants bug081b 31/32 killed (m92_own_nonpositive equivalent); tests green on HEAD's src (test-only).
+Result: BUG-081 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5083 passed, 2 skipped
+Commit: (this commit) test: hold reviews 9 and 10's surviving mutants (BUG-081 part 2)
+Since review 47: 1 unit (test-only units not counted).
