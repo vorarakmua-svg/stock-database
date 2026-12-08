@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 8 · Verified: 410
+**Open:** P0 0 · P1 0 · P2 0 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 410
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2907,6 +2907,7 @@ Status: OPEN
 Found: code review 46 (`qa/evidence/review46.txt`, Minor 1; BUG-374, 4540680) | Fixed: | Regression test:
 Repro: metrics_annual: BX latest year EBIT 7.68B vs EBITDA 4.79B; also KKR, IBKR, APO, ARES, DD, AES, VICI. The derived EBIT uses consolidated pretax income; EBITDA's fallback starts from net income to the parent (incl. discontinued operations). No Magic Formula rank moves. Options: align EBITDA's fallback (moves EBITDA: user's call, measure first) or document the two bases.
 Expected: EBIT and EBITDA on one basis, or the gap explained.   Actual: EBIT > EBITDA.
+Decision (USER 2026-12-08): align EBITDA's fallback to EBIT's basis (consolidated pretax income + interest + D&A, not net income to the parent); MEASURE FIRST, EV/EBITDA moves to the user before applying.
 ### BUG-434 [P3][GATHER] The stored-CIK fallback warns "isn't in the SEC's ticker map" when the map couldn't be loaded at all
 Status: OPEN
 Found: code review 46 (`qa/evidence/review46.txt`, Note 2; BUG-429, 067c731) | Fixed: | Regression test:
@@ -2929,6 +2930,7 @@ Repro: Kimberly-Clark completed its acquisition of Kenvue on 2026-11-02 and KVUE
 Expected: a company whose price stopped updating is marked delisted, not valued or ranked, its data kept.   Actual: valued at a frozen price.
 Decision (USER 2026-12-08): A, a delisted rule: a company whose latest price bar is older than 30 days is marked delisted and left out of valuations and ranks, its stored data kept; MEASURE FIRST (any company besides KVUE that the rule catches goes to the user). Later (C): refresh the S&P 500 list (python -m src.universe.sp500) when new members are next collected.
 Fix (iteration 284, `qa/evidence/bug437-investigation.txt`, `qa/evidence/bug437-verify-mine.txt`): new src/valuation/listing.py: a company is delisted when its latest price bar is more than 30 days before the market day, the lower median of the companies' latest bar days (not the clock: an old DB copy would mark everyone; not the newest bar: one late collection would); ^GSPC ignored; a company with no bars never marked. A delisted company's 6 models, 8 valuation ranges and 5 indicators are N/A with the reason ("delisted: no price since D, more than 30 days before M, ..."); its scores are kept, its ranks NULL and it is left out of the universe, sector, industry and Magic Formula ranks; STAT tab shows the reason. Moves on DB copies (rev44 H.db, engine over 502): HEAD vs fix every table identical: KVUE's last bar 2026-10-30 is 21 days before the market day 2026-11-20, so nobody is marked until a refresh stores bars from 2026-12-01. What-if at 20 days (KVUE only): KVUE medians/verdict None; 278 Magic Formula ranks move 1-4; 10 universe/sector composites +-2; industry group SIC 28 size 17 -> 16. Residuals: the screener still lists the row (valuation/rank fields NULL; Yahoo snapshot fields frozen); price-based scores stay at the frozen price; if over half the companies stop trading none is marked. Mutants bug437 19/19, requoted 6/6 killed; covering bug193 40/41 (m193 short-window survives at HEAD too) 2 stale, bug353 19/19 1 stale, industries-m5-2 76/76 5 stale, ttm1 27/27 2 stale (the newly stale requoted in bug437-requoted).
+Decision (USER 2026-12-08, after the fix): keep 30 days; KVUE is left out after the next price refresh. Refresh the S&P 500 list (C) with that refresh.
 ### BUG-438 [P3][VALID] Year-to-date cost of revenue no filing proves stays goods-only (RTX 2008-09, BKR 2017-18)
 Status: OPEN
 Found: the bug432 worker (iteration 285; BUG-432 residual) | Fixed: | Regression test:
