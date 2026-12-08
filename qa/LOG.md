@@ -4312,3 +4312,12 @@ Result: BUG-433 VERIFIED; filed BUG-439 (negative stored D&A).
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4959 passed, 2 skipped
 Commit: (this commit) fix(metrics): EBITDA on EBIT's basis; net-income fallback only without operating or pretax income (BUG-433)
 Since review 46: 5 units (review 47 due).
+
+## Iteration 289: 2026-12-08: tests (BUG-081 part 1, code review 7's surviving mutants)
+Picked: the bug081 worker.
+Did: 46 tests holding the ADS ratio, _filed_between, split-detection date, undo and unpriced rules.
+- Mutants bug081 21/21 killed; tests green on HEAD's src (test-only).
+Result: BUG-081 part 1 VERIFIED; reviews 9 and 10's survivors remain (BUG-081 OPEN).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5005 passed, 2 skipped
+Commit: (this commit) test: hold code review 7's surviving mutants of the ADS and split rules (BUG-081 part 1)
+Since review 46: 5 units (review 47 running; test-only units not counted).
