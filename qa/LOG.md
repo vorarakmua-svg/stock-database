@@ -4262,3 +4262,13 @@ Did: 0 Critical; 1 Important (BUG-432 P2: BUG-407's per-filing summation mixes b
 Result: 5 filed.
 Commit: (this commit) qa: code review 46 (BUG-432..436)
 Since review 46: 0 units.
+
+## Iteration 284: 2026-12-08: fix (BUG-437, a delisted company isn't valued or ranked)
+Picked: the bug437 worker; the user chose option A (2026-12-08).
+Did: a company whose latest price is over 30 days before the median company's latest price day is marked delisted: valuations N/A with the reason, ranks left out, data kept.
+- RED: RED on HEAD's src: 9 failed, 1 passed; GREEN. Mutants bug437 19/19, requoted 6/6 killed; covering bug193 40/41 (m193 short-window survives at HEAD too) 2 stale, bug353 19/19 1 stale, industries-m5-2 76/76 5 stale, ttm1 27/27 2 stale (the newly stale requoted in bug437-requoted)
+- Moves: none on today's data (KVUE 21 days behind); KVUE is caught after the next refresh.
+Result: BUG-437 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4907 passed, 2 skipped
+Commit: (this commit) fix(valuation): a company with no price for 30 days is delisted, not valued or ranked (BUG-437)
+Since review 46: 1 unit.

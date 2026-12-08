@@ -341,6 +341,13 @@ def compute_history(inputs: HistoryInputs) -> HistoryResult:
     return result
 
 
+def set_aside(result: HistoryResult, reason: str) -> HistoryResult:
+    """A delisted company's history (``listing``, BUG-437): its months kept, and every range N/A for *reason*, so no
+    historical value, percentile or implied value is set against its last price."""
+    result.ranges = [MetricRange(metric=m, na_reason=reason) for m in METRICS + ("fair_value",)]
+    return result
+
+
 def _no_multiple_reason(metric: str, point: Optional[TTMPoint], enterprise_value: Optional[float] = None) -> str:
     """Why the latest month has no *metric*, on its trailing year *point*. EV/EBITDA's reason is the first that
     applies of: no EBITDA or one of zero or less (with the debt found, or the EV above zero, there'd still be no

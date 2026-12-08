@@ -186,7 +186,7 @@ data/
 
 A collection writes its outputs as the companies arrive, 25 at a time (`--batch-size`): each batch's JSON files, its
 rows of the two CSVs (merged with the rows already there) and its companies in the database, each company in its own
-savepoint, then the batch is valued and every stored company ranked. A company whose database write fails is rolled
+savepoint, then the batch is valued and every stored company ranked (but a delisted one). A company whose database write fails is rolled
 back alone, and a run stopped part way keeps the batches it stored. The summary says `Stored in the database: N of M`.
 The exit code is 0 when the database took every company fetched, 1 when it didn't (each one is named in the log with
 why, such as a value SQLite can't write or a locked database), and 130 after Ctrl+C, which cancels the tickers not
@@ -427,7 +427,16 @@ for banks and REITs, DDM for non-payers) reports `applicable=false` with a plain
 than 2 years before the valuation's day ("basis FY2023 is more than 2 fiscal years old"): a
 company whose usable annual reports stopped isn't valued on them beside today's price (the
 same holds for the indicators on a fiscal-year basis: the reverse DCF, EPV, NCAV and the
-tangible Graham number). Every computed value is stored alongside the
+tangible Graham number). A delisted company isn't valued or ranked at its last price: one
+whose latest price bar is more than 30 days before the market's latest day here (the lower
+median of the companies' latest price-bar days, so an old copy of the database, a holiday or a
+run that collects a few companies after a long gap marks nobody; a company without price bars
+is never marked) gets every model, indicator and valuation-history range N/A ("delisted: no
+price since 2026-10-30, more than 30 days before ...", so no medians, verdicts or
+historical-value label), and the rank pass leaves it out of every percentile, group and
+Magic Formula rank, saying so on the STAT tab and in `/api/stocks/{ticker}/scores`, whether or
+not the run collected it. Its filings, prices, valuation history months and quality scores stay
+(`src/valuation/listing.py`, BUG-437). Every computed value is stored alongside the
 exact assumptions used (growth, discount rate, basis figures) in the `valuations` table,
 with cross-model bear/base/bull medians in `valuation_summary` — so results are
 reproducible and auditable, not just a live calculation.

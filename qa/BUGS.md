@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 1 · P3 38 · NEEDS-USER 0 · Decided: 9 · Verified: 408
+**Open:** P0 0 · P1 0 · P2 1 · P3 37 · NEEDS-USER 0 · Decided: 8 · Verified: 409
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2921,11 +2921,12 @@ Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: | Regression
 Repro: scores_oracle recomputes the Magic Formula ranks only from the stored inputs; BUG-374's 43 new ranks are checked by unit tests alone.
 Expected: an independent recompute of EBIT/EV and EBIT/(net working capital + net fixed assets).   Actual: none.
 ### BUG-437 [P3][VAL] A delisted company is still valued and ranked at its last price (KVUE)
-Status: OPEN (decided)
-Found: the orchestrator (iteration 284; BUG-429's residual) | Fixed: | Regression test:
+Status: VERIFIED (iteration 284; option A at the user's decision 2026-12-08)
+Found: the orchestrator (iteration 284; BUG-429's residual) | Fixed: (this commit) | Regression tests: tests/test_delisted.py (10 new); RED on HEAD's src: 9 failed, 1 passed
 Repro: Kimberly-Clark completed its acquisition of Kenvue on 2026-11-02 and KVUE stopped trading on the NYSE that day; KVUE's last price bar is 2026-10-30. The app values and ranks every stored company, so KVUE keeps a historical-value label, verdicts, scores and a Magic Formula rank at a frozen price; dropping it from a tickers file doesn't stop that, and nothing marks a company delisted.
 Expected: a company whose price stopped updating is marked delisted, not valued or ranked, its data kept.   Actual: valued at a frozen price.
 Decision (USER 2026-12-08): A, a delisted rule: a company whose latest price bar is older than 30 days is marked delisted and left out of valuations and ranks, its stored data kept; MEASURE FIRST (any company besides KVUE that the rule catches goes to the user). Later (C): refresh the S&P 500 list (python -m src.universe.sp500) when new members are next collected.
+Fix (iteration 284, `qa/evidence/bug437-investigation.txt`, `qa/evidence/bug437-verify-mine.txt`): new src/valuation/listing.py: a company is delisted when its latest price bar is more than 30 days before the market day, the lower median of the companies' latest bar days (not the clock: an old DB copy would mark everyone; not the newest bar: one late collection would); ^GSPC ignored; a company with no bars never marked. A delisted company's 6 models, 8 valuation ranges and 5 indicators are N/A with the reason ("delisted: no price since D, more than 30 days before M, ..."); its scores are kept, its ranks NULL and it is left out of the universe, sector, industry and Magic Formula ranks; STAT tab shows the reason. Moves on DB copies (rev44 H.db, engine over 502): HEAD vs fix every table identical: KVUE's last bar 2026-10-30 is 21 days before the market day 2026-11-20, so nobody is marked until a refresh stores bars from 2026-12-01. What-if at 20 days (KVUE only): KVUE medians/verdict None; 278 Magic Formula ranks move 1-4; 10 universe/sector composites +-2; industry group SIC 28 size 17 -> 16. Residuals: the screener still lists the row (valuation/rank fields NULL; Yahoo snapshot fields frozen); price-based scores stay at the frozen price; if over half the companies stop trading none is marked. Mutants bug437 19/19, requoted 6/6 killed; covering bug193 40/41 (m193 short-window survives at HEAD too) 2 stale, bug353 19/19 1 stale, industries-m5-2 76/76 5 stale, ttm1 27/27 2 stale (the newly stale requoted in bug437-requoted).
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

@@ -1351,6 +1351,8 @@ def scores_fragment(
             "fiscal_year": q["fiscal_year"],
             "computed_at": str(q["computed_at"] or "")[:10],
             "composite": f"{composite:.1f}" if composite is not None else None,
+            # Why a delisted company has none (BUG-437).
+            "composite_na": q["composite"]["na_reason"],
             "industry": industry,
             "ranks": [{"label": RANK_LABELS[k], "value": v if v is not None else "—",
                        "industry": ind["ranks"][k] if ind["ranks"][k] is not None else "—"}

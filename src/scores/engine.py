@@ -7,10 +7,11 @@ design.md ("SIC codes and industries")
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from ..exporters.sqlite_store import COMPANY_SIC_COLUMNS, SQLiteStore
 from ..universe.industries import group_label, group_scope, industry_groups, industry_members
+from ..valuation.listing import delisted_reasons
 from .fundamentals import growth, load_fundamentals, per_share_rows
 from .ranks import components, momentum, rank_industries, rank_universe
 from .scores import Market, compute_scores
@@ -103,9 +104,13 @@ def compute_ticker(conn: sqlite3.Connection, ticker: str) -> Tuple[Dict[str, Any
     return row, per_share_rows(f), signs
 
 
-def store_ticker(conn: sqlite3.Connection, store: SQLiteStore, ticker: str, computed_at: str) -> None:
-    """Compute one company's scores and replace its stored ones."""
+def store_ticker(conn: sqlite3.Connection, store: SQLiteStore, ticker: str, computed_at: str,
+                 delisted: Optional[str] = None) -> None:
+    """Compute one company's scores and replace its stored ones. A *delisted* company's (its reason,
+    ``valuation.listing``) keep its scores and say why the rank pass leaves it out: ``na_reasons["ranks"]``."""
     row, per_share, signs = compute_ticker(conn, ticker)
+    if delisted is not None:
+        row["na_reasons"] = json.dumps({**json.loads(row["na_reasons"]), "ranks": delisted})
     store.export_quality_scores(ticker, row, per_share, signs, computed_at)
 
 
@@ -150,7 +155,8 @@ def industry_columns(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
 
 def rank_all(db_path: Union[str, Path], ranked_at: str) -> int:
     """Rank every stored company against the universe (its sector where it has 10 peers) and within its SIC industry
-    group (``industry_columns``), and store the ranks, the composites and the Magic Formula rank. Returns the number
+    group (``industry_columns``), and store the ranks, the composites and the Magic Formula rank. A delisted company
+    (``valuation.listing``) is in no percentile, group or count, and its ranks are cleared. Returns the number
     ranked."""
     conn = sqlite3.connect(str(db_path))
     try:
@@ -159,12 +165,15 @@ def rank_all(db_path: Union[str, Path], ranked_at: str) -> int:
         codes = "c.sic, c.sic_description" if coded else "NULL AS sic, NULL AS sic_description"
         rows = _rows(conn, "SELECT q.ticker, q.components, q.earnings_yield, q.return_on_capital, c.sector_class, "
                      f"{codes} FROM quality_scores q LEFT JOIN companies c ON c.ticker = q.ticker", ())
+        delisted = delisted_reasons(conn)
     finally:
         conn.close()
-    for row in rows:
+    ranked = [row for row in rows if row["ticker"] not in delisted]
+    for row in ranked:
         row["components"] = json.loads(row["components"] or "{}")
-    ranks = rank_universe(rows)
-    for ticker, columns in industry_columns(rows).items():
+    ranks = rank_universe(ranked)
+    for ticker, columns in industry_columns(ranked).items():
         ranks[ticker].update(columns)
-    SQLiteStore(db_path=Path(db_path)).update_quality_ranks(ranks, ranked_at)
+    SQLiteStore(db_path=Path(db_path)).update_quality_ranks(
+        {**{row["ticker"]: {} for row in rows}, **ranks}, ranked_at)
     return len(ranks)
