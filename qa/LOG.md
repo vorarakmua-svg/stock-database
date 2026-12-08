@@ -4255,3 +4255,10 @@ Result: BUG-374 VERIFIED; BUG-431 filed.
 Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4897 passed, 2 skipped
 Commit: (this commit) fix(scores): EBIT is pretax income plus interest where no operating income is filed (BUG-374)
 Since review 45: 5 units -> review 46 due.
+
+## Iteration 283: 2026-12-08: code review 46 (82276da..4540680)
+Picked: review cadence (5 units since review 45).
+Did: 0 Critical; 1 Important (BUG-432 P2: BUG-407's per-filing summation mixes bases; FISV Q2s, BKR Q3 2017 cost above revenue, checked in the review's census); Minor BUG-433 (derived EBIT above EBITDA, 88 years); notes BUG-434 (map-load failure warned as a miss), BUG-435 (summed cost provenance), BUG-436 (no Magic Formula input oracle). Probes 6/6 fail at 4540680, pass at 82276da.
+Result: 5 filed.
+Commit: (this commit) qa: code review 46 (BUG-432..436)
+Since review 46: 0 units.

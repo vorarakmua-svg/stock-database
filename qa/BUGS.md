@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 32 · NEEDS-USER 0 · Decided: 8 · Verified: 408
+**Open:** P0 0 · P1 0 · P2 1 · P3 37 · NEEDS-USER 0 · Decided: 8 · Verified: 408
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2895,6 +2895,31 @@ Status: OPEN
 Found: the bug374 worker (iteration 279; BUG-374 follow-up at the user's decision 2026-12-07) | Fixed: | Regression test:
 Repro: canonical interest_expense maps InterestExpense, InterestExpenseDebt, InterestAndDebtExpense, InterestExpenseBorrowings, InterestExpenseOther, InterestCostsIncurred only; 23 of the filers BUG-374 derives EBIT for tag no such interest (likely InterestExpenseNonoperating), so 16 of the 43 newly ranked rank on pretax income alone (`qa/evidence/bug374-investigation.txt`).
 Expected: their interest read, EBIT = pretax income + interest.   Actual: interest counted as 0.
+### BUG-432 [P2][VALID] BUG-407's per-filing summation puts quarters on two bases (FISV Q2s, BKR Q3 2017 cost above revenue)
+Status: OPEN
+Found: code review 46 (`qa/evidence/review46.txt`, Important 1; regression from BUG-407, 14447f5) | Fixed: | Regression test:
+Repro: the proof that cost of revenue is filed in parts is decided per filing; a 10-K's quarterly note or a later filing's comparative column repeats the goods-only figure without the proof, so it stays unsummed. FISV every Q1 2009-2017 goods-only while Q2 = summed half less it (Q2 2014 cost 1.244B on revenue 1.253B; 82276da 0.171B); BKR 2017-09-30 cost 5.369B on revenue 5.301B (was 2.551B); GE, RTX, NOC quarters at 1.15-1.78x revenue. 19 new quarters out of line, mostly Q2s (not BUG-430's restated Q4 shape). Probes D:\stockdb-qa\review46\src\tests\test_review46.py, census D:\stockdb-qa\review46\cmp.txt.
+Expected: a period's cost of revenue summed wherever any filing proves its parts; no quarter mixes bases.   Actual: per-filing decision mixes summed and goods-only figures.
+### BUG-433 [P3][DATA] Derived EBIT above EBITDA in 88 years (EBIT from consolidated pretax, EBITDA fallback from the parent's net income)
+Status: OPEN
+Found: code review 46 (`qa/evidence/review46.txt`, Minor 1; BUG-374, 4540680) | Fixed: | Regression test:
+Repro: metrics_annual: BX latest year EBIT 7.68B vs EBITDA 4.79B; also KKR, IBKR, APO, ARES, DD, AES, VICI. The derived EBIT uses consolidated pretax income; EBITDA's fallback starts from net income to the parent (incl. discontinued operations). No Magic Formula rank moves. Options: align EBITDA's fallback (moves EBITDA: user's call, measure first) or document the two bases.
+Expected: EBIT and EBITDA on one basis, or the gap explained.   Actual: EBIT > EBITDA.
+### BUG-434 [P3][GATHER] The stored-CIK fallback warns "isn't in the SEC's ticker map" when the map couldn't be loaded at all
+Status: OPEN
+Found: code review 46 (`qa/evidence/review46.txt`, Note 2; BUG-429, 067c731) | Fixed: | Regression test:
+Repro: ticker_to_cik returns None both for a miss and for a map that failed to load; the fallback then warns every ticker that it isn't in the map (the data read is right).
+Expected: a map-load failure named as such.   Actual: a misleading per-ticker warning.
+### BUG-435 [P3][DATA] A summed cost of revenue keeps source tag CostOfGoodsSold and counts as reported
+Status: OPEN
+Found: code review 46 (`qa/evidence/review46.txt`, Note 3; BUG-407, 14447f5) | Fixed: | Regression test:
+Repro: _source_tags names the goods tag alone and coverage.py counts the cell REPORTED.
+Expected: provenance says the figure is a sum of parts.   Actual: one tag, reported.
+### BUG-436 [P3][QA] No oracle recomputes earnings yield and return on capital from the financials
+Status: OPEN
+Found: code review 46 (`qa/evidence/review46.txt`, Note 1) | Fixed: | Regression test:
+Repro: scores_oracle recomputes the Magic Formula ranks only from the stored inputs; BUG-374's 43 new ranks are checked by unit tests alone.
+Expected: an independent recompute of EBIT/EV and EBIT/(net working capital + net fixed assets).   Actual: none.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
