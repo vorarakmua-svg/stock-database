@@ -115,6 +115,11 @@ class StockData:
     # gives on, so the store, the JSON file and financial_history.csv remove a period it no longer gives only there
     # (BUG-344, BUG-380). Not in to_dict/JSON.
     years_back: Optional[int] = None
+    # The share splits the filer's own filings restated (``XBRLParser.extract_quarterly_financials``' splits_found:
+    # {"old_basis_filed", "new_basis_filed", "ratio"}), which the valuation's split history reads to take a split out
+    # of a combined Yahoo factor (BUG-184). None when the run didn't parse its quarters: the store keeps the stored
+    # rows. SQLite-only (``filing_splits``; not in to_dict/JSON).
+    filing_splits: Optional[List[Dict[str, Any]]] = None
 
     # SEC submission data
     sec_submissions: Dict[str, Any] = field(default_factory=dict)
@@ -204,6 +209,7 @@ class StockData:
         data.pop("financials_annual_vintages", None)
         data.pop("financials_annual_known", None)
         data.pop("years_back", None)
+        data.pop("filing_splits", None)
         data.pop("predecessor_error", None)
         data.pop("missing_report", None)
         data.pop("submissions_error", None)

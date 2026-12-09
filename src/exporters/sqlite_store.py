@@ -408,6 +408,14 @@ class SQLiteStore:
                 PRIMARY KEY (ticker, date)
             );
 
+            -- The share splits the filer's own filings restated (the parser's _split_restatements): made between
+            -- its last filing on the old basis and its first on the new, new shares per old (BUG-184).
+            CREATE TABLE IF NOT EXISTS filing_splits (
+                ticker TEXT NOT NULL, old_basis_filed TEXT NOT NULL, new_basis_filed TEXT NOT NULL,
+                ratio REAL NOT NULL,
+                PRIMARY KEY (ticker, old_basis_filed, new_basis_filed, ratio)
+            );
+
             CREATE TABLE IF NOT EXISTS collection_runs (
                 ticker TEXT NOT NULL,
                 collected_at TEXT NOT NULL,
@@ -1240,6 +1248,18 @@ class SQLiteStore:
         self._write_price_bars(conn, stock.ticker, stock.price_bars or [])
         self._write_earnings_history(conn, stock.ticker, stock.earnings_history or [])
         self._write_split_events(conn, stock.ticker, stock.splits or [])
+
+        # filing_splits: a run that parsed the quarters gives every split its filings restated, so it replaces the
+        # ticker's rows when it read the whole record (``speaks_for_record``); one that read part of it, or only
+        # fills (its predecessor unread), adds (BUG-184)
+        if stock.filing_splits is not None:
+            if speaks_for_record(stock):
+                conn.execute("DELETE FROM filing_splits WHERE ticker = ?", (stock.ticker,))
+            conn.executemany(
+                "INSERT OR IGNORE INTO filing_splits (ticker, old_basis_filed, new_basis_filed, ratio) "
+                "VALUES (?, ?, ?, ?)",
+                [(stock.ticker, s["old_basis_filed"], s["new_basis_filed"], float(s["ratio"]))
+                 for s in stock.filing_splits])
 
     @staticmethod
     def _clear_absent(conn: sqlite3.Connection, stock: StockData) -> None:

@@ -932,7 +932,8 @@ filer's CIK, as text without leading zeros.
     total (options included);
   - the change from the quarter before: `action` (`new`, `added`, `reduced` or `unchanged`), `shares_before`
     and `value_before`, `split_factor` (the share splits between the two quarters, applied to the shares
-    before: our tickers' from `split_events`, another security's inferred from the gurus' holdings, as the
+    before: our tickers' from their split history, `split_events` with the splits the filings record (`filing_splits`,
+    BUG-184), another security's inferred from the gurus' holdings, as the
     README describes) and `change_pct` (the change in shares against the split-adjusted shares before, as a fraction:
     0.25 is a quarter more; NULL for a new position). `action` is NULL on every row of a quarter without changes
     (`has_prior = 0`: the quarter before isn't stored, or one of the two is incomplete);
@@ -945,7 +946,7 @@ Each guru has its own latest quarter, its latest complete one (`MAX(period)` of 
 others' Q2 2026. The screener's `gurus_holding` and `gurus_buying` also leave out a stale guru, one whose next
 quarter's filing deadline (45 days after it, plus 3 for a deadline moved to a business day) is before the latest
 13F filing date stored: Scion, whose Q4 2025 report was due by 2026-02-17. `guru_positions` is derived from
-`guru_filings`, `guru_holdings`, `cusip_map` and `split_events`, and `--positions` rebuilds it.
+`guru_filings`, `guru_holdings`, `cusip_map`, `split_events` and `filing_splits`, and `--positions` rebuilds it.
 
 ```sql
 -- Each guru's latest quarter: when it was filed, what it holds, and whether it stands complete

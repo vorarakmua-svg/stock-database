@@ -287,9 +287,14 @@ class StockDataFetcher:
                     for warning in record.warnings[:record.repairs]:
                         stock.add_warning(warning)
                     annual_warnings = record.warnings[record.repairs:]
+                    found: List[Tuple[str, str, float]] = []
                     quarterly = self.xbrl_parser.extract_quarterly_financials(
-                        facts, quarters_back=(years_back * 4 if years_back else None), sector=sector
+                        facts, quarters_back=(years_back * 4 if years_back else None), sector=sector,
+                        splits_found=found
                     )
+                    # The splits the filings restated, for the split history (BUG-184).
+                    stock.filing_splits = [{"old_basis_filed": before, "new_basis_filed": after, "ratio": ratio}
+                                           for before, after, ratio in found]
                     split_levels = {end: period.pop("_split_levels") for end, period in quarterly.items()
                                     if "_split_levels" in period}
                     # The record as known on each filing day (the as-of snapshots) and each filing's views (its

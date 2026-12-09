@@ -515,8 +515,9 @@ How it's built:
   revenue was restated by more than 1% in 8% of the years.
 - **Multiples on totals.** Market cap = the close × the spin-off factors after that day × the quarter's
   share count, put on the price bars' split basis. Where Yahoo records a reverse split mixed into a spin-off's
-  factor (DD's 0.4725 of 2019 is its 1:3 times Corteva's 1.4175; HLT, LDOS, MSI, WTW), the split the filings
-  record (below) is taken out of it, and the spin-off's part alone is a spin-off factor (BUG-262). Dividing a price by a filed EPS would cross split
+  factor (DD's 0.4725 of 2019 is its 1:3 times Corteva's 1.4175; HLT, LDOS, MSI, WTW; HON's 0.9535 of 2026 is its
+  1:2 times a spin-off's 1.907), the split the filings record (below) is taken out of it, and the spin-off's part
+  alone is a spin-off factor (BUG-262, BUG-184). Dividing a price by a filed EPS would cross split
   bases. Zero or negative earnings, book, FCF or EBITDA give no multiple, nor does an enterprise value of zero
   or less (net cash at or above the market cap; the N/A reason names it, BUG-367), and the sector rules apply: no
   P/FCF or EV/EBITDA for banks, and P/FFO in place of P/E for REITs. Each month stores the enterprise value
@@ -545,7 +546,16 @@ How it's built:
   a share split's ratio (within 1%), its EPS the other way and its net income held, is a split between the two
   filings, whatever the years around it earned. Yahoo's history lacks five such reverse splits among the 502,
   mixed into a spin-off's factor (DD, HLT, LDOS, MSI; WTW's 2.649:1 reads as 3:8), and two outright (EXE's
-  1:200, HWM's 1:3) (BUG-262).
+  1:200, HWM's 1:3) (BUG-262). A split the 10-Qs restate shows before any 10-K can: a collection stores the
+  splits the filer's 10-Qs and 10-Ks restated (`filing_splits`: a count or per-share figure two filings give for
+  one period at a split's ratio, two such figures at least, one a count), and one dated in a window holding a Yahoo
+  factor that isn't a share split, and no share split, is taken out of the factor nearest it, as above (the window
+  runs from the last filing on the old basis to 92 days after the first on the new). HON's 10-Qs of 2026 restated
+  2025's counts by half for the 1:2 inside Yahoo's 0.9535 of 2026-06-29, which its FY2026 10-K would show only in
+  2027; read as a spin-off's factor, it left the fiscal years filed before it, and so HON's per-share models, at
+  half the price's basis (BUG-184). Such a split with no factor in its window adds nothing: the filings don't date
+  it, and a reverse merger's restated counts read as one (KDP's 2018). A database from before the table, or a
+  ticker not collected since, has none until its next collection.
   A fiscal year also knows when its count was last filed, so the declared splits dated between two years'
   filings fold their seam whenever it is nearer their product than 1.0, at any ratio: buybacks take a 3:2
   seam under 1.5 (ODFL, PCAR, RJF, ROL, WRB) and a stock-paid merger takes CNC's 2:1 beyond 1.25× (BUG-245).
@@ -1306,7 +1316,9 @@ is counted and reported, and what an earlier run stored stays. What each one tou
   the codes with no `cusip_map` row (and re-reads the `openfigi` ones from the cache).
 - `--positions`: nothing on the network. It reads the stored filings and entries, `cusip_map` and
   `split_events`, and writes `guru_quarters` and `guru_positions`: 3.3 seconds for 235 quarters. The changes
-  read `split_events` when they are built, so run it after a collection brings new splits.
+  read our companies' split history when they are built (`split_events` with the splits the filings record, as the
+  valuation reads it: HON's 1:2 inside Yahoo's 0.9535 of 2026 counts, so Dodge & Cox's 8,019 to 4,010 shares read
+  as added by 0.01%, not as a 50% sale; BUG-184), so run it after a collection brings new splits.
 
 The columns and queries are in the [USAGE_GUIDE](USAGE_GUIDE.md#sec-ownership).
 
@@ -1332,8 +1344,6 @@ The columns and queries are in the [USAGE_GUIDE](USAGE_GUIDE.md#sec-ownership).
   holder here; of HDFC Bank's five only Dodge & Cox traded within 5% of the bonus); on the data of 2026-10-25
   3,735 of the 4,745 security-quarters read have one holder, and RLI's is the only one inferred.
 - Stock dividends aren't adjusted: SCCO's 1% stock dividends read as small additions.
-- HON's 2026 reverse split is inside a combined price factor in Yahoo's split history, which isn't a share
-  split, so Dodge & Cox's HON reads as a 50% sale (8,019 to 4,010 shares; BUG-184).
 - Form 4 history is the last 3 years and the 13F history the last 8 quarters (`--years`, `--quarters`); the
   SEC's bulk data sets would reach further and aren't used. A quarter whose previous one isn't stored has no
   changes.
@@ -2854,7 +2864,8 @@ Tables: `companies`, `financials_annual`, `financials_quarterly`, `financials_tt
 plus (added for the web terminal — see [Web interface](#web-interface)) `price_bars`
 (daily OHLCV, also used for the `^GSPC` S&P 500 benchmark; see below for what its prices are), `analyst_snapshots`
 (point-in-time price targets/recommendations), `earnings_history` (EPS
-estimate/actual/surprise per quarter), `dividend_events`, `split_events`,
+estimate/actual/surprise per quarter), `dividend_events`, `split_events`, `filing_splits` (the share splits
+the filer's own 10-Qs and 10-Ks restated: last filing on the old basis, first on the new, ratio; BUG-184),
 `holders` (institutional + mutual-fund), `insider_transactions`, and `officers`; and the valuation
 layer's `valuations`, `valuation_summary`, `valuation_history` and `valuation_ranges` (see
 [Valuation history](#valuation-history)); and the quality scores' `per_share_annual`,

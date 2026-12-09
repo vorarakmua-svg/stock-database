@@ -3148,6 +3148,7 @@ class XBRLParser:
         facts: Dict[str, Any],
         quarters_back: Optional[int] = None,
         sector: Optional[str] = None,
+        splits_found: Optional[List[Tuple[str, str, float]]] = None,
     ) -> Dict[str, Dict[str, Any]]:
         """
         Extract standardized **discrete** quarterly financials, keyed by period-end.
@@ -3168,6 +3169,9 @@ class XBRLParser:
             quarters_back: Number of quarters to keep (most recent first).
                 ``None`` (default) keeps all available history.
             sector: as :meth:`extract_annual_financials` reads it.
+            splits_found: a list the share splits the filer's own filings restated
+                (``_split_restatements``: last old-basis filing, first new-basis filing, ratio)
+                are added to, for the store's ``filing_splits`` (BUG-184).
 
         Returns:
             Dictionary organized by period end date.
@@ -3187,6 +3191,8 @@ class XBRLParser:
         # after. Each quarter's per-share figures and counts go onto their year's, and
         # its basis is kept in ``_split_levels`` for the trailing years (BUG-082).
         splits = _split_restatements(us_gaap)
+        if splits_found is not None:
+            splits_found.extend(splits)
         level: Optional[Callable[[str], float]] = (
             (lambda filed: math.prod(ratio for _, after, ratio in splits if after <= filed)) if splits else None)
 

@@ -4457,3 +4457,13 @@ Result: BUG-430, BUG-438 VERIFIED; filed BUG-448 (Q2/Q3 residual).
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5274 passed, 2 skipped
 Commit: (this commit) fix(parser): a fourth quarter differences one vintage's year and nine months (BUG-430, BUG-438)
 Since review 48: 3 units.
+
+## Iteration 304: 2026-12-10: fix (BUG-184 P2, HON's reverse split from its 10-Qs)
+Picked: the price4 worker (option (b'), my call on the user's standing OK).
+Did: filing_splits table stores the 10-Qs' restated splits; split_history splits a combined Yahoo factor by them; 13F reads split_history; oracles first (362c0fe).
+- RED: 12 failed on HEAD's src; GREEN. Mutants 54/54 (1 stale at HEAD too). Look-ahead 0. Oracles pass.
+- Moves: HON only: median base 79.09 -> 119.70, OE verdict expensive -> cheap; 0 labels; 13F Dodge & Cox HON no longer a sale.
+Result: BUG-184 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5298 passed, 2 skipped
+Commit: (this commit) fix(valuation): a reverse split HON's 10-Qs restate splits Yahoo's combined factor (BUG-184)
+Since review 48: 4 units.
