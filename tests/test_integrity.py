@@ -496,3 +496,34 @@ def test_dividend_check_ends_the_schedule_on_the_collection_day(collected, flagg
     assert [(f.code, f.period) for f in findings] == ([("dividend_payments_missing", "2026")] if flagged else [])
     if flagged:
         assert "between 2026-05-26 and 2026-11-20" in findings[0].message
+
+
+# BUG-430: a restated year's quarters sum to the year as it stood when its nine months were filed; HPQ's FY2014
+# revenue, $111.454B in its 10-Ks of 2014-15, $56.651B in its 10-K of 2016 (the record's).
+_HPQ_QUARTERS = {"2014-01-31": _q(2014, 1, 28.154e9), "2014-04-30": _q(2014, 2, 27.309e9),
+                 "2014-07-31": _q(2014, 3, 27.585e9), "2014-10-31": _q(2014, 4, 28.406e9)}
+
+
+def test_quarters_that_sum_to_a_vintage_of_the_year_pass():
+    annual = {"2014": {"revenue": 56.651e9}}
+    vintages = {"2014": {"0001047469-14-009977": {"revenue": 111.454e9},
+                         "0000047217-16-000093": {"revenue": 56.651e9}}}
+    assert check_quarterly_sums(annual, _HPQ_QUARTERS, {"2014"}, vintages) == []
+
+
+@pytest.mark.parametrize("vintages", [
+    None,                                                          # no views given: the record alone, as before
+    {"2014": {"a": {"revenue": 100.0e9}}},                         # a view that isn't their sum either
+    {"2013": {"a": {"revenue": 111.454e9}}},                       # another year's view
+    {"2014": {"a": {"net_income": 111.454e9}}},                    # another field's figure
+    {"2014": {"a": {"revenue": 112.6e9}}},                         # just outside the tolerance (1%)
+])
+def test_quarters_that_sum_to_no_vintage_of_the_year_are_flagged(vintages):
+    annual = {"2014": {"revenue": 56.651e9}}
+    findings = check_quarterly_sums(annual, _HPQ_QUARTERS, {"2014"}, vintages)
+    assert [(f.code, f.period) for f in findings] == [("quarterly_sum_mismatch", "2014")]
+
+
+def test_a_vintage_within_the_tolerance_passes():
+    annual = {"2014": {"revenue": 56.651e9}}
+    assert check_quarterly_sums(annual, _HPQ_QUARTERS, {"2014"}, {"2014": {"a": {"revenue": 112.5e9}}}) == []

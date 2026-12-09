@@ -100,7 +100,7 @@ METRIC_OPTIONS: List[tuple[str, str]] = [
 # Unlisted columns fall back to the raw key name.
 _SCREENER_LABELS: Dict[str, str] = {
     "ebitda": "EBITDA",
-    "ebit": "EBIT",
+    "ebit": "EBIT (pretax income + interest where no operating income)",
     "nopat": "NOPAT",
     "free_cash_flow": "Free cash flow",
     "fcf_margin": "FCF margin",

@@ -110,12 +110,14 @@ def test_a_forward_dated_dividend_opens_no_year():
     assert record.periods["2010"]["dividends_per_share"] == 0.04
 
 
-def _balance_ahead(facts):
-    # The same 10-K also tags a balance dated 2011-12-31, ahead of its day: an instant opens its year once the facts
-    # reach its end (BUG-113). A flow filed ahead of its period's end is never read (BUG-370).
-    facts["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [
-        {"val": 2.0e12, "end": "2011-12-31", "fy": 2010, "fp": "FY", "form": "10-K", "filed": "2011-02-25",
-         "accn": "0000070858-11-000135"}]}}
+def _balance_ahead(facts, filed=None):
+    # The same 10-K also tags a balance dated 2011-12-31. Filed (*filed*) before that day, it is never read, as a flow
+    # filed ahead of its period's end isn't (BUG-113, BUG-370); without a filing day nothing says it was ahead, and
+    # its year opens once the facts reach its end.
+    entry = {"val": 2.0e12, "end": "2011-12-31", "fy": 2010, "fp": "FY", "form": "10-K", "accn": "0000070858-11-000135"}
+    if filed:
+        entry["filed"] = filed
+    facts["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [entry]}}
     return facts
 
 
@@ -127,6 +129,48 @@ def test_a_year_ended_on_its_filing_day_stays():
     assert sorted(record.periods) == ["2010", "2011"]
     assert record.periods["2011"]["total_assets"] == 2.0e12
     assert "dividends_per_share" not in record.periods["2011"]
+
+
+def test_a_balance_filed_ahead_of_its_day_opens_its_year_on_no_day():
+    # BUG-113: once the facts reach 2011-12-31, the balance the FY2010 10-K filed for that day is still no figure of it.
+    q3 = {"val": 2.0e10, "start": "2011-07-01", "end": "2011-09-30", "fy": 2011, "fp": "Q3", "form": "10-Q",
+          "filed": "2011-12-31", "accn": "0000070858-11-000999"}
+    record = build_annual_record(XBRLParser(), _balance_ahead(_bac_fy2010(q3), filed="2011-02-25"), ticker="BAC",
+                                 years_back=None)
+    assert sorted(record.periods) == ["2010"]
+    assert "total_assets" not in record.periods["2010"]
+    assert record.unended == []
+
+
+def _lly_fy2013(*later):
+    # LLY's FY2013 10-K, filed 2014-02-19, tags short-term borrowings at 2014-03-31, a day that hadn't come; it opened
+    # FY2014 with that figure alone from the 10-Q of 2014-04-28 (BUG-113). *later* adds facts filed afterwards.
+    k10 = {"form": "10-K", "fy": 2013, "fp": "FY", "filed": "2014-02-19", "accn": "0000059478-14-000008"}
+    revenue = [dict(k10, val=2.3113e10, start="2013-01-01", end="2013-12-31")]
+    borrowings = [dict(k10, val=4.23e8, end="2013-12-31"), dict(k10, val=1.0e9, end="2014-03-31")]
+    return {"facts": {"us-gaap": {"Revenues": {"units": {"USD": revenue + list(later)}},
+                                  "ShortTermBorrowings": {"units": {"USD": borrowings}}}}}
+
+
+_LLY_Q1 = {"val": 5.68e9, "start": "2014-01-01", "end": "2014-03-31", "fy": 2014, "fp": "Q1", "form": "10-Q",
+           "filed": "2014-04-28", "accn": "0000059478-14-000027"}
+
+
+def test_a_balance_dated_inside_the_year_ahead_opens_no_year():
+    record = build_annual_record(XBRLParser(), _lly_fy2013(_LLY_Q1), ticker="LLY", years_back=None)
+    assert sorted(record.periods) == ["2013"]
+    assert record.periods["2013"]["short_term_debt"] == 4.23e8
+    assert XBRLParser().extract_annual_vintages(_lly_fy2013(_LLY_Q1)).keys() == {"2013"}
+
+
+def test_a_balance_filed_on_its_day_is_read():
+    # A 10-K filed on its year's last day: its balance's day has come, as its flows' period is over.
+    k10 = {"form": "10-K", "fy": 2013, "fp": "FY", "filed": "2013-12-31", "accn": "0000059478-13-000099"}
+    facts = {"facts": {"us-gaap": {
+        "Revenues": {"units": {"USD": [dict(k10, val=2.3e10, start="2013-01-01", end="2013-12-31")]}},
+        "Assets": {"units": {"USD": [dict(k10, val=3.5e10, end="2013-12-31")]}}}}}
+    record = build_annual_record(XBRLParser(), facts, ticker="LLY", years_back=None)
+    assert (record.periods["2013"]["revenue"], record.periods["2013"]["total_assets"]) == (2.3e10, 3.5e10)
 
 
 def test_a_flow_filed_ahead_of_its_year_opens_it_on_no_day():

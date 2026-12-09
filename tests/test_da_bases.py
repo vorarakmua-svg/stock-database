@@ -389,3 +389,14 @@ def test_an_open_year_10q_read_as_a_total_of_its_own_carries_nothing():
                     {DDA: 610e6, DEPRECIATION: 201e6, INTANGIBLES: 331e6}))
     quarters, _ = _quarters(facts)
     assert quarters["2024-06-30"] == (pytest.approx(310e6), "derived:ytd_diff")
+
+
+def test_a_spread_year_reads_each_rung_as_spread_not_on_another_vintage():
+    # BUG-430's vintage rule leaves a spread year alone: the half year repeated as $300M the day the nine months were
+    # filed and as $290M by a later 10-Q would otherwise put the nine months' spread figure beside the half year's
+    # $300M as then, not its spread figure
+    restated = _AVGO + [(_AVGO_START, "2024-05-05", "10-Q", "2024-09-11", {DEPRECIATION: 300e6}),
+                        (_AVGO_START, "2024-05-05", "10-Q", "2025-06-12", {DEPRECIATION: 290e6})]
+    quarters, _ = _quarters(_facts(*restated))
+    expected = _spread(_AVGO_START, _AVGO_ENDS, [139e6, 290e6, 437e6, 593e6], 9860e6)
+    assert [quarters[end][0] for end in _AVGO_ENDS] == pytest.approx(expected)

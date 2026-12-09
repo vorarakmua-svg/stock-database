@@ -4225,3 +4225,273 @@ Did: measured the derivation over all 502; Magic Formula ranks move (314 -> 357 
 Result: BUG-374 NEEDS-USER (A / A2 / hold). The loop stops here at the user's request.
 Commit: (this commit) qa: BUG-374 measured, to the user
 Since review 45: 2 units.
+
+## Iteration 280: 2026-12-07: fix (BUG-407, BUG-408, cost of revenue in parts and a first-quarter stray)
+Picked: the user said "continue fix bug" (BUG-374 still with the user); branch qa/loop-3 off main c8a90a0. The bug407 worker (opus).
+Did: a cost of goods and a cost of services shown as the cost of revenue are summed (BUG-407); a first quarter's stray is measured against another report of the same period (BUG-408 Q1/Q2). New BUG-430 (Q4 on two bases).
+- RED: RED on HEAD's src: tests/test_cost_parts.py fails to import _cost_parts_summed (the worker's shimmed RED: 7 failed, 29 passed); GREEN. Mutants bug407 18/18 killed; covering specs rev44 (+2 requoted), vintage1, bug392, mc1-b397 (+requoted), valid2-b393 all killed (4 stale, stale at HEAD too)
+- Moves: 0 medians, verdicts, owner-earnings verdicts, labels, scores; gross_margin 102 annual cells FY2007-18.
+Result: BUG-407, BUG-408 VERIFIED. bug429 worker handed back options (KVUE label None -> near) -> to the user.
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4859 passed, 2 skipped
+Commit: (this commit) fix(parser): cost of revenue filed in parts is summed; a first quarter's stray cost is caught (BUG-407, BUG-408)
+Since review 45: 3 units.
+
+## Iteration 281: 2026-12-07: fix (BUG-429, KVUE read under its stored CIK)
+Picked: the bug429 worker; the user chose option A (2026-12-07) after seeing KVUE's label move None -> near.
+Did: on a ticker-map miss the collection reads the SEC under the CIK the database stores for the ticker.
+- RED: RED on HEAD's src: 3 failed, 4 passed; GREEN. Mutants bug429 9/9 killed; covering bug309 2/2, bug358-359-373 8/8, bug232 25/25 (7 stale, stale at HEAD too)
+- Moves: KVUE label None -> near (the user's decision); 0 medians, verdicts, owner-earnings verdicts.
+Result: BUG-429 VERIFIED. The user also chose BUG-374 option A (applied next).
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4866 passed, 2 skipped
+Commit: (this commit) fix(fetch): a ticker the SEC's map no longer lists is read under its stored CIK (BUG-429)
+Since review 45: 4 units.
+
+## Iteration 282: 2026-12-08: fix (BUG-374, EBIT derived where no operating income is filed)
+Picked: the bug374 set; the user chose option A (2026-12-07).
+Did: per year, outside banks and insurers, EBIT = pretax income + interest expense where no operating income is tagged, marked as derived; only the Magic Formula reads it. Filed BUG-431 (InterestExpenseNonoperating).
+- RED: RED on HEAD's src: 31 failed, 55 passed; GREEN. Mutants bug374 23/23, requoted-ttm1 2/2 killed; covering bug179 14/14, bug193 42/43 (m193_predictability_short_window_reason_changed survives at HEAD too, unrelated), bug193-requoted 1/1, bug197-199 2/2, bug198 28/28, bug353 20/20, industries-m5-2 77/77 (4 stale), ttm1 27/27 (2 stale), web2 13/13
+- Moves (measured on 82276da): 0 medians, verdicts, owner-earnings verdicts, labels; Magic Formula ranked 314 -> 357.
+Result: BUG-374 VERIFIED; BUG-431 filed.
+Gates: ruff All checks passed; mypy Success: no issues found in 84 source files; pytest 4897 passed, 2 skipped
+Commit: (this commit) fix(scores): EBIT is pretax income plus interest where no operating income is filed (BUG-374)
+Since review 45: 5 units -> review 46 due.
+
+## Iteration 283: 2026-12-08: code review 46 (82276da..4540680)
+Picked: review cadence (5 units since review 45).
+Did: 0 Critical; 1 Important (BUG-432 P2: BUG-407's per-filing summation mixes bases; FISV Q2s, BKR Q3 2017 cost above revenue, checked in the review's census); Minor BUG-433 (derived EBIT above EBITDA, 88 years); notes BUG-434 (map-load failure warned as a miss), BUG-435 (summed cost provenance), BUG-436 (no Magic Formula input oracle). Probes 6/6 fail at 4540680, pass at 82276da.
+Result: 5 filed.
+Commit: (this commit) qa: code review 46 (BUG-432..436)
+Since review 46: 0 units.
+
+## Iteration 284: 2026-12-08: fix (BUG-437, a delisted company isn't valued or ranked)
+Picked: the bug437 worker; the user chose option A (2026-12-08).
+Did: a company whose latest price is over 30 days before the median company's latest price day is marked delisted: valuations N/A with the reason, ranks left out, data kept.
+- RED: RED on HEAD's src: 9 failed, 1 passed; GREEN. Mutants bug437 19/19, requoted 6/6 killed; covering bug193 40/41 (m193 short-window survives at HEAD too) 2 stale, bug353 19/19 1 stale, industries-m5-2 76/76 5 stale, ttm1 27/27 2 stale (the newly stale requoted in bug437-requoted)
+- Moves: none on today's data (KVUE 21 days behind); KVUE is caught after the next refresh.
+Result: BUG-437 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4907 passed, 2 skipped
+Commit: (this commit) fix(valuation): a company with no price for 30 days is delisted, not valued or ranked (BUG-437)
+Since review 46: 1 unit.
+
+## Iteration 285: 2026-12-08: fix (BUG-432, cost of revenue summed per period, code review 46)
+Picked: the bug432 worker (review 46's Important; regression from BUG-407).
+Did: an unproven filing reads the summed cost where an earlier-or-same-day filing proved the same period.
+- RED: RED on HEAD's src: 5 failed, 20 passed; GREEN. Mutants bug432 8/8, bug407-requoted 3/3 killed; bug407 15/15 (3 stale, requoted); look-ahead 0 cells
+- Moves: 0 medians, verdicts, labels, scores; gross margin CRL FY2012 77.18% -> 34.71%.
+Result: BUG-432 VERIFIED; residual BUG-438 filed.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4916 passed, 2 skipped
+Commit: (this commit) fix(parser): a period proven summed is read summed in every filing that repeats it (BUG-432)
+Since review 46: 2 units.
+
+## Iteration 286: 2026-12-08: fix (BUG-434 map-load warning, BUG-435 summed cost provenance, code review 46)
+Picked: the bug434 worker (review 46 Notes 2 and 3).
+Did: a map that couldn't be loaded is named as such; a summed cost of revenue is tagged derived:cost_parts_summed.
+- RED: 5 failed on HEAD's src; GREEN. Mutants 15/15 new killed (+3 requoted); covering bug429, bug407, bug432 killed.
+- Moves: 0 values, medians, verdicts, labels; source_tags text only (121 annual, 324 vintage cells).
+Result: BUG-434, BUG-435 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4927 passed, 2 skipped
+Commit: (this commit) fix: name a ticker map that failed to load; tag a summed cost of revenue derived (BUG-434, BUG-435)
+Since review 46: 3 units.
+
+## Iteration 287: 2026-12-08: QA tool (BUG-436, Magic Formula oracle, code review 46)
+Picked: the bug436 worker (review 46 Note 1).
+Did: an independent oracle for EBIT, earnings yield, return on capital and the Magic Formula rank.
+- Tests 14 new (green on HEAD by design). Mutants bug436 15/15, bug374 23/23 killed.
+- Real data (502 copy): 0 mismatches in every gate.
+Result: BUG-436 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4941 passed, 2 skipped
+Commit: (this commit) qa(oracle): recompute the Magic Formula's EBIT, earnings yield and return on capital (BUG-436)
+Since review 46: 4 units.
+
+## Iteration 288: 2026-12-08: fix (BUG-433, EBITDA on EBIT's basis, the variant; code review 46)
+Picked: the bug433 worker (user decision: align, measure first; then the variant after the strict rule's measurement).
+Did: EBITDA = EBIT + D&A; the net-income fallback only where no operating or pretax income, named in ebitda_basis.
+- RED: 15 failed, 48 passed on HEAD's src; GREEN. Mutants bug433 13/13, bug374 23/23, bug436 15/15 killed.
+- Moves: 0 medians/verdicts; labels DOC, DVN, EMR, KKR; 4 stars; EBIT > EBITDA 93 -> 14. Applied at the user's standing OK.
+Result: BUG-433 VERIFIED; filed BUG-439 (negative stored D&A).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 4959 passed, 2 skipped
+Commit: (this commit) fix(metrics): EBITDA on EBIT's basis; net-income fallback only without operating or pretax income (BUG-433)
+Since review 46: 5 units (review 47 due).
+
+## Iteration 289: 2026-12-08: tests (BUG-081 part 1, code review 7's surviving mutants)
+Picked: the bug081 worker.
+Did: 46 tests holding the ADS ratio, _filed_between, split-detection date, undo and unpriced rules.
+- Mutants bug081 21/21 killed; tests green on HEAD's src (test-only).
+Result: BUG-081 part 1 VERIFIED; reviews 9 and 10's survivors remain (BUG-081 OPEN).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5005 passed, 2 skipped
+Commit: (this commit) test: hold code review 7's surviving mutants of the ADS and split rules (BUG-081 part 1)
+Since review 46: 5 units (review 47 running; test-only units not counted).
+
+## Iteration 290: 2026-12-08: code review 47 (scope 5819b92..bcf77f2: BUG-434/435, BUG-436, BUG-433)
+Picked: review 47 (5 units since review 46).
+Did: an opus reviewer, `qa/evidence/review47.txt`: 0 Critical, 0 Important, 4 Minor, 5 Notes; mutants 6/12 killed (2 real gaps folded into BUG-440, the rest equivalent).
+- Filed BUG-440 (quarterly summed-cost tag), BUG-441 (oracle ranked set), BUG-442 (scores_oracle ranks delisted), BUG-443 (docs).
+- Checked clean: the _summed mark doesn't leak; coverage prefix; BUG-434 flag lifecycle (a wording-only race with workers); EBITDA rule recomputed on V.db 9020/9020; every EBITDA consumer on one basis; ebitda_basis migration.
+Result: review 47 RECORDED.
+Commit: (this commit) qa: code review 47 (BUG-440..443)
+Since review 47: 0 units.
+
+## Iteration 291: 2026-12-09: fix (BUG-440..443, code review 47's Minors)
+Picked: the rev47fix worker.
+Did: quarterly summed-cost tag; both oracles recompute the delisted set and gate the ranked count; docs.
+- RED: 13 failed, 50 passed on HEAD's src; GREEN. Mutants bug440 5/5, bug441 9/9, bug442 8/8; covering bug435, bug432, bug436, bug437 killed.
+- Moves: 0 values, medians, verdicts, labels; 7 quarterly source_tags. Oracles on V.db pass (magic 7/7, scores 14/14).
+Result: BUG-440, 441, 442, 443 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5021 passed, 2 skipped
+Commit: (this commit) fix: tag a summed first-quarter cost; oracles recompute the delisted set (BUG-440..443)
+Since review 47: 1 unit.
+
+## Iteration 292: 2026-12-09: tests (BUG-081 part 2, reviews 9 and 10's surviving mutants)
+Picked: the bug081b worker.
+Did: 62 tests holding the migration lock, ADS count, TTM counts, split-seam and EPS-scale rules.
+- Mutants bug081b 31/32 killed (m92_own_nonpositive equivalent); tests green on HEAD's src (test-only).
+Result: BUG-081 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5083 passed, 2 skipped
+Commit: (this commit) test: hold reviews 9 and 10's surviving mutants (BUG-081 part 2)
+Since review 47: 1 unit (test-only units not counted).
+
+## Iteration 293: 2026-12-09: fix (BUG-439, negative D&A)
+Picked: the bug439 worker (BUG-433 residual).
+Did: a negative D&A fact gives way to the next tag; a proven sign-flipped filing is read by magnitude.
+- RED: 13 failed on HEAD's src; GREEN. Mutants bug439 9/9; D&A specs killed (7 stale before). Look-ahead 0.
+- Moves: 0 medians/verdicts; KKR OE verdict cheap -> None, KKR label near -> below, AES star 1 -> 2.5; applied at the user's standing OK (orchestrator's recommendation).
+Result: BUG-439 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5096 passed, 2 skipped
+Commit: (this commit) fix(parser): a negative D&A gives way to the filing's positive figure; a proven flip is read by magnitude (BUG-439)
+Since review 47: 2 units.
+
+## Iteration 294: 2026-12-09: fix (BUG-409, BUG-411 debt totals; BUG-410 WONTFIX)
+Picked: the debt4 worker (BUG-331's residuals).
+Did: HST's senior notes set aside beside the obligations total; MET's narrower obligations set aside beside its long-term debt line.
+- RED: 13 failed, 22 passed on HEAD's src; GREEN. Mutants debt4 12/12, bug319-requoted-debt4 4/4; covering specs killed. Look-ahead 0.
+- Moves: 0 medians, verdicts, labels, scores; HST/MET debt and valuation_history EV. BUG-410 WONTFIX (A); filed BUG-444 (Ford FY2018-25).
+Result: BUG-409, BUG-411 VERIFIED; BUG-410 WONTFIX.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5115 passed, 2 skipped
+Commit: (this commit) fix(parser): HST's notes and MET's narrower obligations give way to the balance sheet's debt (BUG-409, BUG-411)
+Since review 47: 3 units.
+
+## Iteration 295: 2026-12-09: fix (BUG-412, 413, 414 short-term debt)
+Picked: the debt5 worker (BUG-259's split items).
+Did: the balance sheet's identity, LongTermDebt and issuance costs decide whether borrowings hold the maturities; an earlier filing's noncurrent figure marks a LongTermDebt as a line; paper inside the maturities is counted once.
+- RED: 16 failed on HEAD's src; GREEN. Mutants debt5 33/33, requoted 2/2; covering specs as at HEAD. Look-ahead 0.
+- Moves: 0 medians, verdicts, OE verdicts, labels, scores; short-term debt at 12 filers.
+Result: BUG-412, 413, 414 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5160 passed, 2 skipped
+Commit: (this commit) fix(parser): short-term debt told from the balance sheet; paper inside maturities counted once (BUG-412..414)
+Since review 47: 4 units.
+
+## Iteration 296: 2026-12-09: fix (BUG-431 interest expense tags, with R1)
+Picked: the bug431 worker (BUG-374 follow-up); held for the user, applied at their decision.
+Did: InterestExpenseNonoperating/Operating read after InterestExpense; a trace of interest with no debt activity doesn't prove debt (R1).
+- RED: 9 failed (431), 20 failed (R1 on 431); GREEN. Mutants 100/100 killed; stale ones stale at HEAD.
+- Moves: 0 medians, verdicts, OE verdicts; labels EME, INCY, KKR, SRE, TYL; 6 stars; ~95 composites; MF ranked 357 -> 356.
+Result: BUG-431 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5194 passed, 2 skipped
+Commit: (this commit) fix(scores): read nonoperating interest expense; a trace of interest alone doesn't prove debt (BUG-431)
+Since review 47: 5 units (review 48 due).
+
+## Iteration 297: 2026-12-09: fix (BUG-268 provenance, BUG-300 docs)
+Picked: the prov268 worker.
+Did: a combined short-term debt is tagged derived:debt_combined; a stated paper names the 10-K it came from; the D&A order documented.
+- RED: 7 failed on HEAD's src; GREEN. Mutants b268 6/6; covering specs as at HEAD. 0 values move (501-filer parse).
+- Moves: none; provenance only (coverage counts 6,926 short-term debt periods as DERIVED).
+Result: BUG-268, BUG-300 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5202 passed, 2 skipped
+Commit: (this commit) fix(parser): a combined short-term debt and a stated paper name where they came from (BUG-268); D&A order documented (BUG-300)
+Since review 47: 6 units (review 48 running).
+
+## Iteration 298: 2026-12-09: code review 48 (scope 44194ad..77b5a9b: BUG-440..443, 081, 439, 409/411, 412-414, 431, 268/300)
+Picked: review 48 (6 units since review 47).
+Did: an opus reviewer, `qa/evidence/review48.txt`: 0 Critical, 0 Important, 2 Minor (docs), notes; mutants 25/31 killed (2 real gaps, 3 equivalent, 1 mis-specified then killed).
+- Filed BUG-445 (R1 docs), BUG-446 (derived:debt_combined docs), BUG-447 (two surviving mutants).
+- Checked clean: oracle independence in range; R1 the same in fundamentals, history, both oracles; no conflicting interest tags in the cache; no look-ahead; the rules agree across annual/quarterly/vintage/as-of; marks don't leak.
+Result: review 48 RECORDED.
+Commit: (this commit) qa: code review 48 (BUG-445..447)
+Since review 48: 0 units.
+
+## Iteration 299: 2026-12-09: fix (BUG-445..447, code review 48's findings)
+Picked: the rev48fix worker.
+Did: R1 and derived:debt_combined documented, pinned by doc tests; two tests kill review 48's surviving mutants.
+- RED: 2 doc tests failed on HEAD's docs; GREEN. Mutants b447 2/2.
+- Moves: none (docs and tests only).
+Result: BUG-445, 446, 447 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5206 passed, 2 skipped
+Commit: (this commit) docs: R1 and the combined short-term debt tag documented; review 48's mutants held (BUG-445..447)
+Since review 48: 0 units (docs/tests only).
+
+## Iteration 300: 2026-12-09: fix (BUG-415 current debt lines; BUG-417, 418, 444 WONTFIX)
+Picked: the debt6 worker (BUG-259's split items, Ford).
+Did: NotesAndLoansPayable(Current), OtherLongTermDebtCurrent and ConvertibleNotesPayableCurrent read where the balance sheet shows them as current debt; 417/418/444 closed as documented known gaps.
+- RED: 13 failed, 17 guards pass on HEAD's src; GREEN. Mutants bug415 20/20; covering specs as at HEAD. Look-ahead 0.
+- Moves: 0 medians, verdicts, stars; label CNP above -> near (boundary); composites at 4, MF ranks shift (XYZ ranked). Applied at the user's decision after the measurement.
+Result: BUG-415 VERIFIED; BUG-417, 418, 444 WONTFIX (user, option A).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5236 passed, 2 skipped
+Commit: (this commit) fix(parser): read current debt filed as notes and loans, other or convertible current debt (BUG-415); known gaps 417/418/444
+Since review 48: 1 unit.
+
+## Iteration 301: 2026-12-09: fix (BUG-113 forward-dated balances; BUG-132, BUG-287 WONTFIX)
+Picked: the store3 worker.
+Did: a balance filed before its date is not read, like a flow (BUG-370); BUG-132's split mix documented; BUG-287 kept as BUG-179's design.
+- RED: 5 failed on HEAD's src; GREEN. Mutants bug113 7/7, debt5 as at HEAD. Look-ahead 0; as-of oracle 0 differences.
+- Moves: none (financials_annual_known loses LLY FY2014's early row).
+Result: BUG-113 VERIFIED; BUG-132, BUG-287 WONTFIX (orchestrator per user's standing OK).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5240 passed, 2 skipped
+Commit: (this commit) fix(parser): a balance filed before its date isn't read (BUG-113); split mix documented (BUG-132), BUG-287 kept
+Since review 48: 2 units.
+
+## Iteration 302: 2026-12-09: BUG-152 verified, BUG-153 WONTFIX (docs); BUG-184 raised to P2
+Picked: the price4 worker.
+Did: README notes for an un-re-collected spin-off jump (152) and Yahoo's missing old splits (153); BUG-184 found to halve HON's current valuations.
+- Moves: none (README only).
+Result: BUG-152 VERIFIED (re-collection); BUG-153 WONTFIX; BUG-184 P2, option (b') decided on the user's standing OK.
+Gates: README only; doc tests 2 passed in 0.27s
+Commit: (this commit) docs: old splits and un-re-collected spin-offs on the charts (BUG-152, BUG-153); BUG-184 raised to P2
+Since review 48: 2 units (docs only here).
+
+## Iteration 303: 2026-12-10: fix (BUG-430 Q4 on one vintage, Q4-only; BUG-438)
+Picked: the bug430 worker (user's decision to build and measure the Q4-only variant).
+Did: a fourth quarter pairs the year with the same vintage's nine months; year-to-date cost summed where proven; the sum check accepts any view of the year.
+- RED: 20 failed on HEAD's src; GREEN. Mutants 34/34. Look-ahead 5 pre-existing cells.
+- Moves: 0 medians/verdicts; 8 labels (CCI, DOC, EXC, GE, MMM, NWSA, SRE, TT); quality score 5 drop, 5 rise. Q4-only chosen on the user's standing OK (full: 94 drops).
+Result: BUG-430, BUG-438 VERIFIED; filed BUG-448 (Q2/Q3 residual).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5274 passed, 2 skipped
+Commit: (this commit) fix(parser): a fourth quarter differences one vintage's year and nine months (BUG-430, BUG-438)
+Since review 48: 3 units.
+
+## Iteration 304: 2026-12-10: fix (BUG-184 P2, HON's reverse split from its 10-Qs)
+Picked: the price4 worker (option (b'), my call on the user's standing OK).
+Did: filing_splits table stores the 10-Qs' restated splits; split_history splits a combined Yahoo factor by them; 13F reads split_history; oracles first (362c0fe).
+- RED: 12 failed on HEAD's src; GREEN. Mutants 54/54 (1 stale at HEAD too). Look-ahead 0. Oracles pass.
+- Moves: HON only: median base 79.09 -> 119.70, OE verdict expensive -> cheap; 0 labels; 13F Dodge & Cox HON no longer a sale.
+Result: BUG-184 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5298 passed, 2 skipped
+Commit: (this commit) fix(valuation): a reverse split HON's 10-Qs restate splits Yahoo's combined factor (BUG-184)
+Since review 48: 4 units.
+
+## Iteration 305: 2026-12-10: fix (BUG-416, BUG-420 quarterly debt; BUG-419, 421-424 WONTFIX)
+Picked: the qdebt7 worker (BUG-259/294's split quarterly items).
+Did: short-term debt kept on balance-sheet dates; quarters read a year end shown as several lines; the rest documented as known gaps.
+- RED: 6 + 18 failed on HEAD's src; GREEN. Mutants bug416 2/2, bug420 20/20, requoted 319/171 killed. Look-ahead 0.
+- Moves: 0 medians, verdicts, labels, stars, composites, Magic Formula; EQT historical value within its label.
+Result: BUG-416 VERIFIED, BUG-420 VERIFIED in part; BUG-419, 421, 422, 423, 424 WONTFIX (orchestrator per user's standing OK).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5333 passed, 2 skipped
+Commit: (this commit) fix(parser): quarterly debt on balance-sheet dates and summed year-end lines (BUG-416, BUG-420); known gaps 419-424
+Since review 48: 5 units (review 49 due).
+
+## Iteration 306: 2026-12-10: BUG-223 WONTFIX (docs); BUG-375 investigated, B1 decided
+Picked: the dim8 worker.
+Did: confirmed neither V's class EPS/counts nor AES/TXT/PCAR's segment debt is in companyfacts; README documents both.
+- Moves: none (README only).
+Result: BUG-223 WONTFIX (feature proposal B for the user); BUG-375 OPEN, B1 to build and measure.
+Gates: README only; doc tests 2 passed
+Commit: (this commit) docs: figures filed only by class or segment aren't read (BUG-223, BUG-375)
+Since review 48: 5 units (review 49 due).
+
+## Iteration 307: 2026-12-10: code review 49 (scope 11c2604..8ad136e)
+Picked: review 49 (5 units since review 48).
+Did: an opus reviewer, `qa/evidence/review49.txt`: 0 Critical, 0 Important, 2 Minor (BUG-415's CRM example, placed-line tags), notes; mutants 59/62 killed (1 test gap, 2 equivalent).
+- Filed BUG-449 (CRM docs), BUG-450 (placed-line provenance), BUG-451 (test gap, docstrings, latent window).
+- Checked clean: filing_splits on old DBs and partial/fill runs; oracle independence; rules across paths; no look-ahead; docs otherwise accurate.
+Result: review 49 RECORDED.
+Commit: (this commit) qa: code review 49 (BUG-449..451)
+Since review 49: 0 units.

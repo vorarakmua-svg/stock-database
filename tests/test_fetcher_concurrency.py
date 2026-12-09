@@ -134,6 +134,30 @@ def test_assess_clean_company_scores_100(tmp_path):
     assert stock.data_quality["score"] == 100
 
 
+def test_assess_reads_quarters_against_the_years_vintages(tmp_path):
+    # BUG-430: a year a later 10-K restated has quarters summing to the year as it stood then; the run's vintages
+    # (financials_annual_vintages) hold that figure, so no quarterly_sum_mismatch
+    fetcher = _make_fetcher(tmp_path, workers=1)
+    stock = StockData(ticker="OK", cik="000", company_name="OK Inc.")
+    stock.financials_annual = {
+        str(y): {"fiscal_year": y, "revenue": 1.0e9 + (y - 2021) * 1.0e8,
+                 "net_income": 1.0e8, "operating_income": 1.5e8,
+                 "total_assets": 2.0e9, "total_liabilities": 1.0e9,
+                 "total_equity": 1.0e9, "operating_cash_flow": 2.0e8}
+        for y in (2021, 2022, 2023, 2024)
+    }
+    stock.financials_annual = clean_annual(stock.financials_annual, [])
+    stock.financials_quarterly = {end: {"fiscal_year": 2024, "fiscal_quarter": q, "revenue": 0.3e9}
+                                  for q, end in enumerate(("2024-03-31", "2024-06-30", "2024-09-30",
+                                                           "2024-12-31"), start=1)}
+    fetcher._compute_metrics(stock)
+    fetcher._assess(stock)
+    assert "quarterly_sum_mismatch" in {f["code"] for f in stock.data_quality["findings"]}  # 1.2B beside 1.3B
+    stock.financials_annual_vintages = {"2024": {"0000000000-25-000001": {"revenue": 1.2e9}}}
+    fetcher._assess(stock)
+    assert "quarterly_sum_mismatch" not in {f["code"] for f in stock.data_quality["findings"]}
+
+
 def test_assess_flags_dividend_payments_missing_from_yahoo(tmp_path):
     # CB: Yahoo's history has no payment between 2025-06-13 and 2026-03-13, while its SEC
     # filings declare a full year of dividends for FY2025.

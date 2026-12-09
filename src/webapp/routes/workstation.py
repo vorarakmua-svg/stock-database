@@ -1324,7 +1324,7 @@ def scores_fragment(
         {"label": "Magic Formula rank", "value": str(magic["rank"]) if magic["rank"] is not None else "—",
          "note": f"not ranked: {magic['na_reason']}" if magic["rank"] is None and magic["na_reason"]
                  else f"earnings yield {fmt_pct(magic['earnings_yield'])}, return on capital "
-                      f"{fmt_pct(magic['return_on_capital'])}"},
+                      f"{fmt_pct(magic['return_on_capital'])}" + (f"; {magic['note']}" if magic["note"] else "")},
         {"label": "NCAV / share", "value": fmt_price(q["ncav_per_share"]),
          "note": q["ncav_na_reason"] or "current assets less all liabilities, per share (Graham's net-net)"},
         {"label": "Momentum", "value": fmt_pct(q["momentum"]),
@@ -1351,6 +1351,8 @@ def scores_fragment(
             "fiscal_year": q["fiscal_year"],
             "computed_at": str(q["computed_at"] or "")[:10],
             "composite": f"{composite:.1f}" if composite is not None else None,
+            # Why a delisted company has none (BUG-437).
+            "composite_na": q["composite"]["na_reason"],
             "industry": industry,
             "ranks": [{"label": RANK_LABELS[k], "value": v if v is not None else "—",
                        "industry": ind["ranks"][k] if ind["ranks"][k] is not None else "—"}

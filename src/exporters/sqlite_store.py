@@ -54,6 +54,9 @@ _METRIC_COLUMNS = [
     "loss_ratio", "combined_ratio",
     "ffo", "affo", "ffo_per_share", "ffo_payout",
 ]
+# Text beside the ratios: how the year's EBIT was had, NULL for its filed operating income (BUG-374); how its EBITDA
+# was had where it isn't EBIT + D&A, NULL otherwise (BUG-433). Not metrics the screener filters or charts.
+_METRIC_TEXT_COLUMNS = ["ebit_basis", "ebitda_basis"]
 
 # Point-in-time market/valuation columns for the snapshot table.
 _SNAPSHOT_COLUMNS = [
@@ -341,6 +344,7 @@ class SQLiteStore:
                 ticker TEXT NOT NULL,
                 fiscal_year INTEGER NOT NULL,
                 {_cols_ddl(_METRIC_COLUMNS)},
+                {_cols_ddl(_METRIC_TEXT_COLUMNS, "TEXT")},
                 PRIMARY KEY (ticker, fiscal_year)
             );
 
@@ -402,6 +406,14 @@ class SQLiteStore:
             CREATE TABLE IF NOT EXISTS split_events (
                 ticker TEXT NOT NULL, date TEXT NOT NULL, ratio REAL,
                 PRIMARY KEY (ticker, date)
+            );
+
+            -- The share splits the filer's own filings restated (the parser's _split_restatements): made between
+            -- its last filing on the old basis and its first on the new, new shares per old (BUG-184).
+            CREATE TABLE IF NOT EXISTS filing_splits (
+                ticker TEXT NOT NULL, old_basis_filed TEXT NOT NULL, new_basis_filed TEXT NOT NULL,
+                ratio REAL NOT NULL,
+                PRIMARY KEY (ticker, old_basis_filed, new_basis_filed, ratio)
             );
 
             CREATE TABLE IF NOT EXISTS collection_runs (
@@ -783,7 +795,12 @@ class SQLiteStore:
             "financials_annual_vintages": {"calendar_year": "INTEGER", "source_tags": "TEXT",
                                             **{c: "REAL" for c in _CANONICAL_COLUMNS}},
             "financials_annual_known": {c: "REAL" for c in _CANONICAL_COLUMNS},
-            "metrics_annual": {c: "REAL" for c in _METRIC_COLUMNS},
+            # The EBIT's basis (BUG-374): NULL in a year stored before the column, whose EBIT is its operating
+            # income, until the next collection. The EBITDA's (BUG-433) likewise: NULL in a year stored before it,
+            # whose EBITDA stays the former one (net income + interest + taxes + D&A where the year states no
+            # operating income), though NULL reads as EBIT + D&A, until the company's next collection.
+            "metrics_annual": {**{c: "REAL" for c in _METRIC_COLUMNS},
+                               **{c: "TEXT" for c in _METRIC_TEXT_COLUMNS}},
             "market_snapshots": {**{c: "REAL" for c in _SNAPSHOT_COLUMNS},
                                  **{c: "TEXT" for c in _SNAPSHOT_TEXT_COLUMNS}},
             # What a run's SEC read lacked (BUG-251, BUG-279): NULL in every run stored before the column, which
@@ -1078,7 +1095,7 @@ class SQLiteStore:
             if year_metrics and "error" not in year_metrics:
                 mrow = {"ticker": stock.ticker,
                         "fiscal_year": row["fiscal_year"]}
-                mrow.update({c: year_metrics.get(c) for c in _METRIC_COLUMNS})
+                mrow.update({c: year_metrics.get(c) for c in _METRIC_COLUMNS + _METRIC_TEXT_COLUMNS})
                 self._upsert(conn, "metrics_annual", ["ticker", "fiscal_year"], mrow)
 
         # financials_quarterly
@@ -1231,6 +1248,18 @@ class SQLiteStore:
         self._write_price_bars(conn, stock.ticker, stock.price_bars or [])
         self._write_earnings_history(conn, stock.ticker, stock.earnings_history or [])
         self._write_split_events(conn, stock.ticker, stock.splits or [])
+
+        # filing_splits: a run that parsed the quarters gives every split its filings restated, so it replaces the
+        # ticker's rows when it read the whole record (``speaks_for_record``); one that read part of it, or only
+        # fills (its predecessor unread), adds (BUG-184)
+        if stock.filing_splits is not None:
+            if speaks_for_record(stock):
+                conn.execute("DELETE FROM filing_splits WHERE ticker = ?", (stock.ticker,))
+            conn.executemany(
+                "INSERT OR IGNORE INTO filing_splits (ticker, old_basis_filed, new_basis_filed, ratio) "
+                "VALUES (?, ?, ?, ?)",
+                [(stock.ticker, s["old_basis_filed"], s["new_basis_filed"], float(s["ratio"]))
+                 for s in stock.filing_splits])
 
     @staticmethod
     def _clear_absent(conn: sqlite3.Connection, stock: StockData) -> None:

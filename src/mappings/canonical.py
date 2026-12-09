@@ -104,7 +104,9 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         ("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"),
         description="Cost of revenue, with the direct cost lines (managed care's medical costs, a lessor's "
                     "direct costs of its leased property) its filing's total costs show beside it "
-                    "(xbrl_parser._cost_lines_in_cost_of_revenue).",
+                    "(xbrl_parser._cost_lines_in_cost_of_revenue); a cost of goods and a cost of services "
+                    "its filing's income statement shows as its cost of revenue, with no whole tagged, "
+                    "summed (xbrl_parser._cost_parts_summed).",
     ),
     CanonicalField(
         "gross_profit", "Gross Profit", INCOME, UNIT_USD, DURATION,
@@ -130,12 +132,25 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         "interest_expense", "Interest Expense", INCOME, UNIT_USD, DURATION,
         (
             "InterestExpense",
+            # The 2024 taxonomy's split of InterestExpense, the income statement's line, which filers moved to for
+            # FY2024 on (JNJ, LLY, MRK, KLAC: the nonoperating one; COHR, IBKR and the banks: the operating one),
+            # each the InterestExpense figure its filer tagged in the years both are tagged (in 380 of 393 annual
+            # periods the nonoperating one, 67 of 73 the operating one).
+            # Before the parts and the other bases below, as InterestExpense is: a 10-K tags its line beside a note's
+            # interest on debt (SHW), interest incurred with the capitalized part (APD: $616M beside $214M expensed)
+            # or a part (MCHP's InterestExpenseOther, $5.5M beside $259M), while its 10-Qs tag the line alone, and a
+            # quarter that is the year less nine months took the two bases (APD's Q4 FY2025, $470M). Nonoperating
+            # before operating (ETN tags both, the same figure). Not the net tags (InterestIncomeExpenseNonoperatingNet
+            # and InterestIncomeExpenseNet are net of interest income: NKE, EMR, NEM file only those) (BUG-431).
+            "InterestExpenseNonoperating",
+            "InterestExpenseOperating",
             "InterestExpenseDebt",
             "InterestAndDebtExpense",
             "InterestExpenseBorrowings",
             "InterestExpenseOther",
             "InterestCostsIncurred",
         ),
+        description="Interest expense, as the income statement gives it: the first of its tags a period has.",
     ),
     CanonicalField(
         "pretax_income", "Pre-Tax Income", INCOME, UNIT_USD, DURATION,
@@ -265,17 +280,20 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # DebtInstrumentCarryingAmount: often one instrument's, on days with no balance sheet
         # (SLB's $0.5B note at 2020-12-31). A 10-Q that tags none of these reads its line under
         # another concept where its year-end column shows the annual record's figure (ORCL's
-        # LongTermNotesAndLoans; ``xbrl_parser._long_term_debt_lines``, BUG-171). A figure on a day the filing's
-        # balance sheet doesn't show, or under half of another of its kind under a later tag, is a note's or a
-        # part, not read (``xbrl_parser._debt_on_balance_sheet_dates``, ``_debt_parts_set_aside``; BUG-319).
+        # LongTermNotesAndLoans; ``xbrl_parser._long_term_debt_lines``, BUG-171), or several lines it tags there
+        # making that figure up, summed (INCY's convertible and subordinated notes; BUG-420). A figure on a day
+        # the filing's balance sheet doesn't show, or under half of another of its kind under a later tag, is a note's
+        # or a part, not read (``xbrl_parser._debt_on_balance_sheet_dates``, ``_debt_parts_set_aside``; BUG-319).
         # Then the debt and lease obligations, a total of LongTermDebt's kind (HST's balance sheet's debt beside
-        # its facility's LongTermDebt), less its current part as the totals below (BUG-331).
+        # its facility's LongTermDebt and its senior notes' NotesPayable, 95% of it or less: BUG-409), less its
+        # current part as the totals below (BUG-331).
         # Last the totals with current debt of filers that tag no other (GM's
         # LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities, PGR's
         # DebtLongtermAndShorttermCombinedAmount); on a date beside the current debt they hold, which
         # they would count twice, less the current part the same filing tags there, and unread where it
         # tags none (KVUE's, TRV's; ``xbrl_parser._totals_beside_current_debt_set_aside``; BUG-203,
-        # BUG-364, Q23).
+        # BUG-364, Q23). The total with the maturities outranks debt and lease obligations its filing tags beside
+        # it where it is the larger as read (MET's, without its securitization entities' debt; BUG-411).
         ("LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations",
          "LongTermNotesPayable", "UnsecuredLongTermDebt", "ConvertibleLongTermNotesPayable",
          "NotesPayable", "DebtAndCapitalLeaseObligations",
@@ -295,6 +313,10 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # current line under another concept where its year-end column shows the annual record's figure
         # (ORCL's NotesPayableCurrent; ``xbrl_parser._short_term_debt_lines``, BUG-292), unless its long-term
         # debt reads a total the 10-Q shows holding the line (AMGN's 2014-03-31 LongTermDebt; BUG-383).
+        # Notes and loans payable and the current part of other or convertible debt are read as the borrowings or
+        # the maturities where a filing tags no such figure (KO's, XYZ's, CRM's; ``xbrl_parser._current_debt_lines``,
+        # BUG-415). A figure on a day the filing's balance sheet doesn't show is a note's, not read (GE's $2.0B at
+        # 2015-10-09; ``xbrl_parser._debt_on_balance_sheet_dates``, BUG-416).
         ("DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
         description="Debt due within a year: short-term borrowings and the current maturities of long-term debt.",
     ),
@@ -357,7 +379,8 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # BUG-170, BUG-274). With no total, a line the filing shows to hold the depreciation and that amortization is
         # read as the D&A (WDAY's OtherDepreciationAndAmortization), and one it shows to be the amortization line
         # beside the depreciation is added to it (FLEX's; MTD's AmortizationOfDeferredCharges)
-        # (``xbrl_parser._da_other_lines``, BUG-276).
+        # (``xbrl_parser._da_other_lines``, BUG-276). A figure below zero is no D&A: set aside, or read by magnitude
+        # where a later filing shows its filing tagged the sign flipped (``xbrl_parser._da_signs_read``, BUG-439).
         ("DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
          "DepreciationAmortizationAndOther", "DepreciationAndAmortization", "Depreciation"),
         description="Depreciation and amortization: the filing's total, else its depreciation and its amortization of "

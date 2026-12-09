@@ -110,7 +110,10 @@ INDICATORS = ("reverse_dcf", "epv", "ncav", "ps_value", "graham_tangible")
 FA = ("revenue", "operating_income", "pretax_income", "interest_expense", "income_tax_expense", "long_term_debt",
       "short_term_debt", "commercial_paper", "cash_and_equivalents", "short_term_investments", "accounts_receivable",
       "inventory", "current_assets", "total_liabilities", "total_equity", "goodwill", "intangible_assets",
-      "shares_outstanding", "weighted_avg_shares_diluted")
+      "shares_outstanding", "weighted_avg_shares_diluted", "debt_issued", "debt_repaid")
+#: Interest at or below this share of revenue, with no debt issued or repaid and no long-term debt the year before,
+#: proves no debt (BUG-431's R1).
+INTEREST_PROOF_SHARE = 0.002
 SNAP = ("collected_at", "current_price", "market_cap", "beta", "risk_free_rate", "shares_outstanding")
 
 #: Every gate run, for the summary line.
@@ -395,7 +398,12 @@ def debt(d: Data, t: str, fy: int, f: Dict[str, Num], sector: str) -> Tuple[Num,
     filed = total if total is not None else (sum(present) if present else None)
     if any(v is not None and v > 0 for v in tags + [total]):
         return filed, "known"
-    if (f.get("interest_expense") or 0.0) > 0:
+    interest, revenue = f.get("interest_expense") or 0.0, f.get("revenue")
+    prior = ((d.fa.get(t) or {}).get(fy - 1) or {}).get("long_term_debt")
+    small = (revenue is not None and revenue > 0 and interest <= INTEREST_PROOF_SHARE * revenue
+             and not (f.get("debt_issued") or 0.0) > 0 and not (f.get("debt_repaid") or 0.0) > 0
+             and not (prior or 0.0) > 0)
+    if interest > 0 and (sector in FINANCIALS or not small):
         return None, "unknown"
     if sector in FINANCIALS:
         return filed, "as filed"

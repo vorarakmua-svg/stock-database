@@ -186,7 +186,7 @@ data/
 
 A collection writes its outputs as the companies arrive, 25 at a time (`--batch-size`): each batch's JSON files, its
 rows of the two CSVs (merged with the rows already there) and its companies in the database, each company in its own
-savepoint, then the batch is valued and every stored company ranked. A company whose database write fails is rolled
+savepoint, then the batch is valued and every stored company ranked (but a delisted one). A company whose database write fails is rolled
 back alone, and a run stopped part way keeps the batches it stored. The summary says `Stored in the database: N of M`.
 The exit code is 0 when the database took every company fetched, 1 when it didn't (each one is named in the log with
 why, such as a value SQLite can't write or a locked database), and 130 after Ctrl+C, which cancels the tickers not
@@ -349,7 +349,9 @@ python diagnose.py AAPL MSFT GOOGL
 - Company submissions and filings
 - The SEC's ticker map (`company_tickers.json`), which gives each ticker its CIK: cached for a week, then fetched
   again (a stale copy stands, with a warning, when the SEC can't be reached); a ticker the cached map lacks has it
-  fetched again once a run (BUG-235). Cached submissions carry the version of their shape and are fetched again when
+  fetched again once a run (BUG-235); one the map no longer lists (KVUE, after its acquisition) is read under the CIK
+  the database stores for it, with a warning, so its SEC rows are parsed again (BUG-429); when the map couldn't be loaded at all (no cached copy,
+  the SEC unreachable) the warning says so instead of naming each ticker a miss (BUG-434). Cached submissions carry the version of their shape and are fetched again when
   an earlier build wrote them (BUG-296), and such a file then doesn't date the run's SEC read (BUG-371)
 - Insider transactions (Form 4): each filing's XML for the last 3 years, parsed (see
   [SEC ownership](#sec-ownership-insiders-and-gurus))
@@ -426,7 +428,16 @@ for banks and REITs, DDM for non-payers) reports `applicable=false` with a plain
 than 2 years before the valuation's day ("basis FY2023 is more than 2 fiscal years old"): a
 company whose usable annual reports stopped isn't valued on them beside today's price (the
 same holds for the indicators on a fiscal-year basis: the reverse DCF, EPV, NCAV and the
-tangible Graham number). Every computed value is stored alongside the
+tangible Graham number). A delisted company isn't valued or ranked at its last price: one
+whose latest price bar is more than 30 days before the market's latest day here (the lower
+median of the companies' latest price-bar days, so an old copy of the database, a holiday or a
+run that collects a few companies after a long gap marks nobody; a company without price bars
+is never marked) gets every model, indicator and valuation-history range N/A ("delisted: no
+price since 2026-10-30, more than 30 days before ...", so no medians, verdicts or
+historical-value label), and the rank pass leaves it out of every percentile, group and
+Magic Formula rank, saying so on the STAT tab and in `/api/stocks/{ticker}/scores`, whether or
+not the run collected it. Its filings, prices, valuation history months and quality scores stay
+(`src/valuation/listing.py`, BUG-437). Every computed value is stored alongside the
 exact assumptions used (growth, discount rate, basis figures) in the `valuations` table,
 with cross-model bear/base/bull medians in `valuation_summary` — so results are
 reproducible and auditable, not just a live calculation.
@@ -504,8 +515,9 @@ How it's built:
   revenue was restated by more than 1% in 8% of the years.
 - **Multiples on totals.** Market cap = the close × the spin-off factors after that day × the quarter's
   share count, put on the price bars' split basis. Where Yahoo records a reverse split mixed into a spin-off's
-  factor (DD's 0.4725 of 2019 is its 1:3 times Corteva's 1.4175; HLT, LDOS, MSI, WTW), the split the filings
-  record (below) is taken out of it, and the spin-off's part alone is a spin-off factor (BUG-262). Dividing a price by a filed EPS would cross split
+  factor (DD's 0.4725 of 2019 is its 1:3 times Corteva's 1.4175; HLT, LDOS, MSI, WTW; HON's 0.9535 of 2026 is its
+  1:2 times a spin-off's 1.907), the split the filings record (below) is taken out of it, and the spin-off's part
+  alone is a spin-off factor (BUG-262, BUG-184). Dividing a price by a filed EPS would cross split
   bases. Zero or negative earnings, book, FCF or EBITDA give no multiple, nor does an enterprise value of zero
   or less (net cash at or above the market cap; the N/A reason names it, BUG-367), and the sector rules apply: no
   P/FCF or EV/EBITDA for banks, and P/FFO in place of P/E for REITs. Each month stores the enterprise value
@@ -534,7 +546,16 @@ How it's built:
   a share split's ratio (within 1%), its EPS the other way and its net income held, is a split between the two
   filings, whatever the years around it earned. Yahoo's history lacks five such reverse splits among the 502,
   mixed into a spin-off's factor (DD, HLT, LDOS, MSI; WTW's 2.649:1 reads as 3:8), and two outright (EXE's
-  1:200, HWM's 1:3) (BUG-262).
+  1:200, HWM's 1:3) (BUG-262). A split the 10-Qs restate shows before any 10-K can: a collection stores the
+  splits the filer's 10-Qs and 10-Ks restated (`filing_splits`: a count or per-share figure two filings give for
+  one period at a split's ratio, two such figures at least, one a count), and one dated in a window holding a Yahoo
+  factor that isn't a share split, and no share split, is taken out of the factor nearest it, as above (the window
+  runs from the last filing on the old basis to 92 days after the first on the new). HON's 10-Qs of 2026 restated
+  2025's counts by half for the 1:2 inside Yahoo's 0.9535 of 2026-06-29, which its FY2026 10-K would show only in
+  2027; read as a spin-off's factor, it left the fiscal years filed before it, and so HON's per-share models, at
+  half the price's basis (BUG-184). Such a split with no factor in its window adds nothing: the filings don't date
+  it, and a reverse merger's restated counts read as one (KDP's 2018). A database from before the table, or a
+  ticker not collected since, has none until its next collection.
   A fiscal year also knows when its count was last filed, so the declared splits dated between two years'
   filings fold their seam whenever it is nearer their product than 1.0, at any ratio: buybacks take a 3:2
   seam under 1.5 (ODFL, PCAR, RJF, ROL, WRB) and a stock-paid merger takes CNC's 2:1 beyond 1.25× (BUG-245).
@@ -590,16 +611,25 @@ Checked against Yahoo's own figures by `qa/oracle/history_vs_yahoo.py`, which im
 Limitations:
 - It's a history of how the market priced a company, not a forecast. A business that changed (a
   spin-off, a new segment) or a short history reads poorly, as GuruFocus warns of its own GF Value.
-- It isn't available for share classes that the filings and the quote count differently (BRK-B, V, BX;
-  Q7), without trailing years (SPCX), or without a quote with a price to check our share count against.
+- It isn't available for share classes that the filings and the quote count differently (BX; Q7), for a
+  company whose filings tag its share counts only by class (BRK-B, V; BUG-223: "no share counts in the
+  quarterly financials"), without trailing years (SPCX), or without a quote with a price to check our share
+  count against.
 - Yahoo normalizes EBITDA, so our EV/EBITDA can read apart from Yahoo's (MRK, PFE). A quarter whose 10-Q
   long-term debt can't be read has no EV: TMUS's and CAT's 10-Qs tag it only under their own concepts, which
   the SEC's company facts don't carry (BUG-171). That holds for a company whose 10-Ks report long-term debt,
   unless the latest 10-K at or before the quarter (the first, for a quarter before any) reads as without debt,
-  as the quality scores read a year: no debt tagged and no interest paid. Then the quarter is valued with none
-  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest but no debt tagged, or with
-  short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may be unread. A
-  company whose 10-Ks never report long-term debt has its quarters valued as tagged.
+  as the quality scores read a year: no debt tagged and no interest that proves a debt (BUG-431's R1: interest
+  of at most 0.2% of the year's revenue, with no debt issued or repaid in the year and no long-term debt the
+  year before, proves none; VRTX's FY2025 $13.3M, 0.11%). Then the quarter is valued with none
+  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest that proves a debt but no debt
+  tagged, or with short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may
+  be unread. The rule's residual is 19 history years read as debt-free although the filer had debt the parser
+  doesn't read (PHM, LEN, PYPL and META among them), valued with a zero-debt EV. A
+  company whose 10-Ks never report long-term debt has its quarters valued as tagged. AES, TXT and PCAR are such
+  companies although they borrow: they tag their debt only with dimensions (TXT's and PCAR's segments) or under
+  concepts of their own (AES), which the SEC's company facts don't carry, so their EV is their market cap and their
+  EV/EBITDA reads low (BUG-375).
 
 ### Quality scores
 
@@ -632,13 +662,24 @@ Inputs:
   1.25× and its net income not held as a split holds it): it is the other company's. KDP loses Dr Pepper Snapple's
   FY2015-16 and ECHO EchoStar's FY2015-20 before DISH's, and their CAGRs start after them; the six models read
   those years as before (BUG-263).
-- **Debt.** A year with no debt tagged and no interest expense is debt-free, outside banks and insurers (ISRG,
-  ANET, PANW, PLTR and VRTX tag none): total debt 0, net debt less its cash and short-term investments, and
-  ROIC on equity less cash, by `metrics_annual`'s formulas (it leaves all three empty for them). A year that
+- **Debt.** A year with no debt tagged and no interest expense that proves a debt is debt-free, outside banks and
+  insurers (ISRG, ANET, PANW and PLTR tag none): total debt 0, net debt less its cash and short-term investments,
+  and ROIC on equity less cash, by `metrics_annual`'s formulas (it leaves all three empty for them). A year that
   paid interest with no debt tagged has debt the mapping doesn't read (AES's, under concepts of its own the SEC's
-  company facts don't carry), so its debt, net debt and ROIC are unknown, and so are its WACC, earnings yield,
-  cash / debt and debt / revenue (BUG-189, BUG-190). A missing interest figure alone proves nothing: many filers with debt tag
-  their interest under a name not mapped. `metrics_annual` keeps its figures as filed.
+  company facts don't carry; F's and KKR's FY2025), so its debt, net debt and ROIC are unknown, and so are its
+  WACC, earnings yield, cash / debt and debt / revenue (BUG-189, BUG-190). Unless the interest is at most 0.2% of
+  the year's revenue, with no debt issued or repaid in the year and no long-term debt the year before: a finance
+  lease's or a credit facility's cost, not a debt's (BUG-431's R1: VRTX's FY2025 $13.3M, 0.11%, $5.7M of it on
+  $112M of finance leases; INCY, DECK, EME, TPL and P at 0.05-0.09%). The latest years whose interest is a debt not
+  read sit at 0.36% and above (SNDK, F 0.67%, HOOD 0.72%, KKR 14%); banks and insurers read any interest so. Older
+  years the rule reads as debt-free hold debt under concepts the mapping doesn't read in some cases (PHM's FY2009-12
+  senior notes, a homebuilder's interest going into its homes' cost; LEN's FY2015-16, PYPL's FY2017 and META's
+  FY2015 notes). So do TXT's FY2022-25 and PCAR's FY2012-25, every one of their latest years: they tag their debt
+  only with segment dimensions (TXT's Manufacturing and Finance groups, PCAR's Truck and Financial Services), which
+  the SEC's company facts don't carry, and no interest expense the mapping reads (TXT's is net of interest income
+  since FY2022), so their debt / EBITDA reads 0 and EPV takes them as debt-free (BUG-375). A missing interest
+  figure alone proves nothing: some filers with debt tag only their interest net of interest income.
+  `metrics_annual` keeps its figures as filed.
 - **CAGRs** over 3, 5 and 10 years (revenue, EPS and EBITDA per share) or 5 (FCF and book value per share):
   `(last / first) ** (1 / years) - 1`, when both ends are positive and the start year is exactly that many
   fiscal years back.
@@ -654,7 +695,8 @@ history" for momentum), or the zero total the ratio divides by (BUG-193):
   and shows as "Not tested" (BUG-186), and the tests that ran are stored ("F out of N tested"). N/A for
   banks and insurers (no current ratio or gross margin).
 - **Altman Z**, the original model: `1.2·WC/TA + 1.4·RE/TA + 3.3·EBIT/TA + 0.6·MVE/TL + 1.0·Sales/TA`, with
-  WC = current assets - current liabilities, EBIT = operating income and MVE the latest snapshot's market cap.
+  WC = current assets - current liabilities, EBIT = operating income (as filed: not the Magic Formula's derived
+  EBIT, so a year without operating income has no Z) and MVE the latest snapshot's market cap.
   Below 1.81 is the distress zone, 1.81-2.99 grey, above 2.99 safe. N/A for banks, insurers, REITs and
   utilities (a regulated utility's heavy assets read as distress: D, DUK, NEE and SO all score below 1.2).
   Z'', Altman's variant for non-manufacturers, needs the SIC code. It is stored since Milestone 5 (see
@@ -739,13 +781,32 @@ any run re-ranks everyone.
 - The **Magic Formula rank** (Greenblatt) sums the ranks of the earnings yield (EBIT / EV, EV = market cap +
   net debt) and the return on capital (EBIT / (net working capital + net PP&E), net working capital = current
   assets - cash - (current liabilities - short-term debt), counted as 0 when negative: a business its
-  customers fund, as MA's, V's or BKNG's, ties up only its PP&E). It ranks the companies with both, 314 of the
-  389 outside banks, insurers, utilities and REITs in the 2026-11-20 data; 1 is best, and a tie goes to the higher
+  customers fund, as MA's, V's or BKNG's, ties up only its PP&E). EBIT is the year's operating income; a year
+  that states none takes pretax income plus interest expense (GuruFocus's EBIT; an untagged interest counts as 0,
+  as the EPV's EBIT takes it), `metrics_annual`'s `ebit` by the rule its `ebit_basis` names (BUG-374). Its `ebitda` is
+  that EBIT plus D&A, on the same basis (BUG-433: the fallback had started from net income to the parent, BX FY2025
+  EBIT 7,680M above EBITDA 4,787M), so EBIT doesn't exceed it: a year's D&A is never below zero (BUG-439). A year with
+  neither operating nor pretax income has no EBIT, and its EBITDA keeps that fallback, net income + interest + taxes
+  + D&A, marked by `ebitda_basis` ("net income + interest + taxes + D&A; no operating or pretax income"; CASY,
+  NVR, PHM, PSX and several REITs' years); `ebitda_basis` is NULL where EBITDA is EBIT + D&A (and in a year stored
+  before BUG-433, until its next collection: [Sector-aware metrics](#sector-aware-metrics), EBIT). No D&A, no EBITDA.
+  The rule is
+  per year: of the 61 companies whose latest year tags no operating income in the 2026-11-20 data, 39 tag it in no
+  year (XOM, CVX, LLY, MRK, PFE, IBM) and 22 did in earlier years (JNJ to FY2014, GE to FY2012, KLAC to FY2014, DE
+  to FY2024). 55 of them file pretax income: 45 with an interest figure (13 of them under
+  the 2024 taxonomy's interest lines, read since BUG-431: JNJ, LLY, MRK, BMY, KLAC...), 10 without one (ARES, BKR,
+  EMR, GE, LEN, NEM, NKE, NWSA, PCAR, TXT tag only interest net of interest income, or paid), whose EBIT is their
+  pretax income alone and so understates it by their interest. The STAT tab and the API's
+  `magic_formula.note` say so ("EBIT is pretax income plus interest expense: FY2025 files no operating income").
+  It ranks the companies with both, 356 of the 389 outside banks, insurers, utilities and REITs in the 2026-11-20
+  data (314 before BUG-374; 43 of those 55 joined; 357 before BUG-431); 1 is best, and a tie goes to the higher
   earnings yield. The STAT tab says why the others have no rank (BUG-191): for those four sectors the sector rule,
-  whatever input a REIT or a utility misses (BUG-353), and for the rest the missing input: 61 tag no operating
-  income (JNJ, LLY, MRK, PFE, XOM, CVX, IBM, GE, DE, KLAC and others; no tag holds it, so it needs an EBIT
-  definition, BUG-203), 5 no PP&E (GM, GEHC, GEV, ICE, URI), 3 no current assets or liabilities, 3 a debt the
-  mapping doesn't read and 3 no annual financials. PP&E is the net figure, else the line with finance-lease
+  whatever input a REIT or a utility misses (BUG-353), and for the rest the missing input: 11 no current assets or
+  liabilities (APO, ARES, BX,
+  DE, DHI, LEN, PCAR and TXT of the 55; BLK, IVZ, TROW), 6 neither operating nor pretax income (CASY,
+  INVH, NVR, PHM, PSX, SKYD), 6 no PP&E (GE, GEHC, GEV, GM, ICE, URI), 7 a debt the mapping doesn't read (HOOD, VRSN,
+  XYZ; since BUG-431 F, IBKR, KKR, SNDK) and 3 no annual financials. PP&E is the
+  net figure, else the line with finance-lease
   right-of-use assets that UNP, HD, TSLA, META, GOOGL, LOW and T tag instead (BUG-203).
 
 It is computed with the valuations, after a collection, a web job or `python -m src.valuation.backfill`, into
@@ -796,7 +857,9 @@ Where it shows:
   predictability stars, ROIC - WACC, the scores' debt / EBITDA) are on the page (BUG-201).
 
 Checked by `qa/oracle/scores_oracle.py`, which imports nothing from `src` and recomputes from the raw tables,
-with its own split basis (each year's count from its latest filing, times the declared splits after it). All 9
+with its own split basis (each year's count from its latest filing, times the declared splits after it) and its own
+reading of the delisted companies (BUG-437's rule from `price_bars`, gated against the stored `na_reasons["ranks"]`;
+they are in none of its rankings, BUG-442). All 9
 gates pass on the 127 companies (`qa/evidence/scores-m2-5-oracle.txt`): the fiscal year scored (127/127), the
 per-share series within 2% (6,630/6,630 values), the CAGRs within 0.5 points (1,367/1,367), each Piotroski
 test and F (1,397/1,397), Altman Z and its zone within 0.5% (127/127), Beneish M and its variables within 0.5%
@@ -804,6 +867,8 @@ test and F (1,397/1,397), Altman Z and its zone within 0.5% (127/127), Beneish M
 ranks, composite and Magic Formula rank recomputed from the stored components (889/889). Years ending before a
 company's first price bar plus a year (160 per-share values, 30 CAGRs) aren't compared: their basis is an
 approximation the filings don't state.
+
+`qa/oracle/magic_formula_oracle.py` (BUG-436; imports nothing from `src`) recomputes the Magic Formula's inputs, which `scores_oracle` takes as stored: each year's EBIT (operating income, else pretax income plus interest expense, a bank's stored N/A) and its basis against `metrics_annual`, then the latest year's earnings yield (EBIT / (market cap + total debt - cash - short-term investments)) and return on capital (EBIT / (net working capital without cash and short-term debt, floored at 0, + net PP&E)) within 1e-6, and the Magic Formula rank from its own two ratios, each failure naming the company. `tests/test_magic_formula_oracle.py` runs it over the engine's own output on a database holding each kind of year; breaking the EBIT, EV or capital rule in the code fails it. It recomputes the delisted companies itself, from `price_bars` by BUG-437's rule (a latest bar more than 30 days before the lower median of the companies' latest bar days), gates them against the stored `na_reasons["ranks"]` and ranks without them, and fails when the stored ranks are fewer than half the companies it gives both ratios (BUG-441: it had taken the set-aside from the stored reasons, so a rank pass that set every company aside passed every gate).
 
 The oracle's first run found BUG-185: the fiscal years folded mergers, spin-off price factors and a swinging
 count as if they were splits (RTX, DELL, LIN, BX; BX's 10-year EPS CAGR read 1.51% against 14.04%). The 14
@@ -1260,7 +1325,9 @@ is counted and reported, and what an earlier run stored stays. What each one tou
   the codes with no `cusip_map` row (and re-reads the `openfigi` ones from the cache).
 - `--positions`: nothing on the network. It reads the stored filings and entries, `cusip_map` and
   `split_events`, and writes `guru_quarters` and `guru_positions`: 3.3 seconds for 235 quarters. The changes
-  read `split_events` when they are built, so run it after a collection brings new splits.
+  read our companies' split history when they are built (`split_events` with the splits the filings record, as the
+  valuation reads it: HON's 1:2 inside Yahoo's 0.9535 of 2026 counts, so Dodge & Cox's 8,019 to 4,010 shares read
+  as added by 0.01%, not as a 50% sale; BUG-184), so run it after a collection brings new splits.
 
 The columns and queries are in the [USAGE_GUIDE](USAGE_GUIDE.md#sec-ownership).
 
@@ -1286,8 +1353,6 @@ The columns and queries are in the [USAGE_GUIDE](USAGE_GUIDE.md#sec-ownership).
   holder here; of HDFC Bank's five only Dodge & Cox traded within 5% of the bonus); on the data of 2026-10-25
   3,735 of the 4,745 security-quarters read have one holder, and RLI's is the only one inferred.
 - Stock dividends aren't adjusted: SCCO's 1% stock dividends read as small additions.
-- HON's 2026 reverse split is inside a combined price factor in Yahoo's split history, which isn't a share
-  split, so Dodge & Cox's HON reads as a 50% sale (8,019 to 4,010 shares; BUG-184).
 - Form 4 history is the last 3 years and the 13F history the last 8 quarters (`--years`, `--quarters`); the
   SEC's bulk data sets would reach further and aren't used. A quarter whose previous one isn't stored has no
   changes.
@@ -2139,6 +2204,7 @@ stock-database/
 │   │   ├── valuation_oracle.py    # The valuation models
 │   │   ├── history_vs_yahoo.py    # The valuation history against Yahoo's figures
 │   │   ├── scores_oracle.py       # The quality scores and the industry ranks
+│   │   ├── magic_formula_oracle.py # The Magic Formula's EBIT, earnings yield and return on capital
 │   │   ├── thirteenf_oracle.py    # The gurus' 13F holdings against the filings
 │   │   ├── indicators_oracle.py   # The other valuation indicators
 │   │   └── market_oracle.py       # The market series and views
@@ -2244,6 +2310,21 @@ FFO = `net_income + total D&A` (no real-estate-specific D&A or gains-on-sale
 adjustment); AFFO = `FFO − total capex`. Each proxy is flagged in the metrics
 JSON under `_basis`.
 
+**EBIT.** `metrics_annual.ebit` is the year's operating income; where the year states none, outside banks and
+insurers, it is pretax income plus interest expense (an untagged interest counting as 0), and `ebit_basis` says so:
+`pretax income + interest expense` or `pretax income; no interest expense tagged, counted as 0` (NULL where the
+EBIT is the operating income as filed, or there is none). A bank's interest is the cost of its lending and an
+insurer's investment income part of its operations, so theirs is never derived (a bank's EBIT is suppressed, an
+insurer's is its operating income as filed). The Magic Formula and EBITDA (BUG-433: EBIT + D&A, so the EBITDA
+margin, debt/EBITDA, EV/EBITDA, EBITDA per share and its CAGRs and the predictability stars too) read the derived EBIT;
+NOPAT, ROIC, operating margin, interest coverage and the Altman Z stay on the operating income as filed (BUG-374). The
+quality scores apply the rule to the year's own figures, so on a database collected before it a valuation run
+(`python -m src.valuation.backfill`) ranks those companies; `metrics_annual.ebit` and `ebit_basis` fill at their next
+collection. `ebitda` and `ebitda_basis` likewise: a year stored before BUG-433 keeps its former EBITDA (net income +
+interest + taxes + D&A where it stated no operating income) with a NULL basis, which reads as EBIT + D&A, until its
+company's next collection; the scores take the EBITDA as stored, so until then that company's debt/EBITDA and
+EBITDA-per-share CAGRs stay on the former basis.
+
 **Energy & utilities.** Both use the general operating-company schema. `operating_income` is
 **not a required field** for any sector — integrated oil & gas majors and other diversified
 multinationals (e.g. JNJ) report pretax income by geography rather than a tagged
@@ -2262,7 +2343,7 @@ never alter data):
 |---|---|---|---|
 | Magnitude outlier | a recurring USD field that spikes then reverts — a one-off filing/tag error (persistent M&A step-changes, and event-driven flows like debt issuance, buybacks, M&A, and impairments, are not flagged, nor a short-term debt spike no larger than the long-term debt of the year before, the year or the year after: maturities coming due, BUG-269) | spike ≥ 100× both adjacent years | −25 |
 | Cash-flow consistency | the cash-flow statement's reported net change != its own sections + FX effect (a continuing-only statement reconciles once the separately-reported `cash_from_discontinued_operations` line is added) | residual > 1% both bases | −10 |
-| Quarterly-sum | discrete quarters that don't sum to the annual figure; event-driven flows (debt issuance/repayment, buybacks, M&A, impairments/restructuring) are excluded, as for the magnitude-outlier check | per-field > 1% | −10 |
+| Quarterly-sum | discrete quarters that sum neither to the annual figure nor to the year as any filing stated it (a restated year's quarters sum to the year as it stood then, BUG-430); event-driven flows (debt issuance/repayment, buybacks, M&A, impairments/restructuring) are excluded, as for the magnitude-outlier check | per-field > 1% | −10 |
 | Ratio bounds | a computed metric outside its plausible range (e.g. >100% gross margin); roe/roic are not flagged when the equity base is negligible or negative (a buyback-depleted denominator makes the ratio meaningless, not wrong) | impossibility bounds | −3 |
 | Dividend completeness | Yahoo's dividend history missing payments that SEC filings declare: a gap in the payment schedule that begins near the fiscal year (the schedule ends on the collection's day, the valuation's snapshot day when it reruns the check, so a missing payment with none after it is a gap from the last one; BUG-025), and Yahoo's payments for that year well short of the SEC-declared dividends per share, or of the year before's when the year's 10-K gives none and Yahoo shows a payment in it (a December declaration paid in January, a suspension SEC confirms, a first dividend paid after the year ends, and years before a split are not flagged); the valuation reruns it on the stored payments, and DDM is N/A where it flags payments DDM reads | interval > 1.7× the usual one (the median of the 8 intervals before it: a schedule changes, BUG-025) and payments < 80% of declared | −10 |
 
@@ -2296,15 +2377,17 @@ period therefore carries two labels:
   test, a merger date, a cover page's share count). Ends within a week are one period (a
   52/53-week year tagged to its nominal month-end). A year not yet ended isn't in the record:
   a fiscal year whose end (the end most of its income and cash-flow figures share, else its
-  latest balance-sheet date) is after the latest day a fact was filed is dropped, so a 10-K
-  that tags a figure of the year ahead opens no year with it until that figure's own date has
-  passed. An income or cash-flow figure filed before its period ends is never read, for the
-  year or its quarters (BUG-370): Bank of America's FY2010 10-K, filed 2011-02-25, tags a $0.01
-  dividend for all of 2011 and Fastenal's (2011-02-09) $0.50, each under the declared tag that
-  outranked the year's own 10-K figure ($0.04, $0.65, cash paid) once 2011 was over.
-  A figure dated inside the year ahead opens that year once its date passes, before the year
-  ends (Eli Lilly's FY2013 10-K tags short-term borrowings at 2014-03-31, so FY2014 opens on
-  2014-04-28, its first filing after that date, with that figure alone; BUG-113 open). A filing's view of a year (a vintage)
+  latest balance-sheet date) is after the latest day a fact was filed is dropped. A figure
+  filed before its date is never read, for the year or its quarters: an income or cash-flow
+  figure filed before its period ends (BUG-370; Bank of America's FY2010 10-K, filed
+  2011-02-25, tags a $0.01 dividend for all of 2011 and Fastenal's (2011-02-09) $0.50, each
+  under the declared tag that outranked the year's own 10-K figure ($0.04, $0.65, cash paid)
+  once 2011 was over), or a balance dated after the day it was filed (BUG-113; Eli Lilly's
+  FY2013 10-K, filed 2014-02-19, tags short-term borrowings at 2014-03-31, which opened FY2014
+  on 2014-04-28 with that figure alone). So a 10-K that tags a figure of the year ahead opens
+  no year with it. A balance dated after the 10-K's own year but before it was filed is read:
+  Exelon's FY2010 10-K, filed 2011-02-10, tags its share count at 2011-01-31, which opens
+  FY2011 that day with that figure alone, until the FY2011 10-K. A filing's view of a year (a vintage)
   is the period the annual record held on its filing day, from the reports filed by then;
   a view holding only another period's figures, or of a year not over on its filing day, has no row. The transition period itself
   (GPN's June-December 2016) is no fiscal year and has no annual record, so the step
@@ -2347,6 +2430,15 @@ numbers SEC filings report:
   only Q4's are derived. An own count makes a quarter only one quarter on from its ladder's
   last rung, else fills one the filings hold: a 10-K re-dating a first quarter six days after
   its 10-Q's (Analog Devices' 2011-02-04) makes none (BUG-096). Derived values are tagged in `_source_tags`.
+- **A fourth quarter on one vintage.** Each rung is its latest filing's figure, so a year a later 10-K restated, less
+  nine months last filed before that, put a fourth quarter on two bases (HP's FY2014 revenue restated after its
+  separation, $56.65B, less $83.05B as first filed: Q4 -$26.4B; BUG-430). Where the year or the nine months was last
+  filed after the other, it is read as the filings gave it on the other's last filing day (the last figure before it,
+  or the first after where the other's figure had changed since: GE's nine months of 2014 recast for GE Capital go
+  with the year recast after them); the annual record keeps the restated year, so a restated year's four quarters
+  add up to the year as it stood then, which the data-quality score's quarterly-sum check accepts. Only the fourth
+  quarter: the first three difference their rungs as last filed. Not per-share figures or counts (their own split and scale rules), nor D&A (its rungs read as the year's latest
+  10-K reads its line, its years on two bases spread).
 - **One split basis per year.** A stock split restates only the filings made after it,
   so a year's figures can come from both sides of one. Each quarter's per-share figures
   and share counts are put on the basis of its year's annual figures, as
@@ -2361,7 +2453,14 @@ numbers SEC filings report:
   first filed, before its 3:1 split), unless that filing falls between the split's last filing
   on the old basis and its first on the new, or the split moves the figure by half a cent or
   less. Years that no filing after a split reports keep their older basis, as in
-  `financials_annual`.
+  `financials_annual`. A year of `financials_annual` takes each figure from its latest filing,
+  so one year can itself hold figures from both sides of a split (BUG-132): Apple's FY2018
+  diluted EPS of 2.98 and its weighted counts are its FY2020 10-K's, restated for the 4:1 split
+  of 2020-08-31, beside the 4.755B shares outstanding its FY2019 10-K last gave, on the old
+  basis. `source_filings` (in `financials_annual_known`, and the as-of view's `carried_from`)
+  names each figure's filing. The valuations and the per-share series put the cover's count
+  onto its EPS's basis by the share splits between the two filings (BUG-173); the statements
+  pages and the exports show each figure as filed.
 - **One share-count scale per year.** A later filing can tag a year's share count in
   thousands or millions where its other figures are in units. Before Q4 is derived,
   each weighted count goes onto the scale its own net income and EPS imply, provided
@@ -2424,7 +2523,8 @@ numbers SEC filings report:
   maturities, total debt $7.0B, not $9.4B).
 - **Totals with current debt.** A filer that tags no long-term debt figure the field reads before has
   its debt and lease obligations read, a total of LongTermDebt's kind, whose LongTermDebt under half of it is
-  a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), then its total with the current
+  a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), and whose notes payable at 95% of it or
+  less (Host Hotels' FY2015: $3.9B, not its senior notes' $2.4B), then its total with the current
   maturities (General Motors': $131.6B for FY2025) or its own total of all its debt (Progressive's $6.9B).
   On a date where a current figure that total holds is tagged beside it,
   which would count it twice, the total is read less the current part the same filing tags there: the
@@ -2432,6 +2532,9 @@ numbers SEC filings report:
   paper no short-term figure holds of the filer's own and of the debt and lease obligations (Travelers'
   FY2025: $9.3B less $0.3B of current debt, $9.0B), so total debt is the filer's own total. Where that filing tags no such part (a DebtCurrent alone
   beside the total with maturities, as it can hold borrowings too) the total stays unread there.
+  Where a filing tags the total with the current maturities beside the debt and lease obligations and it is,
+  as read, the larger, the obligations leave some debt out and the total is read (MetLife's FY2013: $18.7B,
+  not $17.2B without its securitization entities' debt).
   JPMorgan's long-term debt with its maturities is read beside its short-term borrowings, a line it
   doesn't hold. A 10-Q that tags neither (General Motors' since 2021) leaves its quarter without long-term
   debt, so the valuation history has no EV there. The as-of snapshots judge it by the filings known on
@@ -2475,7 +2578,13 @@ numbers SEC filings report:
   $4.1B of short-term debt alone). A line that may hold them stays unread (Kenvue's 2024 10-Qs' total,
   which is read less the maturities instead: see the totals with current debt above),
   and so does one under the filer's own concept, which the SEC's company facts don't carry
-  (T-Mobile's since 2024, Caterpillar's): such a quarter has no long-term debt. Short-term debt
+  (T-Mobile's since 2024, Caterpillar's): such a quarter has no long-term debt. The annual record's figure
+  counts as the year end's where it is a total less its current part (Illumina's 10-Qs for 2013 tag their
+  convertible notes, $0.81B at 2013-03-31, which the FY2012 10-K's $0.84B total less $0.04B due within a year
+  is). A 10-Q with no one such line can tag the year end's figure as several lines: where one set of them makes
+  it up, to the rounding, those lines on the quarter's date are its long-term debt, under the same rule beside
+  short-term debt (Incyte's convertible and subordinated convertible notes, Microchip's line of credit and two
+  converts, UDR's secured and unsecured debt). Short-term debt
   is read the same way where a quarter has none: a 10-Q's current debt line under a concept the
   field doesn't map, where its year-end column shows the figure an annual report filed there as
   short-term debt (Oracle's 10-Qs tag their current notes only as NotesPayableCurrent: $7.6B at
@@ -2483,19 +2592,50 @@ numbers SEC filings report:
   current debt read as long-term debt, which can hold the line, nor beside a long-term debt or
   notes payable total the 10-Q shows holding it (Amgen's 10-Q for 2014-03-31: $32.0B of debt, its
   $29.5B of notes and the $2.5B due within a year, which aren't added again).
+- **Known debt gaps (single filers, left as filed).** Duke Energy's FY2010 short-term debt reads $1.66B, its
+  FY2011 10-K's ShortTermBorrowings beside current liabilities that add up without them ($0.49B of current debt);
+  Western Digital's FY2015 mixes its FY2015 10-K's $0.26B of borrowings with the FY2016 10-K's long-term debt
+  (BUG-417). EchoStar's FY2022 long-term debt is the original 10-K's pre-merger $1.50B beside totals the FY2023
+  10-K restates for the DISH merger (BUG-418). Ford tags its debt with its own concepts since FY2018, which the
+  SEC's company facts don't carry: FY2018-20 read a small class of it ($0.60B, $0.60B, $0.47B) and FY2021-25
+  none, so its debt reads N/A (BUG-444). A rule for these would reach other filers, so none is applied.
+- **Quarters without long-term debt (left unknown).** Of the quarterly checkpoints with no long-term debt beside
+  an annual record that has it (census of the 504 cached filers, 2026-12-09): 315 at 81 filers are 10-Qs that tag
+  no debt line the SEC's company facts carry (Caterpillar 53, GM 33, BNY 16, Baxter 13, Lennar 12; their own
+  concepts, BUG-419); 10 tag only an instrument's carrying amount (CVS 8, Ventas 2; BUG-421); 11 a line that may
+  hold the current maturities beside short-term debt (Huntington 5, FICO 4, Skyworks, Intuit; BUG-422); 345 tag
+  several lines none of which, nor any set, is the year end's figure, a restated year end, or no year-end column
+  (BUG-420's rest); and 1,697 at 424 filers are no filing's balance-sheet date: quarters before the filer's 10-Qs
+  carried a balance sheet in XBRL, whose figures come from later filings' comparatives, and opening balances or note
+  dates the trailing years step over (BUG-423). Their net debt stays unknown rather than short (see the valuation
+  history's EV above). Twilio's 10-Qs for 2019-03-31 and 06-30 read $2-3M of notes beside $0.44B of convertible
+  notes under a concept the field doesn't map (BUG-424).
 - **Short-term debt and commercial paper.** Short-term debt is the balance sheet's debt due
-  within a year. Where a filing shows its short-term borrowings and the current maturities of
+  within a year. A figure a filing tags on a day its balance sheet doesn't show is a note's, not read, as
+  for long-term debt (GE's 10-Q for 2015-09-30 tags $2.0B at 2015-10-09, which made a quarter of its own). Lines a filing tags only under other concepts are read as its borrowings or its maturities on a
+  balance sheet with current liabilities and no total of its current debt: notes and loans payable (Coca-Cola's
+  FY2024 $1.50B of paper and other borrowings beside $0.65B of maturities: $2.15B, not $0.65B and its paper;
+  Colgate's, Oracle's FY2009-10), and the current part of other or convertible debt where no maturities above zero
+  are tagged (Block's, Akamai's converts), or beside smaller maturities where the converts' own parts make up their
+  total (Salesforce's FY2014: $0.57B, not $0.03B). Where a filing shows its short-term borrowings and the current maturities of
   long-term debt apart, with no total of them, it is the two together (Verizon's FY2023: $13.0B
   of maturities beside no borrowings, total debt $150.7B, not $137.7B), unless the borrowings
   already hold the maturities (IBM's short-term debt is its maturities and its loans and paper)
   or the current liabilities couldn't hold both lines beside the payables, accruals and income
   taxes (Cooper's FY2016: $1.33B, not $1.54B; PepsiCo's quarters), where they hold the borrowings
-  beside those lines (else those lines overlap and tell nothing). The latest filing that shows
+  beside those lines (else those lines overlap and tell nothing), or the current liabilities add up, to the
+  dollar in every column of the filing's balance sheet, to the payables with accruals, at most one other line
+  and the borrowings alone (Applied Materials' FY2024: $0.80B, not $1.50B; PepsiCo's FY2010 10-K), or the
+  long-term debt is the noncurrent figure and the borrowings (GE HealthCare's FY2025: $0.51B, not $1.01B), or
+  the borrowings are the maturities less their issuance costs (Yum's). Lines that add up apart that way are
+  read together, though within 1% of each other (Atmos Energy's FY2018: $1.15B, not $0.58B). The latest filing that shows
   the borrowings and the maturities on a date decides it (Howmet's FY2020 10-K shows FY2019's
   borrowings as its maturities: $5.94B, not $6.94B), and a quarter its own figures leave open
   takes the word of the annual reports on its latest year end only, an adoption day's opening
   balance sheet days after it being the same year end (Bloom Energy's 2020-01-01). A filing's
-  vintage decides its own lines, as known then. Maturities tagged with the finance leases are read too (Union Pacific's, Home
+  vintage decides its own lines, as known then. The maturities a LongTermDebt total holds aren't read
+  again, but a filing whose LongTermDebt is the noncurrent line an earlier filing tags beside its
+  maturities has no such total (Xcel's FY2025 10-K: $2.05B, not $1.55B). Maturities tagged with the finance leases are read too (Union Pacific's, Home
   Depot's). Where a filing's debt due within a year is the figure before a refinancing moved
   part of it to long-term debt, the short-term borrowings its balance sheet shows stand
   instead (Chevron's FY2024: $4.4B, not $12.7B, whose other $8.25B its long-term debt holds).
@@ -2504,14 +2644,20 @@ numbers SEC filings report:
   instead (Hartford's FY2013 10-K: $0.32B for 2012, not $7.13B; Cisco's 10-Q for January 2011).
   Commercial paper is the paper outside the short-term figure (a line of its own, like Apple's)
   and 0 where the short-term figure holds it, so total debt counts it once (P&G's FY2026: $34.1B,
-  not $39.0B); it is read only on balance-sheet dates. Each record judges it by the short-term
+  not $39.0B), or where the current maturities are the filing's only short-term figure and its current
+  liabilities can't hold the paper beside them and its other lines (Cardinal Health's FY2017: $10.4B,
+  not $11.3B; Parker-Hannifin's 10-Qs); it is read only on balance-sheet dates. Each record judges it by the short-term
   figure that record reads, as filed (the borrowings, not the maturities beside them, where the
   two are read together: NextEra's 2011 year end): the annual record by the latest annual
   report's, a quarter by the latest 10-Q's or 10-K's, and a filing's vintage by its own, as known
   then (Coca-Cola's FY2019 10-K shows its $10.0B of paper apart from its other debt; only its
   FY2020 10-K shows it inside its borrowings). A vintage that shows no short-term figure on the
   date reads its paper beside the latest earlier annual report's (Qualcomm's FY2016 10-K tags as
-  paper the line its FY2015 10-K tags as borrowings).
+  paper the line its FY2015 10-K tags as borrowings). A short-term debt read from a filing's borrowings and
+  current maturities together (no filing tagged that DebtCurrent) has source tag `derived:debt_combined`, not
+  `DebtCurrent`, and the coverage report counts it derived (BUG-268: 6,926 periods at 128 filers; the values
+  are unchanged). A paper a later 10-K's vintage states from an earlier 10-K names that earlier 10-K in its
+  `source_filings`, so the as-of view's `carried_from` names it too.
 - **Non-controlling interests.** `minority_interest` is the MinorityInterest a filing tags; where an annual
   report tags none on a balance-sheet date, it is the report's equity including the interests less its parent's
   equity, where its balance sheet closes with them (liabilities, that equity and its temporary equity make the
@@ -2557,8 +2703,15 @@ numbers SEC filings report:
   $3.34B line beside $425M as it did FY2023's). Such a total is set aside; another one is read
   only if it is at least the depreciation and the amortization together (Home Depot's FY2023
   income-statement $2.46B isn't, beside its $2.80B line and $179M); with none the D&A is the
-  filing's depreciation, else the set-aside line, plus the amortization, provided the two come
-  to more than the line. The result enters under the line's tag, so a later filing's figure
+  amortization plus the first of these, in this order: the filing's Depreciation fact, where it
+  tags one, even where it is below the set-aside line (Take-Two's FY2023: $90.3M of Depreciation
+  beside a $122.3M total, so $90.3M + $1,506.7M = $1,597.0M, not the line's $1,629.0M); else the
+  first line the filings show; else the first total no larger than the amortization. That is not
+  always "the line plus the amortization": the Depreciation fact is below the line in 40 annual
+  periods at 8 filers (Take-Two, Bristol-Myers Squibb's 2013, Global Payments' FY2023-24 in its
+  FY2025 10-K, Allstate, CoStar, Comfort Systems, MSCI, Nordson), and which of the two the cash
+  flow statement adds back is not decided offline. Where a line is read, the two must come
+  to more than the line, else the line held them. The result enters under the line's tag, so a later filing's figure
   stands over an earlier one's. Only filings filed by then are read, so each vintage is as known
   then; a year's 10-Qs are read so only where its latest 10-K is, and a year with no 10-K yet
   as the last 10-K before it was, so its quarters and the trailing year stay on one basis. No other amortization (capitalized software, finance leases) is added on its own: it lies
@@ -2578,7 +2731,14 @@ numbers SEC filings report:
   a filing repeats a period's D&A as an earlier filing tagged it alone and tags a smaller figure
   beside it under a higher-ranked tag (UPS's 10-K of 2026: a note's rounded $2.8B/$3.0B/$3.0B of
   depreciation beside the cash flow statement's $3.37B/$3.61B/$3.75B); the D&A then enters under
-  the part's tag, and a year's 10-Qs are read so only together.
+  the part's tag, and a year's 10-Qs are read so only together. A figure below zero under a D&A
+  tag is no D&A (BUG-439): a total net of accretion (AES's FY2025 -$1.46B beside its cash flow
+  statement's $1.46B; KKR's, WRB's, Allstate's) or a negated line (WTW's FY2012) is set aside and
+  the period's next tag read, else it has none (KKR's FY2024-25, Prudential's FY2010). A filing
+  that tagged its D&A with the sign flipped, all its figures under the tag below zero where a later
+  filing gives one of them above zero and none below, is read by magnitude, once that later filing
+  is known and outside its own vintage (the first XBRL 10-Ks of Eli Lilly, Southwest, F5, Gen,
+  CoStar and Genuine Parts: Lilly's FY2007 $1.05B).
 - **Balance-sheet checkpoints** at every quarter-end (instant facts), full history.
 - **`fiscal_quarter`** (1–4, company calendar) and **`calendar_quarter`** (1–4, calendar)
   are both attached; `calendar_quarter` comes from the SEC frame (or SEC's rule where no
@@ -2626,6 +2786,26 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   the net interest income plus the noninterest income its own filing tags for the period is
   a part of a bank's revenue (the contract revenue of some of its fees) and isn't read: the
   year or quarter takes the two's sum, as derived for a bank that tags no revenue.
+- **Interest expense from the income statement's line.** `interest_expense` takes `InterestExpense`, then the
+  2024 taxonomy's split of it, `InterestExpenseNonoperating` and `InterestExpenseOperating`, which filers moved
+  their line to from FY2024 on (JNJ, LLY, MRK, KLAC; COHR, IBKR and the banks), and only then a note's parts
+  (interest on debt, on borrowings, other interest) or the interest incurred with its capitalized part. A 10-K
+  tags its line beside those, its 10-Qs the line alone, so a fourth quarter (the year less nine months) stays on
+  one basis (APD's FY2025: $214M expensed, not $616M incurred). One tag per period, never two added. Interest
+  net of interest income (`InterestIncomeExpenseNonoperatingNet`) isn't read: NKE, EMR, NEM, NWSA and TXT file only
+  that in their latest years, whose interest expense is empty (BUG-431).
+- **Figures filed only with dimensions aren't read.** The SEC's company facts carry a filing's facts without
+  dimensions only, and the instance reader for the reports they lack reads the same (`parsers/xbrl_instance.py`).
+  A figure a filer tags only by share class, segment or legal entity is so not stored. Visa tags its EPS, its
+  weighted share counts and (after 2009) its cover's shares outstanding only by class (class A, B and C, whose EPS
+  differ as B and C convert at their own rates): no year has an EPS or a share count (BUG-223), so Graham, Lynch
+  and the multiples band, the per-share series, the valuation history and the NCAV, tangible Graham and P/S values
+  are N/A, and the DCF and owner earnings divide by the quote's market cap over its price. The company facts carry
+  no EPS for HSY, ERIE, STZ, ARES, KKR and BRK-B's latest years either; those with a cover count (HSY, KKR) take
+  net income over it. TXT and PCAR tag their debt so, AES under concepts of its own (BUG-375; see the quality
+  scores' **Debt**). Reading
+  them would take each filing's instance (one more request a report, each 10-K back to the first) and a rule for
+  which class or which segments make the company's figure, so none is read.
 - **One basis per identity.** Each field of a fiscal year takes its first tag, then its latest
   annual report, but an identity's figures are read together (BUG-062): cost of revenue and gross
   profit only from an annual report whose own revenue for the year agrees (within 0.5%) with the
@@ -2662,8 +2842,30 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   to date), where its own filing tags another cost figure for the period that isn't below that part, is a stray and
   isn't read: SBAC's 10-Ks of 2012-13 tag `CostOfRevenue` of $0.19M for FY2009-12 beside their cost of revenues of
   $180.5-279.5M (its gross margin read about 100%), CBRE's $40M and $78M for FY2015-16 beside cost of services of
-  $7.08B and $9.12B (BUG-405). A larger figure is a part of a cost filed in parts (a product cost beside a service
+  $7.08B and $9.12B (BUG-405). A first quarter has no year to date before it, so an earlier report of the period
+  itself stands in for it: CBRE's 10-Q of 2017 tags $12.4M for its first quarter of 2016 beside the $2,013.6M its
+  10-Q of 2016 gave (BUG-408). A larger figure is a part of a cost filed in parts (a product cost beside a service
   cost) and stays with the tag order.
+- **Cost of revenue filed in parts.** Where a filing tags, for a period, a cost of goods (`CostOfGoodsSold`) and a
+  cost of services (`CostOfServices`) and no whole (`CostOfRevenue`, `CostOfGoodsAndServicesSold`), the cost of
+  revenue is their sum where its income statement shows them as its cost of revenue: its revenue less its gross
+  profit is the sum, or, with no gross profit tagged, its goods and services revenue make its revenue. Intuit's
+  FY2015 cost of revenue is its product and service costs, $0.695B, not the product cost alone ($0.139B, a gross
+  margin of 96.7%); Waste Management, Schlumberger, Verizon, Halliburton, Northrop Grumman and others likewise in
+  their filings before 2018 (BUG-407). A gross profit that is revenue less another figure leaves them as filed
+  (Axon's cost of products sold already holds its services). A filing that can't show the proof itself (a 10-K's
+  quarterly note, a later report's comparative column) or whose revenue holds other lines reads the sum where a
+  filing of that day or before proved the same period's two lines and the sums agree, so a period reads one basis
+  in every filing: Fiserv's second quarters were the summed half-year less a goods-only first quarter its 10-Ks
+  repeated (cost 99% of revenue in Q2 2014; BUG-432). A period no filing of that day or before proved reads the sum
+  where one proved another period of its year (the same start: a rung of its ladder), so RTX's half-year and nine
+  months of 2009 and Baker Hughes' half-years of 2017-18 go with their proven first quarters (BUG-438); parts of zero
+  prove nothing. A summed figure's source tag is `derived:cost_parts_summed`
+  (not `CostOfGoodsSold`), in the annual record, each filing's view and the quarters (a year's first quarter read
+  from its own summed 3-month figure, Verizon's Q1 2018; BUG-440), and the coverage report counts it derived
+  (BUG-435). With no such proof (Deere's finance income, GE's and T-Mobile's
+  other revenues in most of their filings) the cost of goods is still read alone, and a quarter whose year-to-date
+  periods aren't proven alike (RTX Q4 2008: no period of 2008 proven before 2011) can still difference two bases.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before
@@ -2701,7 +2903,8 @@ Tables: `companies`, `financials_annual`, `financials_quarterly`, `financials_tt
 plus (added for the web terminal — see [Web interface](#web-interface)) `price_bars`
 (daily OHLCV, also used for the `^GSPC` S&P 500 benchmark; see below for what its prices are), `analyst_snapshots`
 (point-in-time price targets/recommendations), `earnings_history` (EPS
-estimate/actual/surprise per quarter), `dividend_events`, `split_events`,
+estimate/actual/surprise per quarter), `dividend_events`, `split_events`, `filing_splits` (the share splits
+the filer's own 10-Qs and 10-Ks restated: last filing on the old basis, first on the new, ratio; BUG-184),
 `holders` (institutional + mutual-fund), `insider_transactions`, and `officers`; and the valuation
 layer's `valuations`, `valuation_summary`, `valuation_history` and `valuation_ranges` (see
 [Valuation history](#valuation-history)); and the quality scores' `per_share_annual`,
@@ -2721,7 +2924,17 @@ collection rewrites the dates it fetches as NULL, so a re-collected ticker holds
 re-collected since keeps its flagged bars, which give a total return; a return over a mix of the two is neither.
 The valuation inputs skip the flagged closes where they need the market's; an SQL user computing returns should
 filter on `dividend_adjusted IS NULL`, or compare like with like. `stock-data refresh`'s bars step leaves a ticker with any
-flagged bar to a full collection.
+flagged bar to a full collection. The charts, the HP tab and `bars.csv` show the stored bars as they are, so a flagged
+ticker's spin-off that Yahoo lists both as a price factor and as a same-day dividend shows as a jump of the spin-off's
+size (DHR's Fortive day of 2016-07-05 read +61.2%, where the market closed +3.6%) until the ticker is re-collected
+(BUG-152).
+
+Yahoo's split history misses a few old splits, so those days show as moves of the split's size on the MAX chart, the
+HP tab and `bars.csv`: MCD's 1968-05-21 and 1969-06-13 and TRV's 1986-06-09 read about -50%, the open already half
+the previous close and the volume doubled from then on, an unlisted 2:1's shape. They aren't adjusted: nothing in the
+data tells such a day from a crash (DVN's 2020-03-09 has the same shape as a 3:2, on the day APA, OXY and FANG fell
+45-54%), and no valuation reads a bar that old (the models and the valuation history pair bars with the SEC's fiscal
+periods, the oldest of which ends in 2003; BUG-153).
 
 ```sql
 -- Cheap against their own history: P/E in the bottom quarter of its last 10 years,
