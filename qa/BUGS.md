@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 7 · NEEDS-USER 0 · Decided: 11 · Verified: 439
+**Open:** P0 0 · P1 0 · P2 0 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 439
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -1819,12 +1819,13 @@ Notes: a layout choice: a wider page for the screener, narrower headers, or fewe
 Fix (iteration 194, with BUG-156): tighter cell padding and the Valuation column pinned at the table's right edge (CSS); min width 1153 -> 1095 px; checked in headless Edge at 900/1100 px.
 
 ### BUG-223 [P3][DATA] V files its EPS and share counts only by class, so none is stored
-Status: OPEN
+Status: WONTFIX (iteration 306; documented, orchestrator per user's standing OK 2026-12-09; feature proposal B left for the user)
 Found: build iteration 46 (M4-5's oracle) | Fixed: | Regression test:
 Repro: `SELECT fiscal_year, eps_diluted, weighted_avg_shares_diluted, shares_outstanding FROM financials_annual WHERE ticker = 'V'`: every year 2019-2025 has net income but no EPS and no share count; `per_share_annual` is empty for V. Visa reports EPS and shares for its class A, B and C stock separately (dimensioned facts), and the parser reads undimensioned facts only.
 Expected: an EPS and a count on one basis (class A, as converted).   Actual: Graham ("EPS or book value unavailable"), Lynch and the multiples band are N/A, and so are M2's per-share series and M4's NCAV, tangible Graham and P/S value. The DCF, DDM and owner earnings use the snapshot's count.
 Notes: reading class A's figures would add models to V's median, a verdict change: a valuation-policy decision, next to Q7 (share classes).
 
+Decision: orchestrator per user's standing OK 2026-12-09: A, document (`qa/evidence/dim8-investigation.txt`). V's companyfacts carry no undimensioned EPS, weighted count or share count in any year (dei count: 2 class A facts, 2009-10); Graham, Lynch and multiples are N/A, the median rests on 2 models, no valuation history, no quality composite. Same root cause at ARES, BRK-B, ERIE, HSY, KKR, STZ (no undimensioned EPS since FY2016; HSY and KKR survive on a cover count). Deriving EPS from today's count (C) or a count from dividends (D) is wrong (count fell ~25%; the dividend probe ~4x). Proposal for the user (B): read class-dimensioned EPS and counts from the filings' XBRL instances (a fetch of ~70 V filings, a dimensional reader and an as-converted class rule beside Q7); likely moves V's verdict. README: valuation history limitations and a taxonomy bullet (figures filed only with dimensions aren't read).
 ### BUG-224 [P3][MARKET] `--treasury-from` with a later year deletes the stored yields before it
 Status: VERIFIED (build iteration 48)
 Found: build iteration 47 (M4-6's docs) | Fixed: (code review 18's fixes) | Regression test: tests/test_market_sources.py::test_a_series_replaced_from_a_day_keeps_its_rows_before_it, ::test_a_later_treasury_from_keeps_the_earlier_yields_and_refreshes_its_own
@@ -2563,6 +2564,8 @@ Status: OPEN
 Found: split from BUG-364 (iteration 221) | Fixed: | Regression test:
 Repro: their companyfacts carry no undimensioned long-term debt in any year; EV/EBITDA counts net debt as 0. Needs the filing's XBRL instance (Q17's reader) summed over the debt segments, or an explained N/A.
 Expected: their debt read, or EV marked unknown.   Actual: net debt 0.
+Investigated (iteration 306, `qa/evidence/dim8-investigation.txt`): the companyfacts carry no debt line for AES/TXT/PCAR (AES only NonRecourseDebt FY2015-18; TXT principal maturities and issuance; PCAR debt_issued/repaid, no interest since FY2011). TXT FY2022-25 and PCAR FY2012-25 read debt-free (debt/EBITDA 0.0, EPV with no debt; history EV = market cap); the five models' medians don't read debt. README documents it.
+Decision: orchestrator per user's standing OK 2026-12-09: B1, measure first: long-term debt issued in the year with no debt tagged proves debt (read_debt returns unknown), and the valuation history follows read_debt for filers that never tag long-term debt (widens Q22's scope: moves go to the user if labels or verdicts move). TXT stays a documented residual (B3 would need a new parser figure).
 ### Q21 [DATA] NEEDS-USER: BUG-348's shared calendar years come from SEC's own frames: keep SEC's labels, or assign our own?
 Status: VERIFIED (iteration 225): documented in the README's "Fiscal vs calendar year"
 Found: the BUG-338 worker (iteration 223; `qa/evidence/bug338-investigation.txt`) | Fixed: | Regression test:

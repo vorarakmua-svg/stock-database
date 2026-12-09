@@ -611,8 +611,10 @@ Checked against Yahoo's own figures by `qa/oracle/history_vs_yahoo.py`, which im
 Limitations:
 - It's a history of how the market priced a company, not a forecast. A business that changed (a
   spin-off, a new segment) or a short history reads poorly, as GuruFocus warns of its own GF Value.
-- It isn't available for share classes that the filings and the quote count differently (BRK-B, V, BX;
-  Q7), without trailing years (SPCX), or without a quote with a price to check our share count against.
+- It isn't available for share classes that the filings and the quote count differently (BX; Q7), for a
+  company whose filings tag its share counts only by class (BRK-B, V; BUG-223: "no share counts in the
+  quarterly financials"), without trailing years (SPCX), or without a quote with a price to check our share
+  count against.
 - Yahoo normalizes EBITDA, so our EV/EBITDA can read apart from Yahoo's (MRK, PFE). A quarter whose 10-Q
   long-term debt can't be read has no EV: TMUS's and CAT's 10-Qs tag it only under their own concepts, which
   the SEC's company facts don't carry (BUG-171). That holds for a company whose 10-Ks report long-term debt,
@@ -624,7 +626,10 @@ Limitations:
   tagged, or with short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may
   be unread. The rule's residual is 19 history years read as debt-free although the filer had debt the parser
   doesn't read (PHM, LEN, PYPL and META among them), valued with a zero-debt EV. A
-  company whose 10-Ks never report long-term debt has its quarters valued as tagged.
+  company whose 10-Ks never report long-term debt has its quarters valued as tagged. AES, TXT and PCAR are such
+  companies although they borrow: they tag their debt only with dimensions (TXT's and PCAR's segments) or under
+  concepts of their own (AES), which the SEC's company facts don't carry, so their EV is their market cap and their
+  EV/EBITDA reads low (BUG-375).
 
 ### Quality scores
 
@@ -669,8 +674,12 @@ Inputs:
   read sit at 0.36% and above (SNDK, F 0.67%, HOOD 0.72%, KKR 14%); banks and insurers read any interest so. Older
   years the rule reads as debt-free hold debt under concepts the mapping doesn't read in some cases (PHM's FY2009-12
   senior notes, a homebuilder's interest going into its homes' cost; LEN's FY2015-16, PYPL's FY2017 and META's
-  FY2015 notes). A missing interest figure alone proves nothing: some filers with debt tag only their
-  interest net of interest income. `metrics_annual` keeps its figures as filed.
+  FY2015 notes). So do TXT's FY2022-25 and PCAR's FY2012-25, every one of their latest years: they tag their debt
+  only with segment dimensions (TXT's Manufacturing and Finance groups, PCAR's Truck and Financial Services), which
+  the SEC's company facts don't carry, and no interest expense the mapping reads (TXT's is net of interest income
+  since FY2022), so their debt / EBITDA reads 0 and EPV takes them as debt-free (BUG-375). A missing interest
+  figure alone proves nothing: some filers with debt tag only their interest net of interest income.
+  `metrics_annual` keeps its figures as filed.
 - **CAGRs** over 3, 5 and 10 years (revenue, EPS and EBITDA per share) or 5 (FCF and book value per share):
   `(last / first) ** (1 / years) - 1`, when both ends are positive and the start year is exactly that many
   fiscal years back.
@@ -2785,6 +2794,18 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   one basis (APD's FY2025: $214M expensed, not $616M incurred). One tag per period, never two added. Interest
   net of interest income (`InterestIncomeExpenseNonoperatingNet`) isn't read: NKE, EMR, NEM, NWSA and TXT file only
   that in their latest years, whose interest expense is empty (BUG-431).
+- **Figures filed only with dimensions aren't read.** The SEC's company facts carry a filing's facts without
+  dimensions only, and the instance reader for the reports they lack reads the same (`parsers/xbrl_instance.py`).
+  A figure a filer tags only by share class, segment or legal entity is so not stored. Visa tags its EPS, its
+  weighted share counts and (after 2009) its cover's shares outstanding only by class (class A, B and C, whose EPS
+  differ as B and C convert at their own rates): no year has an EPS or a share count (BUG-223), so Graham, Lynch
+  and the multiples band, the per-share series, the valuation history and the NCAV, tangible Graham and P/S values
+  are N/A, and the DCF and owner earnings divide by the quote's market cap over its price. The company facts carry
+  no EPS for HSY, ERIE, STZ, ARES, KKR and BRK-B's latest years either; those with a cover count (HSY, KKR) take
+  net income over it. TXT and PCAR tag their debt so, AES under concepts of its own (BUG-375; see the quality
+  scores' **Debt**). Reading
+  them would take each filing's instance (one more request a report, each 10-K back to the first) and a rule for
+  which class or which segments make the company's figure, so none is read.
 - **One basis per identity.** Each field of a fiscal year takes its first tag, then its latest
   annual report, but an identity's figures are read together (BUG-062): cost of revenue and gross
   profit only from an annual report whose own revenue for the year agrees (within 0.5%) with the

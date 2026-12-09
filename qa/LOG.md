@@ -4477,3 +4477,12 @@ Result: BUG-416 VERIFIED, BUG-420 VERIFIED in part; BUG-419, 421, 422, 423, 424 
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5333 passed, 2 skipped
 Commit: (this commit) fix(parser): quarterly debt on balance-sheet dates and summed year-end lines (BUG-416, BUG-420); known gaps 419-424
 Since review 48: 5 units (review 49 due).
+
+## Iteration 306: 2026-12-10: BUG-223 WONTFIX (docs); BUG-375 investigated, B1 decided
+Picked: the dim8 worker.
+Did: confirmed neither V's class EPS/counts nor AES/TXT/PCAR's segment debt is in companyfacts; README documents both.
+- Moves: none (README only).
+Result: BUG-223 WONTFIX (feature proposal B for the user); BUG-375 OPEN, B1 to build and measure.
+Gates: README only; doc tests 2 passed
+Commit: (this commit) docs: figures filed only by class or segment aren't read (BUG-223, BUG-375)
+Since review 48: 5 units (review 49 due).
