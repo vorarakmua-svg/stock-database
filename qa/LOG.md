@@ -4438,3 +4438,12 @@ Result: BUG-113 VERIFIED; BUG-132, BUG-287 WONTFIX (orchestrator per user's stan
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5240 passed, 2 skipped
 Commit: (this commit) fix(parser): a balance filed before its date isn't read (BUG-113); split mix documented (BUG-132), BUG-287 kept
 Since review 48: 2 units.
+
+## Iteration 302: 2026-12-09: BUG-152 verified, BUG-153 WONTFIX (docs); BUG-184 raised to P2
+Picked: the price4 worker.
+Did: README notes for an un-re-collected spin-off jump (152) and Yahoo's missing old splits (153); BUG-184 found to halve HON's current valuations.
+- Moves: none (README only).
+Result: BUG-152 VERIFIED (re-collection); BUG-153 WONTFIX; BUG-184 P2, option (b') decided on the user's standing OK.
+Gates: README only; doc tests 2 passed in 0.27s
+Commit: (this commit) docs: old splits and un-re-collected spin-offs on the charts (BUG-152, BUG-153); BUG-184 raised to P2
+Since review 48: 2 units (docs only here).

@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 18 · NEEDS-USER 0 · Decided: 11 · Verified: 433
+**Open:** P0 0 · P1 0 · P2 1 · P3 15 · NEEDS-USER 0 · Decided: 11 · Verified: 434
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -1237,17 +1237,19 @@ Expected: the range ending at the last bar, or a message that says when the last
 Fix (iteration 107): every route that resolves a range (the bars API, the indicators bundle, compare-bars on the primary's bars, the bars CSV and the HP tab) counts back from min(today, the ticker's last bar) (`stocks_api.range_anchor`, `Reader.last_bar_date`); YTD from 1 January of that year, MAX unchanged; a ticker without bars keeps today. On a copy of the user's DB with today set to 2026-12-23, AAPL's 1M is its 23 bars to 2026-10-23 in every view (it was empty for all 502 companies). Evidence: `qa/evidence/bug151-*.txt`.
 
 ### BUG-152 [P3][MATCH] Bars stored before BUG-075's fix count a spin-off twice: DHR's MAX chart jumps +61.2% on 2016-07-05
-Status: OPEN
+Status: VERIFIED (iteration 302; resolved by the 2026-11-20 re-collection; README note)
 Found: iteration 91 via MATCH-04 (a worker's sweep, reported in iteration 94: `qa/evidence/iter91-match04-report.md`), re-run in iteration 95 (`qa/evidence/iter95-match04-rerun.txt`) | Fixed: — | Regression test: —
 Repro: the user's bars predate BUG-075's fix (Yahoo's dividend-adjusted prices, which the HP tab and bars.csv show until a ticker is re-collected, as that fix accepted), and Yahoo lists a spin-off both as a price factor and as a same-day dividend: DHR 2016-07-05 (factor 1.319, "dividend" 24.56): `/api/stocks/DHR/bars?range=MAX&interval=1d` closes 42.01 on 2016-07-01, then opens 65.22 and closes 67.73 (+61.2%; the rebuilt market closes +3.6%); ETN 2001-01-02 +22.9% (+3.2%), ABT 2004-05-03 +10.4% (+2.8%).
 Expected: an ordinary day's move.   Actual: a jump the size of the spin-off. Impact: those three tickers' MAX chart, HP rows and monthly CSV until re-collected; re-collecting them (market prices carry only the factor) is the remedy, or rebuilding flagged bars for display as `load_inputs` does.
 
+Verified (iteration 302, `qa/evidence/price4-investigation.txt`): on a copy of the user's DB (collected 2026-11-20) no bar is flagged dividend-adjusted (0 of 4,420,376); DHR 2016-07-05 reads +3.6% (was +61.2%), ETN 2001-01-02 +3.2%, ABT 2004-05-03 +2.8%; the 28 days at 17 tickers with a non-split factor and a same-day dividend move at most +6.1% (CNP 2002-10-01). README: a ticker not re-collected since BUG-075 shows the jump until it is.
 ### BUG-153 [P3][MATCH] Yahoo's split list misses some old splits, and a few old bars are wrong: MCD's 1968 and 1969 2:1s read as -50% days
-Status: OPEN
+Status: WONTFIX (iteration 302; documented; orchestrator per user's standing OK 2026-12-09)
 Found: iteration 91 via MATCH-04 (a worker's sweep, reported in iteration 94: `qa/evidence/iter91-match04-report.md`), re-run in iteration 95 (`qa/evidence/iter95-match04-rerun.txt`) | Fixed: — | Regression test: —
 Repro: MCD 1968-05-21 -50.7% and 1969-06-13 -50.1%, TRV 1986-06-09 -52.1%: each opens at about half the previous close (0.499, 0.514, 0.499) with volume doubling and staying, and no split row; they persist in a post-fix collection, so Yahoo's list, not the adjustment. Suspect bars: LOW 1983-04-29 (rebased at the open, 0.62x), D 1983-05-23 (+46.7% after a zero-volume placeholder), EQIX 2001-04-06/09 (-42.4% and +55.0%). 42 other moves beyond 35% are real (volume 2x or more, or market-wide days).
 Expected: continuous series.   Actual: vendor gaps shown as moves on MAX charts (1960s-80s, and EQIX's 2001).
 
+Decision: orchestrator per user's standing OK 2026-12-09: option (a), leave and document. MCD 1968-05-21 and 1969-06-13, TRV 1986-06-09 still read about -50% (an unlisted 2:1's shape); a split-shape test flags 17 of 313 moves beyond 35% but can't tell a split from a crash (DVN 2020-03-09); no valuation reads bars before 2003. A hand-kept split table needs outside sources and would double-count if Yahoo adds them (`qa/evidence/price4-investigation.txt`).
 ### BUG-154 [P3][MATCH] A dividend stored twice: KO's 2001 payments sum to $0.72 where it paid $0.36
 Status: VERIFIED (iteration 242; applied at the user's decision after the measurement, 2026-11-27)
 Found: iteration 91 via MATCH-04 (a worker's sweep, reported in iteration 94: `qa/evidence/iter91-match04-report.md`), re-run in iteration 95 (`qa/evidence/iter95-match04-rerun.txt`) | Fixed: (this commit) | Regression tests: tests/test_dividend_payments.py (new), test_integrity.py, test_valuation_inputs.py, test_valuation_history_inputs.py, test_valuation_oracle_seam.py, test_web_repository.py
@@ -1499,8 +1501,8 @@ Repro: `history.py`: `enterprise_value` is stored only when net debt is known, w
 Expected: the stored EV and EV/EBITDA agree (both on the same net debt, or both empty).
 Fix (iteration 208, `qa/evidence/bug183-investigation.txt`): `enterprise_value(market_cap, point)` (history.py) is None when debt is missing, else mc + (net_debt or 0), as the history spec defines EV; EV/EBITDA divides exactly that, and each month stores it, except banks (their EV family is suppressed, as their snapshots). Real data: 2,989 history rows at 19 tickers gain EV = market cap (no existing EV changes); rows with an EV/EBITDA but no EV 2,446 -> 0; 0 medians, verdicts, labels or indicators move.
 
-### BUG-184 [P3][VAL] A share split that Yahoo lists only inside a combined factor can't fold its seam, so a month between the restated quarter and the split reads half
-Status: OPEN
+### BUG-184 [P2][VAL] A share split that Yahoo lists only inside a combined factor can't fold its seam, so a month between the restated quarter and the split reads half
+Status: OPEN (raised to P2, iteration 302: HON's current valuations read about half)
 Found: build iteration 18 (BUG-175's real-data check), build M1-9 | Fixed: | Regression test:
 Repro: HON. Its Q2 2026 10-Q restated 2025's weighted counts by half (637.5M to 318.8M for 2025's Q2), a 1:2 reverse split's mark, and Yahoo lists only a 0.9535 factor on 2026-06-29 (0.5 x 1.907: the split with a distribution). `is_share_split(0.9535)` is false, so it's a price factor and the bars before it stay on the raw basis, where the unfolded counts are right. But the stored 2026 Q1 count (317.35M, derived from the restated half year) is already on the split's basis: the 2026-05-29 sample pairs a raw close ($237.86) with it, a market cap of $75.5B where about $151B was true.
 Expected: the quarters filed on the split's basis before the split meet closes on the same basis.   Actual: one monthly sample (2026-05-29) at half the market cap; from 2026-06-30 the post-split count and close agree.
@@ -1508,6 +1510,8 @@ Notes: one of HON's 121 months in its window. A fix needs the split apart from t
 Also (build iteration 37, M3-5): the gurus' quarter-over-quarter 13F changes adjust shares by `split_events`, so Dodge & Cox's HON reads "reduced" by 50% (8,019 to 4,010 shares) across the same 2026-06-29 split, its CUSIP changing with it (438516106 to 438516205). The same fix would correct it.
 
 Note (iteration 247): still open on HEAD (HON 2026-05-29 market cap $75.5B between $136.1B and $71.1B). BUG-379's mixed-factor split will separate HON's 0.9535 into 0.5 x 1.907 once its FY2026 10-K restating FY2025 is stored (probe: $151.0B); wait for it. The 13F half stays: src/ownership/portfolio.py reads split_events only.
+Raised (iteration 302, `qa/evidence/price4-investigation.txt`): HON's 2026 1:2 (a reverse split: its 2026 10-Qs restate 2025's counts by exactly 0.5, 640.9M -> 320.5M) is only inside Yahoo's combined 0.9535 factor, so all five per-share models read FY2025's pre-split EPS 7.36 and 642.8M shares against the post-split $217.94 (Graham 59.85, median base 79.09); BUG-022 rejects Yahoo's 317.36M count as under 3/4. Waiting for the FY2026 10-K (about Feb 2027) leaves them wrong until then. `xbrl_parser._split_restatements` finds the 1:2 between 2026-02-17 and 2026-07-23; across 502 filers it finds 153 splits, 144 on Yahoo's list, and the rule 'split a non-split Yahoo factor inside the window, never add a split alone' changes HON only. Probe (HEAD's engine, the rule): HON median base 79.09 -> 119.70, Graham -> 119.70, OE verdict expensive -> cheap, summary verdict unchanged (expensive), historical label unchanged.
+Decision: orchestrator per user's standing OK 2026-12-09: option (b'): store the parser's restated splits at collection and let split_history use them only to split a Yahoo factor; measure first. The 13F half (Dodge & Cox's HON read as a 50% sale) is in scope if portfolio.py can read split_history.
 ### BUG-185 [P2][VAL] The annual share normalization folds share jumps that aren't splits: mergers, swinging counts, spin-off price factors
 Status: VERIFIED (build iteration 24)
 Found: build iteration 24, M2-5's scores oracle | Fixed: (this commit) | Regression test: tests/test_valuation_inputs.py::test_a_spin_off_price_factor_never_explains_a_share_seam, ::test_a_merger_whose_revenue_rose_with_the_count_is_not_a_split, ::test_a_diluted_count_that_swings_alone_is_not_a_split, ::test_years_before_the_listing_take_the_public_count, ::test_a_listing_jump_folds_though_eps_changed_sign

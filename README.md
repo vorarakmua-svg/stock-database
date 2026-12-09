@@ -2862,7 +2862,17 @@ collection rewrites the dates it fetches as NULL, so a re-collected ticker holds
 re-collected since keeps its flagged bars, which give a total return; a return over a mix of the two is neither.
 The valuation inputs skip the flagged closes where they need the market's; an SQL user computing returns should
 filter on `dividend_adjusted IS NULL`, or compare like with like. `stock-data refresh`'s bars step leaves a ticker with any
-flagged bar to a full collection.
+flagged bar to a full collection. The charts, the HP tab and `bars.csv` show the stored bars as they are, so a flagged
+ticker's spin-off that Yahoo lists both as a price factor and as a same-day dividend shows as a jump of the spin-off's
+size (DHR's Fortive day of 2016-07-05 read +61.2%, where the market closed +3.6%) until the ticker is re-collected
+(BUG-152).
+
+Yahoo's split history misses a few old splits, so those days show as moves of the split's size on the MAX chart, the
+HP tab and `bars.csv`: MCD's 1968-05-21 and 1969-06-13 and TRV's 1986-06-09 read about -50%, the open already half
+the previous close and the volume doubled from then on, an unlisted 2:1's shape. They aren't adjusted: nothing in the
+data tells such a day from a crash (DVN's 2020-03-09 has the same shape as a 3:2, on the day APA, OXY and FANG fell
+45-54%), and no valuation reads a bar that old (the models and the valuation history pair bars with the SEC's fiscal
+periods, the oldest of which ends in 2003; BUG-153).
 
 ```sql
 -- Cheap against their own history: P/E in the bottom quarter of its last 10 years,
