@@ -607,9 +607,13 @@ Limitations:
   long-term debt can't be read has no EV: TMUS's and CAT's 10-Qs tag it only under their own concepts, which
   the SEC's company facts don't carry (BUG-171). That holds for a company whose 10-Ks report long-term debt,
   unless the latest 10-K at or before the quarter (the first, for a quarter before any) reads as without debt,
-  as the quality scores read a year: no debt tagged and no interest paid. Then the quarter is valued with none
-  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest but no debt tagged, or with
-  short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may be unread. A
+  as the quality scores read a year: no debt tagged and no interest that proves a debt (BUG-431's R1: interest
+  of at most 0.2% of the year's revenue, with no debt issued or repaid in the year and no long-term debt the
+  year before, proves none; VRTX's FY2025 $13.3M, 0.11%). Then the quarter is valued with none
+  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest that proves a debt but no debt
+  tagged, or with short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may
+  be unread. The rule's residual is 19 history years read as debt-free although the filer had debt the parser
+  doesn't read (PHM, LEN, PYPL and META among them), valued with a zero-debt EV. A
   company whose 10-Ks never report long-term debt has its quarters valued as tagged.
 
 ### Quality scores
@@ -2582,7 +2586,11 @@ numbers SEC filings report:
   then (Coca-Cola's FY2019 10-K shows its $10.0B of paper apart from its other debt; only its
   FY2020 10-K shows it inside its borrowings). A vintage that shows no short-term figure on the
   date reads its paper beside the latest earlier annual report's (Qualcomm's FY2016 10-K tags as
-  paper the line its FY2015 10-K tags as borrowings).
+  paper the line its FY2015 10-K tags as borrowings). A short-term debt read from a filing's borrowings and
+  current maturities together (no filing tagged that DebtCurrent) has source tag `derived:debt_combined`, not
+  `DebtCurrent`, and the coverage report counts it derived (BUG-268: 6,926 periods at 128 filers; the values
+  are unchanged). A paper a later 10-K's vintage states from an earlier 10-K names that earlier 10-K in its
+  `source_filings`, so the as-of view's `carried_from` names it too.
 - **Non-controlling interests.** `minority_interest` is the MinorityInterest a filing tags; where an annual
   report tags none on a balance-sheet date, it is the report's equity including the interests less its parent's
   equity, where its balance sheet closes with them (liabilities, that equity and its temporary equity make the

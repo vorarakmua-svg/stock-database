@@ -969,6 +969,21 @@ def test_a_combined_figure_is_named_by_its_own_date_not_by_another_dates_equal_f
                                                          (pytest.approx(7.088e9), "derived:debt_combined")]
 
 
+def test_a_quarters_real_debt_current_equal_to_another_filings_combined_figure_keeps_its_tag():
+    # code review 48 (BUG-447): a quarter carries no accession to match, so every filing's DebtCurrent fact on its date
+    # with the same figure counts. The 10-Q tags DebtCurrent itself; another filing's borrowings and maturities on that
+    # date make the same number as a combined fact. The quarter's figure is the real one's: its tag stays DebtCurrent.
+    q1 = dict(fy=2025, fp="Q1", form="10-Q", filed="2025-05-01")
+    q2 = dict(fy=2025, fp="Q2", form="10-Q", filed="2025-08-01")
+    us_gaap = {}
+    for tag, val, kind in (("DebtCurrent", 7.088e9, q1), ("LiabilitiesAndStockholdersEquity", 100.0e9, q1),
+                           ("ShortTermBorrowings", 4.288e9, q2), ("LongTermDebtCurrent", 2.800e9, q2),
+                           ("LongTermDebtNoncurrent", 72.452e9, q2), ("LiabilitiesAndStockholdersEquity", 100.0e9, q2)):
+        us_gaap.setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(usd(val, None, "2025-03-31", **kind))
+    quarter = XBRLParser().extract_quarterly_financials({"facts": {"us-gaap": us_gaap}})["2025-03-31"]
+    assert (quarter["short_term_debt"], quarter["_source_tags"]["short_term_debt"]) == (7.088e9, "DebtCurrent")
+
+
 def test_a_short_term_debt_a_filing_tagged_keeps_its_tag():
     # guards: a DebtCurrent the filing tagged, and borrowings alone, are named as before
     assert _short_term_debt(_debt_year(_debt_filing(DebtCurrent=3.0e9, LongTermDebtNoncurrent=9.0e9))) == (

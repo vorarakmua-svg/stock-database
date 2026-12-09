@@ -147,3 +147,14 @@ def test_a_net_of_accretion_total_below_zero_leaves_the_quarters_to_the_d_and_a(
     assert {end: q["depreciation_amortization"] for end, q in sorted(quarters.items())} == {
         "2025-03-31": 300e6, "2025-06-30": 350e6, "2025-09-30": 350e6, "2025-12-31": 457e6}
     assert compute_ttm(quarters)["2025-12-31"]["depreciation_amortization"] == 1457e6
+
+
+def test_an_earlier_filings_positive_figure_shows_no_flip():
+    # code review 48 (BUG-447): a later filing all negative where an EARLIER filing gave the same period above zero is
+    # a net line (a restatement onto a net-of-accretion basis), not a flip: only a strictly later filing shows one. The
+    # earlier positive figure stands for the year both give; the year only the later filing gives has no D&A.
+    facts = _facts(("2010-02-22", {DDA: {2008: 600e6, 2009: 700e6}}),
+                   ("2011-02-22", {DDA: {2009: -700e6, 2010: -800e6}}))
+    years = _annual(facts)
+    assert years["2009"] == (700e6, DDA)
+    assert years["2010"] == (None, None)

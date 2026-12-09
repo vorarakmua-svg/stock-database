@@ -4408,3 +4408,13 @@ Did: an opus reviewer, `qa/evidence/review48.txt`: 0 Critical, 0 Important, 2 Mi
 Result: review 48 RECORDED.
 Commit: (this commit) qa: code review 48 (BUG-445..447)
 Since review 48: 0 units.
+
+## Iteration 299: 2026-12-09: fix (BUG-445..447, code review 48's findings)
+Picked: the rev48fix worker.
+Did: R1 and derived:debt_combined documented, pinned by doc tests; two tests kill review 48's surviving mutants.
+- RED: 2 doc tests failed on HEAD's docs; GREEN. Mutants b447 2/2.
+- Moves: none (docs and tests only).
+Result: BUG-445, 446, 447 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5206 passed, 2 skipped
+Commit: (this commit) docs: R1 and the combined short-term debt tag documented; review 48's mutants held (BUG-445..447)
+Since review 48: 0 units (docs/tests only).

@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 28 · NEEDS-USER 0 · Decided: 11 · Verified: 428
+**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 11 · Verified: 431
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2990,20 +2990,23 @@ Found: the debt4 worker (iteration 294; BUG-410's investigation, not measured) |
 Repro: after FY2017 Ford stops tagging DebtAndCapitalLeaseObligations; the long-term debt read in FY2018-20 is a minor line, and FY2021-25 have none (`qa/evidence/debt4-investigation.txt`).
 Expected: Ford's debt, or an explained N/A.   Actual: a fraction of it, then nothing.
 ### BUG-445 [P3][DOC] BUG-431's R1 left four statements saying interest paid means not debt-free (README 610-612, USAGE_GUIDE 468, the valuation-history design spec 147)
-Status: OPEN
-Found: code review 48 (`qa/evidence/review48.txt`, Minor 1; BUG-431, b8fc7ac) | Fixed: | Regression test:
+Status: VERIFIED (iteration 299)
+Found: code review 48 (`qa/evidence/review48.txt`, Minor 1; BUG-431, b8fc7ac) | Fixed: (this commit) | Regression tests: tests/test_docs_debt_rules.py (RED on HEAD's docs)
 Repro: history_inputs.py ~531-535 reads a 10-K with interest <= 0.2% of revenue, no debt issued or repaid and no prior long-term debt as debt-free (VRTX FY2025 $13.3M, 0.11%); the docs still say "no debt tagged and no interest paid" and that a 10-K with interest but no debt keeps its quarters without EV. Probe: review48 test_r48_m1_docs_still_say_interest_paid_means_not_debt_free.
 Expected: the docs state R1 and name its residual (19 history years).   Actual: the old rule.
+Fix (iteration 299, `qa/evidence/rev48fix-verify-mine.txt`): README, USAGE_GUIDE and the valuation-history design spec state R1 as history_inputs reads it (interest of at most 0.2% of revenue, no debt issued or repaid, no long-term debt the year before, proves no debt; VRTX FY2025) and name the residual (19 history years at PHM, LEN, PYPL, META...). Documentation only.
 ### BUG-446 [P3][DOC] The README doesn't name derived:debt_combined or the stated paper's earlier-10-K provenance (BUG-268)
-Status: OPEN
-Found: code review 48 (Minor 2; BUG-268, 77b5a9b) | Fixed: | Regression test:
+Status: VERIFIED (iteration 299)
+Found: code review 48 (Minor 2; BUG-268, 77b5a9b) | Fixed: (this commit) | Regression tests: tests/test_docs_derived_tags.py (RED on HEAD's README)
 Repro: README documents the other derived tags (~2445, ~2451, ~2773) but not derived:debt_combined, which the coverage report counts DERIVED (6,926 periods at 128 filers), nor that a vintage's stated paper names the earlier 10-K in source_filings / carried_from. Probe: test_r48_m2_readme_names_the_combined_debt_tag.
 Expected: one sentence beside the other derived tags.   Actual: nothing.
+Fix (iteration 299, `qa/evidence/rev48fix-verify-mine.txt`): the README's short-term debt and paper bullet names derived:debt_combined, the coverage report counting it derived, and the stated paper's earlier-10-K provenance in source_filings / carried_from. Documentation only.
 ### BUG-447 [P3][QA] Two of review 48's mutants survive: _da_signs_read's `> filed` as `!= filed`, _mark_combined_debt's all() as any() for a quarter
-Status: OPEN
-Found: code review 48 (Notes; `D:\stockdb-qa\review48\mutants48*.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 299)
+Found: code review 48 (Notes; `D:\stockdb-qa\review48\mutants48*.txt`) | Fixed: (this commit) | Regression tests: tests/test_da_signs.py (1), tests/test_xbrl_parser.py (1); both pass at HEAD
 Repro: r48_da_flip_earlier_filing_counts survives (no test has an earlier filing's positive D&A beside a later all-negative filing; review48's probe test_r48_n_an_earlier_filings_positive_figure_shows_no_flip kills it); r48_268_any_combined survives (no quarter whose figure is both a real DebtCurrent and another filing's combined fact).
 Expected: tests that kill both.   Actual: they survive (no wrong value on today's data).
+Fix (iteration 299, `qa/evidence/rev48fix-verify-mine.txt`): test-only: an earlier filing's positive D&A beside a later all-negative filing shows no flip; a 10-Q's real DebtCurrent equal to another filing's combined figure keeps its tag. Mutants b447 2/2 killed (review 48's r48_da_flip_earlier_filing_counts, r48_268_any_combined).
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:
