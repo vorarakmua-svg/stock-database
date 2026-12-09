@@ -77,7 +77,10 @@ NO_MAGIC = FINANCIALS + ("utility", "reit")
 #: financials_annual's columns this oracle reads.
 FA = ("operating_income", "pretax_income", "interest_expense", "current_assets", "current_liabilities",
       "cash_and_equivalents", "short_term_investments", "ppe_net", "long_term_debt", "short_term_debt",
-      "commercial_paper")
+      "commercial_paper", "revenue", "debt_issued", "debt_repaid")
+#: Interest at or below this share of revenue, with no debt issued or repaid and no long-term debt the year before,
+#: proves no debt (BUG-431's R1).
+INTEREST_PROOF_SHARE = 0.002
 
 #: Every gate run, for the summary line.
 GATES: List[str] = []
@@ -133,20 +136,25 @@ def ebit_of(f: Dict[str, Num], sector: str) -> Tuple[Num, Optional[str]]:
     return float(f["pretax_income"]) + float(f["interest_expense"]), "interest"  # type: ignore[arg-type]
 
 
-def debt_figures(f: Dict[str, Num]) -> Tuple[Optional[float], str]:
+def debt_figures(f: Dict[str, Num], prior_long_term_debt: Num = None) -> Tuple[Optional[float], str]:
     """(net debt, "") for a year whose debt is known, (None, why) for one whose debt is unknown (interest paid and no
     debt tag above 0). Total debt is the tagged long-term debt, short-term debt and commercial paper; the cash
-    taken out is cash and equivalents plus short-term investments."""
+    taken out is cash and equivalents plus short-term investments. Interest of at most INTEREST_PROOF_SHARE of
+    revenue, with no debt issued or repaid and no long-term debt the year before, proves no debt."""
     tags = [f["long_term_debt"], f["short_term_debt"], f["commercial_paper"]]
     cash = present(f["cash_and_equivalents"]) + present(f["short_term_investments"])
     if not any(v is not None and v > 0 for v in tags):
-        if present(f["interest_expense"]) > 0:
+        interest, revenue = present(f["interest_expense"]), f.get("revenue")
+        small = (revenue is not None and revenue > 0 and interest <= INTEREST_PROOF_SHARE * revenue
+                 and present(f.get("debt_issued")) <= 0 and present(f.get("debt_repaid")) <= 0
+                 and present(prior_long_term_debt) <= 0)
+        if interest > 0 and not small:
             return None, "debt unknown: interest paid on debt no tag holds"
         return -cash, ""
     return sum(present(v) for v in tags) - cash, ""
 
 
-def magic_inputs(f: Dict[str, Num], sector: str, market_cap: Num) -> Dict[str, Any]:
+def magic_inputs(f: Dict[str, Num], sector: str, market_cap: Num, prior_long_term_debt: Num = None) -> Dict[str, Any]:
     """This oracle's EBIT, earnings yield and return on capital for one year, with why each that is N/A is."""
     out: Dict[str, Any] = {"ebit": None, "basis": None, "ev": None, "capital": None, "ey": None, "roc": None,
                            "why": []}
@@ -161,7 +169,7 @@ def magic_inputs(f: Dict[str, Num], sector: str, market_cap: Num) -> Dict[str, A
     if not market_cap:
         out["why"].append("no market cap")
         return out
-    net_debt, unknown = debt_figures(f)
+    net_debt, unknown = debt_figures(f, prior_long_term_debt)
     if net_debt is None:
         out["why"].append(unknown)
     else:
@@ -302,7 +310,8 @@ def valued(d: Data) -> Dict[str, Dict[str, Any]]:
     for t in d.tickers:
         fy = d.latest(t)
         if fy is not None:
-            out[t] = magic_inputs(d.fa[t][fy], d.sector.get(t, "general"), d.cap.get(t))
+            out[t] = magic_inputs(d.fa[t][fy], d.sector.get(t, "general"), d.cap.get(t),
+                                  (d.fa[t].get(fy - 1) or {}).get("long_term_debt"))
             out[t]["fy"] = fy
     return out
 

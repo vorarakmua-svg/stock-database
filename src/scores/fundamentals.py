@@ -26,9 +26,16 @@ ANNUAL_FIELDS: Tuple[str, ...] = (
     "cash_and_equivalents", "short_term_investments", "accounts_receivable", "inventory", "ppe_net",
     "goodwill", "retained_earnings", "total_equity", "operating_cash_flow", "investing_cash_flow", "capex",
     "depreciation_amortization", "dividends_paid", "shares_outstanding", "weighted_avg_shares_diluted",
+    "debt_issued", "debt_repaid",
 )
 #: The debt tags behind ``metrics_annual``'s total debt.
 DEBT_FIELDS: Tuple[str, ...] = ("long_term_debt", "short_term_debt", "commercial_paper")
+#: Interest at or below this share of the year's revenue doesn't prove debt the mapping misses (BUG-431): a filer
+#: with no debt tagged pays it on finance leases or a credit facility's fees (VRTX's $13.3M, 0.11% of FY2025's
+#: revenue, $5.7M of it on its $112M of finance leases; INCY 0.05%, DECK 0.05%, EME 0.07%, TPL 0.09%, P 0.09%),
+#: while the latest years whose interest is a debt not read sit at 0.36% (SNDK) and above (F 0.67%, HOOD 0.72%,
+#: XYZ 1.1%, KKR 14%). Debt issued or repaid in the year, or long-term debt the year before, still proves it.
+INTEREST_PROOF_SHARE = 0.002
 #: Banks and insurers keep their debt as filed: theirs has no zero to read (KKR, a bank here, tags neither its
 #: debt nor its interest).
 DEBT_AS_FILED: Tuple[str, ...] = ("bank", "insurance")
@@ -140,7 +147,8 @@ def load_fundamentals(conn: sqlite3.Connection, ticker: str) -> Fundamentals:
             figures[name] = (annual.get(rec.fiscal_year) or {}).get(name)
         for name in METRIC_FIELDS:
             figures[name] = (metrics.get(rec.fiscal_year) or {}).get(name)
-        debt_unknown = read_debt(figures, f.sector_class)
+        debt_unknown = read_debt(figures, f.sector_class,
+                                 (annual.get(rec.fiscal_year - 1) or {}).get("long_term_debt"))
         if rec.private_count or rec.predecessor:
             # A year before the listing on the private count, which only the listing's jump put on the public one:
             # a merger around the listing jumps the same way (DELL's EMC), so the year has no per-share figures;
@@ -155,12 +163,29 @@ def load_fundamentals(conn: sqlite3.Connection, ticker: str) -> Fundamentals:
     return f
 
 
-def no_debt(figures: Mapping[str, Optional[float]], sector_class: str) -> bool:
+def no_debt(figures: Mapping[str, Optional[float]], sector_class: str,
+            prior_long_term_debt: Optional[float] = None) -> bool:
     """``read_debt``'s year without debt: no debt tag (nor the stored total debt) holds a positive amount, no
-    interest was paid, and the company isn't a bank or insurer (theirs stays as filed). The valuation history
-    reads a 10-K by it (Q22)."""
+    interest proves a debt (``interest_proves_debt``; *prior_long_term_debt* the year before's), and the company
+    isn't a bank or insurer (theirs stays as filed). The valuation history reads a 10-K by it (Q22)."""
     return (sector_class not in DEBT_AS_FILED and not _debt_tagged(figures)
-            and not (figures.get("interest_expense") or 0.0) > 0)
+            and not interest_proves_debt(figures, prior_long_term_debt))
+
+
+def interest_proves_debt(figures: Mapping[str, Optional[float]], prior_long_term_debt: Optional[float] = None) -> bool:
+    """Whether the year's interest expense proves a debt where no debt tag holds one: any interest, unless it is at
+    most ``INTEREST_PROOF_SHARE`` of the year's revenue with no debt issued or repaid in the year and no long-term
+    debt the year before (*prior_long_term_debt*), which is a finance lease's or a facility's cost, not a debt's
+    (BUG-431: VRTX, INCY, DECK, EME, TPL, P). A year without revenue has no such measure: its interest proves it."""
+    interest = figures.get("interest_expense") or 0.0
+    if not interest > 0:
+        return False
+    revenue = figures.get("revenue")
+    if revenue is None or revenue <= 0 or interest > INTEREST_PROOF_SHARE * revenue:
+        return True
+    if any((figures.get(name) or 0.0) > 0 for name in ("debt_issued", "debt_repaid")):
+        return True
+    return prior_long_term_debt is not None and prior_long_term_debt > 0
 
 
 def _debt_tagged(figures: Mapping[str, Optional[float]]) -> bool:
@@ -169,22 +194,26 @@ def _debt_tagged(figures: Mapping[str, Optional[float]]) -> bool:
     return any(v is not None and v > 0 for v in tags)
 
 
-def read_debt(figures: Dict[str, Optional[float]], sector_class: str) -> bool:
+def read_debt(figures: Dict[str, Optional[float]], sector_class: str,
+              prior_long_term_debt: Optional[float] = None) -> bool:
     """Settle a year's debt where no debt tag holds a positive amount; True when it's unknown (BUG-189, BUG-190).
 
     Interest paid with no debt tagged is debt the mapping doesn't read (PGR files its $8.4B under
     DebtLongtermAndShorttermCombinedAmount), so total debt, net debt and ROIC become unknown. Neither, outside
-    banks and insurers, is no debt (ISRG, ANET, PANW, PLTR and VRTX tag none): total debt 0, net debt less the
-    cash and short-term investments, and ROIC on equity less cash, as ``metrics_annual`` computes them. A
-    missing interest figure alone says nothing: filers with debt often tag their interest under a name not
-    mapped (AAPL, MSFT). The stored metrics stay as they are, for the screener and the history.
+    banks and insurers, is no debt (ISRG, ANET, PANW and PLTR tag none): total debt 0, net debt less the
+    cash and short-term investments, and ROIC on equity less cash, as ``metrics_annual`` computes them. Interest
+    of at most 0.2% of revenue with no debt moving and none the year before proves no debt
+    (``interest_proves_debt``, BUG-431: VRTX's FY2025 $13.3M on finance leases). A missing interest figure alone
+    says nothing: filers with debt can tag only their interest net of interest income (NKE, EMR). The stored
+    metrics stay as they are, for the screener and the history.
     """
     if _debt_tagged(figures):
         return False
-    if (figures.get("interest_expense") or 0.0) > 0:
+    if (figures.get("interest_expense") or 0.0) > 0 and (sector_class in DEBT_AS_FILED
+                                                       or interest_proves_debt(figures, prior_long_term_debt)):
         figures.update(total_debt=None, net_debt=None, roic=None)
         return True
-    if not no_debt(figures, sector_class):  # a bank or insurer
+    if not no_debt(figures, sector_class, prior_long_term_debt):  # a bank or insurer
         return False
     cash = (figures.get("cash_and_equivalents") or 0.0) + (figures.get("short_term_investments") or 0.0)
     figures["total_debt"], figures["net_debt"] = 0.0, -cash

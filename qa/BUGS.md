@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 28 · NEEDS-USER 0 · Decided: 11 · Verified: 425
+**Open:** P0 0 · P1 0 · P2 0 · P3 27 · NEEDS-USER 0 · Decided: 11 · Verified: 426
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2900,10 +2900,12 @@ Repro: CBRE Q4 2016 cost of revenue 6.900B = the 2019 10-K's restated FY2016 13.
 Expected: a fourth quarter from one basis (the year and the nine months from the same filing or vintage).   Actual: two bases.
 Note (iteration 285): CRL Q4 2012 was BUG-432's shape and is fixed there (0.189B); HPQ, INTU, CBRE and GE Q4 2014 remain.
 ### BUG-431 [P3][DATA] Interest expense filed as InterestExpenseNonoperating isn't mapped, so 23 filers' derived EBIT counts interest as 0
-Status: OPEN
-Found: the bug374 worker (iteration 279; BUG-374 follow-up at the user's decision 2026-12-07) | Fixed: | Regression test:
+Status: VERIFIED (iteration 296; with rule R1, applied at the user's decision after the measurement, 2026-12-09)
+Found: the bug374 worker (iteration 279; BUG-374 follow-up at the user's decision 2026-12-07) | Fixed: (this commit) | Regression tests: tests/test_interest_expense_tags.py, tests/test_interest_proves_debt.py; RED on HEAD's src: 9 failed (431), 20 failed (R1 on 431)
 Repro: canonical interest_expense maps InterestExpense, InterestExpenseDebt, InterestAndDebtExpense, InterestExpenseBorrowings, InterestExpenseOther, InterestCostsIncurred only; 23 of the filers BUG-374 derives EBIT for tag no such interest (likely InterestExpenseNonoperating), so 16 of the 43 newly ranked rank on pretax income alone (`qa/evidence/bug374-investigation.txt`).
 Expected: their interest read, EBIT = pretax income + interest.   Actual: interest counted as 0.
+Decision: USER 2026-12-09: apply BUG-431 with R1 after seeing the measured moves.
+Fix (iteration 296, `qa/evidence/bug431-investigation.txt`, `qa/evidence/bug431-verify-mine.txt`): canonical interest_expense also maps InterestExpenseNonoperating, then InterestExpenseOperating, after InterestExpense (never both). R1: interest at most 0.2% of revenue, with no debt issued or repaid and no earlier long-term debt, doesn't prove debt (fundamentals, history inputs and both oracles read the same rule), so debt-free VRTX, DECK, INCY, P, TPL stay debt-free. Moves on DB copies: 0 medians, verdicts, owner-earnings verdicts; labels EME far above -> above, INCY below -> near, KKR near -> below, SRE near -> below, TYL below -> far below; 6 stars; about 95 composites; Magic Formula ranked 357 -> 356 (F and SNDK lose their rank; SNDK repaid all its debt but stays debt unknown). Residual: 19 history years (PHM, LEN, PYPL, META, ...) read debt-free under R1 though the filer had debt the parser doesn't read (valuation_history only). Mutants bug431 66/66 (with covering), b431R1 9/9, q22-requoted-r1 18/18, b431R1-covering 7/7; stale q22/bug390 mutants are stale at HEAD too (q22's requoted in q22-requoted-r1).
 ### BUG-432 [P2][VALID] BUG-407's per-filing summation puts quarters on two bases (FISV Q2s, BKR Q3 2017 cost above revenue)
 Status: VERIFIED (iteration 285; the per-filing shape; year-to-date periods no filing proves are BUG-438)
 Found: code review 46 (`qa/evidence/review46.txt`, Important 1; regression from BUG-407, 14447f5) | Fixed: (this commit) | Regression tests: tests/test_cost_parts.py (9 new, 1 replaced); RED on HEAD's src: 5 failed, 20 passed

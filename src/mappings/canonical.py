@@ -132,12 +132,25 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         "interest_expense", "Interest Expense", INCOME, UNIT_USD, DURATION,
         (
             "InterestExpense",
+            # The 2024 taxonomy's split of InterestExpense, the income statement's line, which filers moved to for
+            # FY2024 on (JNJ, LLY, MRK, KLAC: the nonoperating one; COHR, IBKR and the banks: the operating one),
+            # each the InterestExpense figure its filer tagged in the years both are tagged (in 380 of 393 annual
+            # periods the nonoperating one, 67 of 73 the operating one).
+            # Before the parts and the other bases below, as InterestExpense is: a 10-K tags its line beside a note's
+            # interest on debt (SHW), interest incurred with the capitalized part (APD: $616M beside $214M expensed)
+            # or a part (MCHP's InterestExpenseOther, $5.5M beside $259M), while its 10-Qs tag the line alone, and a
+            # quarter that is the year less nine months took the two bases (APD's Q4 FY2025, $470M). Nonoperating
+            # before operating (ETN tags both, the same figure). Not the net tags (InterestIncomeExpenseNonoperatingNet
+            # and InterestIncomeExpenseNet are net of interest income: NKE, EMR, NEM file only those) (BUG-431).
+            "InterestExpenseNonoperating",
+            "InterestExpenseOperating",
             "InterestExpenseDebt",
             "InterestAndDebtExpense",
             "InterestExpenseBorrowings",
             "InterestExpenseOther",
             "InterestCostsIncurred",
         ),
+        description="Interest expense, as the income statement gives it: the first of its tags a period has.",
     ),
     CanonicalField(
         "pretax_income", "Pre-Tax Income", INCOME, UNIT_USD, DURATION,

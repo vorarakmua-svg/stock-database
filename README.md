@@ -643,13 +643,20 @@ Inputs:
   1.25× and its net income not held as a split holds it): it is the other company's. KDP loses Dr Pepper Snapple's
   FY2015-16 and ECHO EchoStar's FY2015-20 before DISH's, and their CAGRs start after them; the six models read
   those years as before (BUG-263).
-- **Debt.** A year with no debt tagged and no interest expense is debt-free, outside banks and insurers (ISRG,
-  ANET, PANW, PLTR and VRTX tag none): total debt 0, net debt less its cash and short-term investments, and
-  ROIC on equity less cash, by `metrics_annual`'s formulas (it leaves all three empty for them). A year that
+- **Debt.** A year with no debt tagged and no interest expense that proves a debt is debt-free, outside banks and
+  insurers (ISRG, ANET, PANW and PLTR tag none): total debt 0, net debt less its cash and short-term investments,
+  and ROIC on equity less cash, by `metrics_annual`'s formulas (it leaves all three empty for them). A year that
   paid interest with no debt tagged has debt the mapping doesn't read (AES's, under concepts of its own the SEC's
-  company facts don't carry), so its debt, net debt and ROIC are unknown, and so are its WACC, earnings yield,
-  cash / debt and debt / revenue (BUG-189, BUG-190). A missing interest figure alone proves nothing: many filers with debt tag
-  their interest under a name not mapped. `metrics_annual` keeps its figures as filed.
+  company facts don't carry; F's and KKR's FY2025), so its debt, net debt and ROIC are unknown, and so are its
+  WACC, earnings yield, cash / debt and debt / revenue (BUG-189, BUG-190). Unless the interest is at most 0.2% of
+  the year's revenue, with no debt issued or repaid in the year and no long-term debt the year before: a finance
+  lease's or a credit facility's cost, not a debt's (BUG-431's R1: VRTX's FY2025 $13.3M, 0.11%, $5.7M of it on
+  $112M of finance leases; INCY, DECK, EME, TPL and P at 0.05-0.09%). The latest years whose interest is a debt not
+  read sit at 0.36% and above (SNDK, F 0.67%, HOOD 0.72%, KKR 14%); banks and insurers read any interest so. Older
+  years the rule reads as debt-free hold debt under concepts the mapping doesn't read in some cases (PHM's FY2009-12
+  senior notes, a homebuilder's interest going into its homes' cost; LEN's FY2015-16, PYPL's FY2017 and META's
+  FY2015 notes). A missing interest figure alone proves nothing: some filers with debt tag only their
+  interest net of interest income. `metrics_annual` keeps its figures as filed.
 - **CAGRs** over 3, 5 and 10 years (revenue, EPS and EBITDA per share) or 5 (FCF and book value per share):
   `(last / first) ** (1 / years) - 1`, when both ends are positive and the start year is exactly that many
   fiscal years back.
@@ -763,16 +770,20 @@ any run re-ranks everyone.
   The rule is
   per year: of the 61 companies whose latest year tags no operating income in the 2026-11-20 data, 39 tag it in no
   year (XOM, CVX, LLY, MRK, PFE, IBM) and 22 did in earlier years (JNJ to FY2014, GE to FY2012, KLAC to FY2014, DE
-  to FY2024). 55 of them file pretax income: 32 with an interest figure, 23 without one (JNJ, LLY, MRK, BMY, GE),
-  whose EBIT is their pretax income alone and so understates it by their interest. The STAT tab and the API's
+  to FY2024). 55 of them file pretax income: 45 with an interest figure (13 of them under
+  the 2024 taxonomy's interest lines, read since BUG-431: JNJ, LLY, MRK, BMY, KLAC...), 10 without one (ARES, BKR,
+  EMR, GE, LEN, NEM, NKE, NWSA, PCAR, TXT tag only interest net of interest income, or paid), whose EBIT is their
+  pretax income alone and so understates it by their interest. The STAT tab and the API's
   `magic_formula.note` say so ("EBIT is pretax income plus interest expense: FY2025 files no operating income").
-  It ranks the companies with both, 357 of the 389 outside banks, insurers, utilities and REITs in the 2026-11-20
-  data (314 before BUG-374; 43 of those 55 joined); 1 is best, and a tie goes to the higher earnings yield. The STAT
-  tab says why the others have no rank (BUG-191): for those four sectors the sector rule, whatever input a REIT or a
-  utility misses (BUG-353), and for the rest the missing input: 13 no current assets or liabilities (APO, ARES, BX,
-  DE, DHI, IBKR, KKR, LEN, PCAR and TXT of the 55; BLK, IVZ, TROW), 6 neither operating nor pretax income (CASY,
-  INVH, NVR, PHM, PSX, SKYD), 6 no PP&E (GE, GEHC, GEV, GM, ICE, URI), 4 a debt the mapping doesn't read (EME, HOOD,
-  VRSN, XYZ) and 3 no annual financials. PP&E is the net figure, else the line with finance-lease
+  It ranks the companies with both, 356 of the 389 outside banks, insurers, utilities and REITs in the 2026-11-20
+  data (314 before BUG-374; 43 of those 55 joined; 357 before BUG-431); 1 is best, and a tie goes to the higher
+  earnings yield. The STAT tab says why the others have no rank (BUG-191): for those four sectors the sector rule,
+  whatever input a REIT or a utility misses (BUG-353), and for the rest the missing input: 11 no current assets or
+  liabilities (APO, ARES, BX,
+  DE, DHI, LEN, PCAR and TXT of the 55; BLK, IVZ, TROW), 6 neither operating nor pretax income (CASY,
+  INVH, NVR, PHM, PSX, SKYD), 6 no PP&E (GE, GEHC, GEV, GM, ICE, URI), 7 a debt the mapping doesn't read (HOOD, VRSN,
+  XYZ; since BUG-431 F, IBKR, KKR, SNDK) and 3 no annual financials. PP&E is the
+  net figure, else the line with finance-lease
   right-of-use assets that UNP, HD, TSLA, META, GOOGL, LOW and T tag instead (BUG-203).
 
 It is computed with the valuations, after a collection, a web job or `python -m src.valuation.backfill`, into
@@ -2693,6 +2704,14 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   the net interest income plus the noninterest income its own filing tags for the period is
   a part of a bank's revenue (the contract revenue of some of its fees) and isn't read: the
   year or quarter takes the two's sum, as derived for a bank that tags no revenue.
+- **Interest expense from the income statement's line.** `interest_expense` takes `InterestExpense`, then the
+  2024 taxonomy's split of it, `InterestExpenseNonoperating` and `InterestExpenseOperating`, which filers moved
+  their line to from FY2024 on (JNJ, LLY, MRK, KLAC; COHR, IBKR and the banks), and only then a note's parts
+  (interest on debt, on borrowings, other interest) or the interest incurred with its capitalized part. A 10-K
+  tags its line beside those, its 10-Qs the line alone, so a fourth quarter (the year less nine months) stays on
+  one basis (APD's FY2025: $214M expensed, not $616M incurred). One tag per period, never two added. Interest
+  net of interest income (`InterestIncomeExpenseNonoperatingNet`) isn't read: NKE, EMR, NEM, NWSA and TXT file only
+  that in their latest years, whose interest expense is empty (BUG-431).
 - **One basis per identity.** Each field of a fiscal year takes its first tag, then its latest
   annual report, but an identity's figures are read together (BUG-062): cost of revenue and gross
   profit only from an annual report whose own revenue for the year agrees (within 0.5%) with the

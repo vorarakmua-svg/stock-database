@@ -4379,3 +4379,13 @@ Result: BUG-412, 413, 414 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5160 passed, 2 skipped
 Commit: (this commit) fix(parser): short-term debt told from the balance sheet; paper inside maturities counted once (BUG-412..414)
 Since review 47: 4 units.
+
+## Iteration 296: 2026-12-09: fix (BUG-431 interest expense tags, with R1)
+Picked: the bug431 worker (BUG-374 follow-up); held for the user, applied at their decision.
+Did: InterestExpenseNonoperating/Operating read after InterestExpense; a trace of interest with no debt activity doesn't prove debt (R1).
+- RED: 9 failed (431), 20 failed (R1 on 431); GREEN. Mutants 100/100 killed; stale ones stale at HEAD.
+- Moves: 0 medians, verdicts, OE verdicts; labels EME, INCY, KKR, SRE, TYL; 6 stars; ~95 composites; MF ranked 357 -> 356.
+Result: BUG-431 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5194 passed, 2 skipped
+Commit: (this commit) fix(scores): read nonoperating interest expense; a trace of interest alone doesn't prove debt (BUG-431)
+Since review 47: 5 units (review 48 due).
