@@ -4486,3 +4486,12 @@ Result: BUG-223 WONTFIX (feature proposal B for the user); BUG-375 OPEN, B1 to b
 Gates: README only; doc tests 2 passed
 Commit: (this commit) docs: figures filed only by class or segment aren't read (BUG-223, BUG-375)
 Since review 48: 5 units (review 49 due).
+
+## Iteration 307: 2026-12-10: code review 49 (scope 11c2604..8ad136e)
+Picked: review 49 (5 units since review 48).
+Did: an opus reviewer, `qa/evidence/review49.txt`: 0 Critical, 0 Important, 2 Minor (BUG-415's CRM example, placed-line tags), notes; mutants 59/62 killed (1 test gap, 2 equivalent).
+- Filed BUG-449 (CRM docs), BUG-450 (placed-line provenance), BUG-451 (test gap, docstrings, latent window).
+- Checked clean: filing_splits on old DBs and partial/fill runs; oracle independence; rules across paths; no look-ahead; docs otherwise accurate.
+Result: review 49 RECORDED.
+Commit: (this commit) qa: code review 49 (BUG-449..451)
+Since review 49: 0 units.
