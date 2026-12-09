@@ -4399,3 +4399,12 @@ Result: BUG-268, BUG-300 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5202 passed, 2 skipped
 Commit: (this commit) fix(parser): a combined short-term debt and a stated paper name where they came from (BUG-268); D&A order documented (BUG-300)
 Since review 47: 6 units (review 48 running).
+
+## Iteration 298: 2026-12-09: code review 48 (scope 44194ad..77b5a9b: BUG-440..443, 081, 439, 409/411, 412-414, 431, 268/300)
+Picked: review 48 (6 units since review 47).
+Did: an opus reviewer, `qa/evidence/review48.txt`: 0 Critical, 0 Important, 2 Minor (docs), notes; mutants 25/31 killed (2 real gaps, 3 equivalent, 1 mis-specified then killed).
+- Filed BUG-445 (R1 docs), BUG-446 (derived:debt_combined docs), BUG-447 (two surviving mutants).
+- Checked clean: oracle independence in range; R1 the same in fundamentals, history, both oracles; no conflicting interest tags in the cache; no look-ahead; the rules agree across annual/quarterly/vintage/as-of; marks don't leak.
+Result: review 48 RECORDED.
+Commit: (this commit) qa: code review 48 (BUG-445..447)
+Since review 48: 0 units.
