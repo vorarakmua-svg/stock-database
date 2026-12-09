@@ -4418,3 +4418,13 @@ Result: BUG-445, 446, 447 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5206 passed, 2 skipped
 Commit: (this commit) docs: R1 and the combined short-term debt tag documented; review 48's mutants held (BUG-445..447)
 Since review 48: 0 units (docs/tests only).
+
+## Iteration 300: 2026-12-09: fix (BUG-415 current debt lines; BUG-417, 418, 444 WONTFIX)
+Picked: the debt6 worker (BUG-259's split items, Ford).
+Did: NotesAndLoansPayable(Current), OtherLongTermDebtCurrent and ConvertibleNotesPayableCurrent read where the balance sheet shows them as current debt; 417/418/444 closed as documented known gaps.
+- RED: 13 failed, 17 guards pass on HEAD's src; GREEN. Mutants bug415 20/20; covering specs as at HEAD. Look-ahead 0.
+- Moves: 0 medians, verdicts, stars; label CNP above -> near (boundary); composites at 4, MF ranks shift (XYZ ranked). Applied at the user's decision after the measurement.
+Result: BUG-415 VERIFIED; BUG-417, 418, 444 WONTFIX (user, option A).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5236 passed, 2 skipped
+Commit: (this commit) fix(parser): read current debt filed as notes and loans, other or convertible current debt (BUG-415); known gaps 417/418/444
+Since review 48: 1 unit.

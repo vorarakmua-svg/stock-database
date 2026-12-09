@@ -1008,6 +1008,91 @@ def _maturities(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
     return out
 
 
+#: Current debt lines under concepts short-term debt doesn't read: notes and loans payable, a balance sheet's
+#: borrowings (CL's, ORCL's FY2009-10, KO's FY2017-19 with its paper); the current part of other or of convertible
+#: debt, its current maturities (XYZ's, PNW's, AKAM's and CDNS's converts). KO's 10-Ks since FY2023 tag their
+#: borrowings line NotesAndLoansPayable, its paper and other borrowings summed (BUG-415).
+_BORROWING_LINES = ("NotesAndLoansPayableCurrent",)
+_BORROWINGS_SUMMED = "NotesAndLoansPayable"
+_MATURITY_LINES = ("OtherLongTermDebtCurrent", "ConvertibleNotesPayableCurrent")
+_CONVERTIBLES = ("ConvertibleNotesPayableCurrent", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayable")
+
+
+def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+    """*us_gaap* with the current debt lines a filing tags only under concepts short-term debt doesn't read placed as
+    the figures it reads, on a balance sheet's date (one the filing tags LiabilitiesCurrent on) where the filing tags
+    no DebtCurrent, and each above zero (BUG-415):
+
+    - notes and loans payable (``_BORROWING_LINES``) as ShortTermBorrowings where it tags none, nor a larger
+      NotesAndLoansPayable whose current part they are (Corpay's $1.027B for FY2022 of $5.750B, beside the $4.723B of
+      long-term notes and loans, inside its $2.314B of current maturities; Equinix's loans), nor larger maturities
+      that may hold them, its own or those a filing filed by then tags on the date (Corpay's FY2011 $140M beside
+      $420M; its 10-Q's 2010 year end, $12M beside its 10-K's $156M): CL's FY2023 $310M
+      beside its $20M of maturities; ORCL's FY2009-10 notes payable and other borrowings; KO's FY2017-19 $13.2B line,
+      which holds its paper; and KO's NotesAndLoansPayable since FY2023 where the borrowing parts it tags there
+      (``_BORROWING_PARTS``) make it up within rounding (``_SUMS_TO``): FY2024 $1.499B = $1.139B of paper and $0.360B
+      of other borrowings;
+    - the current part of other or of convertible debt (``_MATURITY_LINES``, the first tagged) as LongTermDebtCurrent
+      where it tags no maturities above zero: XYZ's FY2024 $0.999B, AKAM's FY2024 converts of $1.149B. Convertible
+      notes beside smaller maturities are a line of their own where they and the noncurrent converts make up the
+      converts' total: CRM's FY2014 $0.542B beside its term loan's $0.030B ($1.589B = $0.542B + $1.047B), placed as
+      the two summed.
+
+    A filing's other ``_MATURITY_LINES`` beside its maturities are often the same line or a part of it (ETN's, STZ's):
+    those stay unread."""
+    current = _by_filing(us_gaap, "LiabilitiesCurrent")
+    if not current or not any(tag in us_gaap for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,) + _MATURITY_LINES):
+        return us_gaap
+    total, borrowings = _by_filing(us_gaap, "DebtCurrent"), _by_filing(us_gaap, "ShortTermBorrowings")
+    maturities, with_leases = _maturities(us_gaap), _by_filing(us_gaap, _MATURITIES[1])
+    parts, summed = [_by_filing(us_gaap, tag) for tag in _BORROWING_PARTS], _by_filing(us_gaap, _BORROWINGS_SUMMED)
+    converts = [_by_filing(us_gaap, tag) for tag in _CONVERTIBLES[1:]]
+    filed = {e["accn"]: e.get("filed") or "" for tag in _MATURITIES + _BORROWING_LINES
+             for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []) if e.get("accn")}
+    by_end: Dict[str, List[Tuple[str, float]]] = defaultdict(list)
+    for (accn, end), value in maturities.items():
+        by_end[end].append((filed[accn], value))
+
+    def known_maturities(key: Tuple[str, str]) -> float:
+        # the largest maturities a filing filed by this one tags on its date (a 10-Q's column beside its 10-K's)
+        return max([value for day, value in by_end[key[1]] if day <= filed[key[0]]], default=0.0)
+    placed: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {"ShortTermBorrowings": {}, "LongTermDebtCurrent": {}}
+
+    def facts(tag: str) -> Iterable[Tuple[Tuple[str, str], Dict[str, Any]]]:
+        for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            key = (e.get("accn"), e.get("end"))
+            if (key in current and key not in total and not e.get("start") and isinstance(e.get("val"), (int, float))
+                    and e["val"] > 0):
+                yield key, e
+
+    for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,):
+        for key, e in facts(tag):
+            if key in borrowings or key in placed["ShortTermBorrowings"] or (
+                    tag != _BORROWINGS_SUMMED and max(summed.get(key, 0), known_maturities(key)) > e["val"]):
+                continue  # the current part of a notes-and-loans total, or within larger maturities (CPAY's)
+            if tag != _BORROWINGS_SUMMED or abs(sum(figures.get(key, 0) for figures in parts)
+                                                - e["val"]) <= _SUMS_TO * e["val"]:
+                placed["ShortTermBorrowings"][key] = e
+    for tag in _MATURITY_LINES:
+        for key, e in facts(tag):
+            if key not in placed["LongTermDebtCurrent"] and maturities.get(key, 0) <= 0:
+                placed["LongTermDebtCurrent"][key] = e
+    for key, e in facts(_CONVERTIBLES[0]):
+        if (key not in placed["LongTermDebtCurrent"] and key not in with_leases and maturities.get(key, 0) < e["val"]
+                and abs(e["val"] + converts[0].get(key, 0) - converts[1].get(key, 0)) <= _SUMS_TO * e["val"]):
+            placed["LongTermDebtCurrent"][key] = {**e, "val": maturities[key] + e["val"]}
+    out = dict(us_gaap)
+    for tag, lines in placed.items():
+        if not lines:
+            continue
+        body = us_gaap.get(tag, {"units": {}})
+        units = body.get("units", {})
+        out[tag] = {**body, "units": {**units, "USD": [
+            e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in lines] + [
+            dict(e) for _key, e in sorted(lines.items())]}}
+    return out
+
+
 #: How far a short-term total can fall short of the commercial paper it holds: a note can tag
 #: the paper at its face value, above its carrying amount (FDX's $750M in $745M of borrowings).
 #: The nearest figure below the paper otherwise is 5% short of it (IFF's FY2021, a line of its own).
@@ -2204,8 +2289,9 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     income statement shows as its cost of revenue summed (``_cost_parts_summed``), the direct cost lines it shows beside
     its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
     interests a filing gives only as the difference of its two equities (``_noncontrolling_interest_derived``), the
-    balance-sheet-only tags on their balance sheets' dates, the noncurrent debt lines a total proves side by side
-    summed (``_debt_lines_summed``), and long-term debt's on its filing's (where it tags its balance sheet,
+    balance-sheet-only tags on their balance sheets' dates, the current debt lines under concepts short-term debt
+    doesn't read placed as those it reads (``_current_debt_lines``), the noncurrent debt lines a total proves side by
+    side summed (``_debt_lines_summed``), and long-term debt's on its filing's (where it tags its balance sheet,
     ``_debt_on_balance_sheet_dates``), less the total with restricted cash where a filing's cash equivalents and
     restricted cash make it up, less Cash where it is a part of a total without restricted cash, net
     outflows as paid, a DebtCurrent that is the filing's total debt set aside (``_debt_current_totals_set_aside``),
@@ -2223,9 +2309,10 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     (``_debt_retagged_set_aside``)."""
     totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_current_totals_set_aside(_net_outflows_as_paid(
         _cash_parts_set_aside(_cash_totals_set_aside(_debt_retagged_set_aside(_debt_on_balance_sheet_dates(
-            _debt_lines_summed(_on_balance_sheet_dates(_noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
+            _debt_lines_summed(_current_debt_lines(_on_balance_sheet_dates(
+                _noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
                 _cost_parts_summed(_dollar_filings(
-                    _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector)))))))),
+                    _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))))),
             view)))))))
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(

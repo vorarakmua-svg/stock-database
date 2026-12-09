@@ -2549,8 +2549,20 @@ numbers SEC filings report:
   current debt read as long-term debt, which can hold the line, nor beside a long-term debt or
   notes payable total the 10-Q shows holding it (Amgen's 10-Q for 2014-03-31: $32.0B of debt, its
   $29.5B of notes and the $2.5B due within a year, which aren't added again).
+- **Known debt gaps (single filers, left as filed).** Duke Energy's FY2010 short-term debt reads $1.66B, its
+  FY2011 10-K's ShortTermBorrowings beside current liabilities that add up without them ($0.49B of current debt);
+  Western Digital's FY2015 mixes its FY2015 10-K's $0.26B of borrowings with the FY2016 10-K's long-term debt
+  (BUG-417). EchoStar's FY2022 long-term debt is the original 10-K's pre-merger $1.50B beside totals the FY2023
+  10-K restates for the DISH merger (BUG-418). Ford tags its debt with its own concepts since FY2018, which the
+  SEC's company facts don't carry: FY2018-20 read a small class of it ($0.60B, $0.60B, $0.47B) and FY2021-25
+  none, so its debt reads N/A (BUG-444). A rule for these would reach other filers, so none is applied.
 - **Short-term debt and commercial paper.** Short-term debt is the balance sheet's debt due
-  within a year. Where a filing shows its short-term borrowings and the current maturities of
+  within a year. Lines a filing tags only under other concepts are read as its borrowings or its maturities on a
+  balance sheet with current liabilities and no total of its current debt: notes and loans payable (Coca-Cola's
+  FY2024 $1.50B of paper and other borrowings beside $0.65B of maturities: $2.15B, not $0.65B and its paper;
+  Colgate's, Oracle's FY2009-10), and the current part of other or convertible debt where no maturities above zero
+  are tagged (Block's, Akamai's converts), or beside smaller maturities where the converts' own parts make up their
+  total (Salesforce's FY2014: $0.57B, not $0.03B). Where a filing shows its short-term borrowings and the current maturities of
   long-term debt apart, with no total of them, it is the two together (Verizon's FY2023: $13.0B
   of maturities beside no borrowings, total debt $150.7B, not $137.7B), unless the borrowings
   already hold the maturities (IBM's short-term debt is its maturities and its loans and paper)

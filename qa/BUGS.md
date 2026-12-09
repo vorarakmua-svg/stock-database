@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 11 · Verified: 431
+**Open:** P0 0 · P1 0 · P2 0 · P3 21 · NEEDS-USER 0 · Decided: 11 · Verified: 432
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2815,25 +2815,29 @@ Repro: BUG-259(c): BUG-143's rule doesn't see a maturities line as a holder of c
 Expected: the balance sheet's figure.   Actual: as above.
 Fix (iteration 295, `qa/evidence/debt5-investigation.txt`, `qa/evidence/debt5-verify-mine.txt`): where no DebtCurrent or borrowings are read on the paper's date, paper > 0 is inside the maturities when they are at least its size (2% rounding) and the current liabilities can't hold it beside them and the other lines yet can hold the maturities alone (BUG-267's bound; also tried with other accrued liabilities). 139 commercial_paper records at ALB, CAH, PH, UNP; CAH FY2017 total debt 11.250 -> 10.395 (its own total). Census for 412-414: 212 records at 12 filers, long_term_debt unmoved; look-ahead 0. DB copies: 0 medians, verdicts, OE verdicts, labels, stars, composites; AMAT historical value 182.21 -> 183.72 (far above kept); fair value up to 3.55% in valuation_history (CAH); GEHC EPV 52.01 -> 52.78. Mutants debt5 33/33, requoted-debt5 2/2, debt4 12/12, bug159 15/15, bug267 23/24 (the survivor survives at HEAD too). Residuals: DHR 2009-10 paper inside LTD (BUG-253's kind), ALB 2015 quarters unverified.
 ### BUG-415 [P3][VALID] Debt tags still unread: KO NotesAndLoansPayable since FY2023, NotesAndLoansPayableCurrent (9 filers), OtherLongTermDebtCurrent (25), ConvertibleNotesPayableCurrent (CRM FY2014)
-Status: OPEN
-Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED (iteration 300; applied at the user's decision after the measurement, 2026-12-09)
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_current_debt_lines.py (30; RED on HEAD's src: 13 failed, 17 guards pass)
 Repro: BUG-259(d), plus CRM's current convertible notes (0.542B unread, debt2-investigation BUG-330 section).
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: USER 2026-12-09: apply after seeing the measured moves (CNP label above -> near, a boundary flip).
+Fix (iteration 300, `qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`): `_current_debt_lines` (in _filer_facts after _on_balance_sheet_dates, on a date tagging LiabilitiesCurrent and no DebtCurrent, figures above 0): (a) NotesAndLoansPayableCurrent read as borrowings unless borrowings are tagged, it is the current part of a larger NotesAndLoansPayable (CPAY, EQIX) or larger maturities were filed by then; (b) NotesAndLoansPayable read as borrowings where the borrowing parts sum to it within 0.05% (KO); (c) OtherLongTermDebtCurrent, else ConvertibleNotesPayableCurrent, read as maturities where none are tagged; (d) current converts added to smaller maturities where ConvertibleNotesPayable = current + noncurrent (CRM FY2014). Census (504): 1,179 records at 31 filers; short_term_debt in 70 annual records at 23 filers (KO FY2024 0.648 -> 2.147, paper -> 0; ORCL FY2009-10, HPQ FY2008, CRM FY2012-14, XYZ, AKAM, PNW, HAS); long_term_debt only TSLA FY2014 2.960 -> 1.819 and XYZ quarters split. Moves: 0 medians, verdicts, model rows, OE verdicts, stars, Piotroski; label CNP above -> near (35.92 -> 35.93 at 39.52); historical AKAM 93.99 -> 87.72, CIEN 90.03 -> 90.71; EPV KO, WAT, XYZ None -> 12.15; composites AKAM, FTNT, WAT, XYZ; Magic Formula XYZ ranked 256 (172 ranks shift), KO 190 -> 205, WAT 257 -> 291; valuation_history EV at 26 tickers (fair value up to 7.69%, HAS 2013-08). Look-ahead 0. Mutants bug415 20/20; covering specs as at HEAD. Residuals: CPAY 2010-12-31 quarter 0.156 -> 0.012 (a 10-Q filed before the 10-K showing the maturities), CNP 2025-12-31 quarter, DASH 2021 quarters 0.0, XYZ FY2023-25 long-term debt None (a separate gap).
 ### BUG-416 [P3][VALID] GE's stray 2015-10-09 debt quarter, a 10-Q note's figure
 Status: OPEN
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-259(e).
 Expected: the balance sheet's figure.   Actual: as above.
 ### BUG-417 [P3][VALID] Two 10-Ks disagree about a year end's debt (WDC FY2015, DUK FY2010)
-Status: OPEN
+Status: WONTFIX (iteration 300; at the user's decision 2026-12-09, documented as a known gap)
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-259(f).
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: USER 2026-12-09: close and document (option A). DUK FY2010: the FY2011 10-K's current liabilities foot without ShortTermBorrowings 1.382 (current debt 0.491, the record 1.657); WDC FY2015 mixes the FY2015 10-K's borrowings 0.255 with the FY2016 10-K's long-term debt, and the facts can't decide it. Rules B (DUK) and C (latest report wins) were judged too broad for single-filer cases (`qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`). README known gaps.
 ### BUG-418 [P3][VALID] Long-term debt unread at ECHO FY2022/24 and GNRC FY2016 (BUG-133's kind)
-Status: OPEN
+Status: WONTFIX (iteration 300; at the user's decision 2026-12-09; GNRC FY2016 and ECHO FY2024 read since BUG-319)
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-259(g); APD FY2023-25 was read by Q23 (34c87fa). BUG-331 (4c778f0) reads ECHO 2024's quarters; re-check before fixing.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: USER 2026-12-09: close and document (option A). Only ECHO FY2022 remains: the original 10-K's pre-merger LongTermDebt 1.497 beside the FY2023 10-K's merger-restated totals (its own long-term figure 21.343). README known gaps (`qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`).
 ### BUG-419 [P3][VALID] Quarterly long-term debt NULL where the filer has no us-gaap debt line (270 quarters at 80 filers: TMUS, CAT use their own concepts)
 Status: OPEN
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
@@ -2985,10 +2989,11 @@ Repro: README.md ~2281 "Only the Magic Formula reads the derived EBIT" (EBITDA a
 Expected: the docs state it.   Actual: false/silent.
 Fix (iteration 291, `qa/evidence/rev47fix-investigation.txt`, `qa/evidence/rev47fix-verify-mine.txt`): README says the Magic Formula and EBITDA (and what is built on it) read the derived EBIT; a year stored before BUG-433 keeps its former EBITDA with NULL ebitda_basis until its company's next collection (debt/EBITDA and EBITDA-per-share CAGRs stay on the old basis till then); sqlite_store migration and calculated_metrics comments (basis None beside a Yahoo-filled EBITDA); the oracle paragraphs describe the new gates.
 ### BUG-444 [P3][VALID] Ford's FY2018-20 long-term debt reads a small piece (0.60/0.47/0.29B) and FY2021-25 nothing
-Status: OPEN
+Status: WONTFIX (iteration 300; at the user's decision 2026-12-09, documented as a known gap)
 Found: the debt4 worker (iteration 294; BUG-410's investigation, not measured) | Fixed: | Regression test:
 Repro: after FY2017 Ford stops tagging DebtAndCapitalLeaseObligations; the long-term debt read in FY2018-20 is a minor line, and FY2021-25 have none (`qa/evidence/debt4-investigation.txt`).
 Expected: Ford's debt, or an explained N/A.   Actual: a fraction of it, then nothing.
+Decision: USER 2026-12-09: close and document (option A). Since FY2018 Ford tags its debt lines with its own concepts, which companyfacts doesn't carry; FY2018-20 read a small class (0.600/0.600/0.471), FY2021-25 none, so current valuations read debt N/A. README known gaps (`qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`).
 ### BUG-445 [P3][DOC] BUG-431's R1 left four statements saying interest paid means not debt-free (README 610-612, USAGE_GUIDE 468, the valuation-history design spec 147)
 Status: VERIFIED (iteration 299)
 Found: code review 48 (`qa/evidence/review48.txt`, Minor 1; BUG-431, b8fc7ac) | Fixed: (this commit) | Regression tests: tests/test_docs_debt_rules.py (RED on HEAD's docs)
