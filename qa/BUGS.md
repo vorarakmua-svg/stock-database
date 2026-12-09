@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 14 · NEEDS-USER 0 · Decided: 11 · Verified: 437
+**Open:** P0 0 · P1 0 · P2 0 · P3 7 · NEEDS-USER 0 · Decided: 11 · Verified: 439
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2829,10 +2829,11 @@ Expected: the balance sheet's figure.   Actual: as above.
 Decision: USER 2026-12-09: apply after seeing the measured moves (CNP label above -> near, a boundary flip).
 Fix (iteration 300, `qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`): `_current_debt_lines` (in _filer_facts after _on_balance_sheet_dates, on a date tagging LiabilitiesCurrent and no DebtCurrent, figures above 0): (a) NotesAndLoansPayableCurrent read as borrowings unless borrowings are tagged, it is the current part of a larger NotesAndLoansPayable (CPAY, EQIX) or larger maturities were filed by then; (b) NotesAndLoansPayable read as borrowings where the borrowing parts sum to it within 0.05% (KO); (c) OtherLongTermDebtCurrent, else ConvertibleNotesPayableCurrent, read as maturities where none are tagged; (d) current converts added to smaller maturities where ConvertibleNotesPayable = current + noncurrent (CRM FY2014). Census (504): 1,179 records at 31 filers; short_term_debt in 70 annual records at 23 filers (KO FY2024 0.648 -> 2.147, paper -> 0; ORCL FY2009-10, HPQ FY2008, CRM FY2012-14, XYZ, AKAM, PNW, HAS); long_term_debt only TSLA FY2014 2.960 -> 1.819 and XYZ quarters split. Moves: 0 medians, verdicts, model rows, OE verdicts, stars, Piotroski; label CNP above -> near (35.92 -> 35.93 at 39.52); historical AKAM 93.99 -> 87.72, CIEN 90.03 -> 90.71; EPV KO, WAT, XYZ None -> 12.15; composites AKAM, FTNT, WAT, XYZ; Magic Formula XYZ ranked 256 (172 ranks shift), KO 190 -> 205, WAT 257 -> 291; valuation_history EV at 26 tickers (fair value up to 7.69%, HAS 2013-08). Look-ahead 0. Mutants bug415 20/20; covering specs as at HEAD. Residuals: CPAY 2010-12-31 quarter 0.156 -> 0.012 (a 10-Q filed before the 10-K showing the maturities), CNP 2025-12-31 quarter, DASH 2021 quarters 0.0, XYZ FY2023-25 long-term debt None (a separate gap).
 ### BUG-416 [P3][VALID] GE's stray 2015-10-09 debt quarter, a 10-Q note's figure
-Status: OPEN
-Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED (iteration 305)
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_quarterly_debt_lines.py (RED on HEAD's src: 6 failed, 2 guards pass)
 Repro: BUG-259(e).
 Expected: the balance sheet's figure.   Actual: as above.
+Fix (iteration 305, `qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`): short-term debt's tags are kept on their filing's balance-sheet dates too (`_DATED_DEBT`, BUG-319's rule), so a note's figure makes no quarter of its own: GE 2015-10-09, ADI 2014-07-22, MRSH 2011-07-15, WDC 2014-01-09 removed. 221 records: ILMN FY2018 short-term debt 0.838 -> 1.107B, KEY FY2008 8.477B -> None (a later 10-K's table), MTB FY2010 0.947 -> 0.081B (its own balance sheet), LDOS FY2018, TPR FY2019; 13 quarters (NXPI 2020-09-27 0 -> 1.749B, AXON 2024-09-30 0.679B -> None, a 10-K/A note's double count); 57 vintages. Moves: 0 medians, verdicts, model rows, OE verdicts, historical values, labels, indicators, stars, scores, Magic Formula; metrics_annual ILMN/LDOS/TPR; 14 valuation_history rows. Mutants bug416 2/2, bug319-requoted-b416 killed.
 ### BUG-417 [P3][VALID] Two 10-Ks disagree about a year end's debt (WDC FY2015, DUK FY2010)
 Status: WONTFIX (iteration 300; at the user's decision 2026-12-09, documented as a known gap)
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
@@ -2846,35 +2847,41 @@ Repro: BUG-259(g); APD FY2023-25 was read by Q23 (34c87fa). BUG-331 (4c778f0) re
 Expected: the balance sheet's figure.   Actual: as above.
 Decision: USER 2026-12-09: close and document (option A). Only ECHO FY2022 remains: the original 10-K's pre-merger LongTermDebt 1.497 beside the FY2023 10-K's merger-restated totals (its own long-term figure 21.343). README known gaps (`qa/evidence/debt6-investigation.txt`, `qa/evidence/debt6-verify-mine.txt`).
 ### BUG-419 [P3][VALID] Quarterly long-term debt NULL where the filer has no us-gaap debt line (270 quarters at 80 filers: TMUS, CAT use their own concepts)
-Status: OPEN
+Status: WONTFIX (iteration 305; documented in the README's known gaps, orchestrator per user's standing OK 2026-12-09)
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 1.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: orchestrator per user's standing OK 2026-12-09: close and document. 315 quarters at 81 filers (CAT 53, GM 33, BNY 16); in 297 the 10-Q has no us-gaap fact equal to the annual figure: reading them needs each 10-Q's own XBRL instance (a bulk fetch). (`qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`)
 ### BUG-420 [P3][VALID] Quarterly long-term debt NULL with several debt lines, a restated year end or near-misses (476 quarters)
-Status: OPEN
-Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED in part (iteration 305; the rest documented, orchestrator per user's standing OK 2026-12-09)
+Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_quarterly_debt_lines.py (RED on HEAD's src with b416: 18 failed, 17 passed)
 Repro: BUG-294 group 2; BUG-330 (4c778f0) sums lines a same-filing total proves: re-count first.
 Expected: the balance sheet's figure.   Actual: as above.
+Fix (iteration 305, `qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`): `_long_term_debt_lines` counts the annual record's own figure as a year-end figure (ILMN 2013's Q23 net total), and `_lines_making_up` finds the one minimal set of 2-5 lines adding up to it within 0.05%, read where the quarter tags every line (BUG-171's guard beside short-term debt; the latest year-end column decides). 21 quarterly + 21 TTM cells at 7 filers, None -> a figure: ILMN 2013, INCY 2011-12, EQT 2021-22, UDR 2012, MCHP 2016 Q2-Q4, DOC 2015-03-31, CPT 2011-03-31. Moves: 0 medians, verdicts, labels, stars, composites, Magic Formula; EQT historical value 77.78 -> 78.86 (far below kept); MCHP's EV/EBITDA window starts 2016-11-30; 235 valuation_history rows. Look-ahead 0. Mutants bug420 20/20, bug171-requoted-b420 killed. Not fixable and documented (README known gaps): 115 quarters with several lines and no adding set, 66 with a year-end figure not the annual one, 165 with no year-end column.
 ### BUG-421 [P3][VALID] Quarterly long-term debt NULL where only own totals or instrument amounts are tagged (39 quarters at 9 filers)
-Status: OPEN
+Status: WONTFIX (iteration 305; documented in the README's known gaps, orchestrator per user's standing OK 2026-12-09)
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 3; BUG-331 (4c778f0) reads DebtAndCapitalLeaseObligations: re-count first.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: orchestrator per user's standing OK 2026-12-09: close and document. 10 quarters at 2 filers (CVS 8, VTR 2), tagging only DebtInstrumentCarryingAmount per instrument. (`qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`)
 ### BUG-422 [P3][VALID] Quarterly long-term debt NULL where the one line may hold current maturities (15 quarters at 6 filers)
-Status: OPEN
+Status: WONTFIX (iteration 305; documented in the README's known gaps, orchestrator per user's standing OK 2026-12-09)
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 4.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: orchestrator per user's standing OK 2026-12-09: close and document. 11 quarters (HBAN 5, FICO 4, SWKS, INTU) whose one line may hold current maturities; nothing decides it. (`qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`)
 ### BUG-423 [P3][VALID] 1,671 NULL long-term-debt quarterly rows on stray instants (not a filing's own balance-sheet date)
-Status: OPEN
+Status: WONTFIX (iteration 305; documented in the README's known gaps, orchestrator per user's standing OK 2026-12-09)
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 5: decide whether such rows should exist at all.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: orchestrator per user's standing OK 2026-12-09: close and document. 1,701 rows at 424 filers: 912 carry a quarter's flows with no balance sheet in companyfacts (NULL is right), 789 are opening balances or note dates the trailing sums skip (BUG-249); dropping every stray-date row (3,842, mostly cash and equity) is outside this bug (option A). (`qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`)
 ### BUG-424 [P3][VALID] Quarters plainly short by the tag order (TWLO, CRM, DPZ, HAL)
-Status: OPEN
+Status: WONTFIX (iteration 305; documented in the README's known gaps, orchestrator per user's standing OK 2026-12-09)
 Found: split from BUG-294 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
 Repro: BUG-294 group 6.
 Expected: the balance sheet's figure.   Actual: as above.
+Decision: orchestrator per user's standing OK 2026-12-09: close and document. HAL 2020 Q1-Q3 and DPZ 2011-03-27 are read since; CRM FY2012 is right; only TWLO remains: mapping ConvertibleDebtNoncurrent would reach PANW, ILMN, PODD's annual records (option B). (`qa/evidence/qdebt7-investigation.txt`, `qa/evidence/qdebt7-verify-mine.txt`)
 ### BUG-425 [P3][QA] The scores oracle's companyfacts gate (BUG-196) fails on the code's current long-term debt: Q23's total less the current part and BUG-331's DebtAndCapitalLeaseObligations
 Status: VERIFIED (iteration 277)
 Found: code review 45 (I1, `qa/evidence/review45.txt`) | Fixed: (this commit) | Regression tests: tests/test_scores_oracle_companyfacts.py; RED (with 427) 10 failed, 74 passed on HEAD

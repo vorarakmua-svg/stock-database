@@ -702,6 +702,9 @@ def _on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
 #: The figures that date a filing's balance sheet for long-term debt: its total, else its total assets (a filing that
 #: tags the total tags it on its balance sheet alone; its total assets can stand in a note at an earlier year end).
 _BALANCE_SHEET_DATES = (_BALANCE_SHEET_TOTAL, "Assets")
+#: The debt figures read on their filing's balance-sheet dates alone: long-term and short-term debt's (BUG-319,
+#: BUG-416).
+_DATED_DEBT = _FIELDS["long_term_debt"].tags + _FIELDS["short_term_debt"].tags
 
 
 def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
@@ -717,7 +720,9 @@ def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     $1.611B its own balance sheet shows (BUG-273); so a filing that tags its total is dated by it, and by its total
     assets only days from it (``_SAME_PERIOD_DAYS``: an adoption day's opening balance sheet, CVS's 2019-01-01).
     A filing that tags neither keeps its figures (REG's and MAA's 10-Ks for FY2010-17, whose balance sheets the
-    company facts don't carry)."""
+    company facts don't carry). Short-term debt's facts likewise (``_DATED_DEBT``): GE's 10-Q for 2015-09-30 tags
+    LongTermDebtAndCapitalLeaseObligationsCurrent $2.0B at 2015-10-09 in a note, which made a quarter of its own
+    (BUG-416)."""
     found: List[Dict[str, Set[str]]] = []
     for tag in _BALANCE_SHEET_DATES:
         found.append({})
@@ -730,7 +735,7 @@ def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     for accn, ends in totals.items():
         dates.setdefault(accn, ends)
     kept = dict(us_gaap)
-    for tag in _FIELDS["long_term_debt"].tags:
+    for tag in _DATED_DEBT:
         if tag in us_gaap:
             units = us_gaap[tag].get("units", {})
             kept[tag] = {**us_gaap[tag], "units": {
@@ -2370,7 +2375,12 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
     its DebtCurrent holds too on 2024-09-29. A year end the annual record has no long-term debt on carries no line.
     Lines that disagree on the date are no line, and the latest 10-Q whose line shows the date decides it (TGT's 10-Qs
     show the year-earlier quarter). A 10-Q whose line is under its own concept, which the company facts don't carry,
-    has none to read (TMUS's since 2024, CAT's)."""
+    has none to read (TMUS's since 2024, CAT's). The annual record's own figure is an annual report's too where it reads
+    a total less its current part (Q23): ILMN's FY2012, $0.842B less $0.037B, is its 10-Qs' ConvertibleDebtNoncurrent
+    $0.805406B at 2012-12-30 (BUG-420). A 10-Q with no such line can tag the year end's figure as several lines
+    (``_lines_making_up``): those lines, summed on the quarter's date, are its long-term debt, under the same guard
+    beside short-term debt (INCY's convertible and subordinated convertible notes, UDR's secured and unsecured debt,
+    MCHP's line of credit and two converts; BUG-420)."""
     # the figures the rule reads: debt concepts (long-term debt's own among them) and the current maturities
     read = [tag for tag in us_gaap if _line_concept(tag) or tag in _MATURITIES]
     columns: Dict[str, Dict[str, Dict[str, float]]] = defaultdict(dict)  # {accn: {end: {tag: figure}}}
@@ -2386,7 +2396,7 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             continue  # no line carries a year's debt that the annual record has none of (NVDA's FY2016, restated to 0)
         end, tag = period["period_end"], period["_source_tags"]["long_term_debt"]
         filed = [cols[end] for accn, cols in columns.items() if filings[accn][0] in _ANNUAL_FORMS and end in cols]
-        figures[end] = {col[tag] for col in filed if col.get(tag, 0) > 0}
+        figures[end] = {col[tag] for col in filed if col.get(tag, 0) > 0} | {period["long_term_debt"]}
         if tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT and any(
                 col.get(m, 0) > 0 for col in filed for m in _MATURITIES):
             without_maturities.add(end)
@@ -2399,6 +2409,10 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             for tag, value in col.items():
                 if value in figures.get(end, ()) and _line_concept(tag):
                     lines[tag].add(end)
+        # the lines the 10-Q's latest year-end column shows making up the annual figure, where no one line is it
+        summed = next(((end, made_up) for end, made_up in (
+            (end, _lines_making_up(cols[end], figures[end])) for end in sorted(cols, reverse=True)
+            if end in figures and not any(end in ends for ends in lines.values())) if made_up), None)
         for end in cols.keys() & quarters.keys():
             col, quarter = cols[end], quarters[end]
             if quarter.get("long_term_debt") is not None:
@@ -2406,9 +2420,43 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             short_term = quarter.get("short_term_debt")
             tags = sorted(tag for tag, ends in lines.items() if tag in col and (
                 not short_term or _noncurrent_concept(tag) or ends & without_maturities))
-            if len({col[tag] for tag in tags}) == 1 and (filings[accn][1], accn) > found.get(end, (("", ""),))[0]:
-                found[end] = ((filings[accn][1], accn), col[tags[0]], tags[0])
+            filing = (filings[accn][1], accn)
+            if filing <= found.get(end, (("", ""),))[0]:
+                continue
+            if len({col[tag] for tag in tags}) == 1:
+                found[end] = (filing, col[tags[0]], tags[0])
+            elif summed is not None and all(tag in col for tag in summed[1][0]) and (
+                    not short_term or summed[0] in without_maturities
+                    or all(_noncurrent_concept(tag) for tag in summed[1][0] + summed[1][1])):
+                found[end] = (filing, sum(col.get(tag, 0.0) for tag in summed[1][0] + summed[1][1]), summed[1][0][0])
     return {end: (value, tag) for end, (_, value, tag) in found.items()}
+
+
+#: The most lines a 10-Q's year-end column is searched for that make up the annual figure (``_lines_making_up``).
+_MOST_LINES = 5
+
+
+def _lines_making_up(column: Dict[str, float],
+                     figures: Set[float]) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """The lines (``_line_concept``, figures above zero and all different, long-term debt's totals
+    (``_LONG_TERM_TOTALS``) not among them) of a 10-Q's year-end *column* that make up one of the year end's
+    *figures* to the rounding of the figures (``_SUMS_TO``), where one set alone does with no fewer of them; and the
+    lines it tags 0.0 there, which its balance sheet shows empty (EQT's credit facility at 2021-12-31), read beside them
+    where the quarter tags them. None where no set or several do."""
+    lines = [(tag, value) for tag, value in sorted(column.items())
+             if value > 0 and _line_concept(tag) and tag not in _LONG_TERM_TOTALS]
+    proven: List[Tuple[str, ...]] = []
+    for n in range(2, min(len(lines), _MOST_LINES) + 1):
+        for chosen in combinations(lines, n):
+            total = sum(value for _, value in chosen)
+            if len({value for _, value in chosen}) == n and any(
+                    abs(total - figure) <= _SUMS_TO * figure for figure in figures) and not any(
+                    set(fewer) <= {tag for tag, _ in chosen} for fewer in proven):
+                proven.append(tuple(tag for tag, _ in chosen))
+    if len(proven) != 1:
+        return None
+    return proven[0], tuple(tag for tag, value in sorted(column.items()) if value == 0 and _line_concept(tag)
+                            and tag not in _LONG_TERM_TOTALS)
 
 
 #: The totals with current debt long-term debt reads last (``_HELD_BY_TOTALS``): a quarter that reads one reads no

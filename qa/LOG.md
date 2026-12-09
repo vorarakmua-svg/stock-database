@@ -4467,3 +4467,13 @@ Result: BUG-184 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5298 passed, 2 skipped
 Commit: (this commit) fix(valuation): a reverse split HON's 10-Qs restate splits Yahoo's combined factor (BUG-184)
 Since review 48: 4 units.
+
+## Iteration 305: 2026-12-10: fix (BUG-416, BUG-420 quarterly debt; BUG-419, 421-424 WONTFIX)
+Picked: the qdebt7 worker (BUG-259/294's split quarterly items).
+Did: short-term debt kept on balance-sheet dates; quarters read a year end shown as several lines; the rest documented as known gaps.
+- RED: 6 + 18 failed on HEAD's src; GREEN. Mutants bug416 2/2, bug420 20/20, requoted 319/171 killed. Look-ahead 0.
+- Moves: 0 medians, verdicts, labels, stars, composites, Magic Formula; EQT historical value within its label.
+Result: BUG-416 VERIFIED, BUG-420 VERIFIED in part; BUG-419, 421, 422, 423, 424 WONTFIX (orchestrator per user's standing OK).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5333 passed, 2 skipped
+Commit: (this commit) fix(parser): quarterly debt on balance-sheet dates and summed year-end lines (BUG-416, BUG-420); known gaps 419-424
+Since review 48: 5 units (review 49 due).

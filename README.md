@@ -2569,7 +2569,13 @@ numbers SEC filings report:
   $4.1B of short-term debt alone). A line that may hold them stays unread (Kenvue's 2024 10-Qs' total,
   which is read less the maturities instead: see the totals with current debt above),
   and so does one under the filer's own concept, which the SEC's company facts don't carry
-  (T-Mobile's since 2024, Caterpillar's): such a quarter has no long-term debt. Short-term debt
+  (T-Mobile's since 2024, Caterpillar's): such a quarter has no long-term debt. The annual record's figure
+  counts as the year end's where it is a total less its current part (Illumina's 10-Qs for 2013 tag their
+  convertible notes, $0.81B at 2013-03-31, which the FY2012 10-K's $0.84B total less $0.04B due within a year
+  is). A 10-Q with no one such line can tag the year end's figure as several lines: where one set of them makes
+  it up, to the rounding, those lines on the quarter's date are its long-term debt, under the same rule beside
+  short-term debt (Incyte's convertible and subordinated convertible notes, Microchip's line of credit and two
+  converts, UDR's secured and unsecured debt). Short-term debt
   is read the same way where a quarter has none: a 10-Q's current debt line under a concept the
   field doesn't map, where its year-end column shows the figure an annual report filed there as
   short-term debt (Oracle's 10-Qs tag their current notes only as NotesPayableCurrent: $7.6B at
@@ -2584,8 +2590,20 @@ numbers SEC filings report:
   10-K restates for the DISH merger (BUG-418). Ford tags its debt with its own concepts since FY2018, which the
   SEC's company facts don't carry: FY2018-20 read a small class of it ($0.60B, $0.60B, $0.47B) and FY2021-25
   none, so its debt reads N/A (BUG-444). A rule for these would reach other filers, so none is applied.
+- **Quarters without long-term debt (left unknown).** Of the quarterly checkpoints with no long-term debt beside
+  an annual record that has it (census of the 504 cached filers, 2026-12-09): 315 at 81 filers are 10-Qs that tag
+  no debt line the SEC's company facts carry (Caterpillar 53, GM 33, BNY 16, Baxter 13, Lennar 12; their own
+  concepts, BUG-419); 10 tag only an instrument's carrying amount (CVS 8, Ventas 2; BUG-421); 11 a line that may
+  hold the current maturities beside short-term debt (Huntington 5, FICO 4, Skyworks, Intuit; BUG-422); 345 tag
+  several lines none of which, nor any set, is the year end's figure, a restated year end, or no year-end column
+  (BUG-420's rest); and 1,697 at 424 filers are no filing's balance-sheet date: quarters before the filer's 10-Qs
+  carried a balance sheet in XBRL, whose figures come from later filings' comparatives, and opening balances or note
+  dates the trailing years step over (BUG-423). Their net debt stays unknown rather than short (see the valuation
+  history's EV above). Twilio's 10-Qs for 2019-03-31 and 06-30 read $2-3M of notes beside $0.44B of convertible
+  notes under a concept the field doesn't map (BUG-424).
 - **Short-term debt and commercial paper.** Short-term debt is the balance sheet's debt due
-  within a year. Lines a filing tags only under other concepts are read as its borrowings or its maturities on a
+  within a year. A figure a filing tags on a day its balance sheet doesn't show is a note's, not read, as
+  for long-term debt (GE's 10-Q for 2015-09-30 tags $2.0B at 2015-10-09, which made a quarter of its own). Lines a filing tags only under other concepts are read as its borrowings or its maturities on a
   balance sheet with current liabilities and no total of its current debt: notes and loans payable (Coca-Cola's
   FY2024 $1.50B of paper and other borrowings beside $0.65B of maturities: $2.15B, not $0.65B and its paper;
   Colgate's, Oracle's FY2009-10), and the current part of other or convertible debt where no maturities above zero
