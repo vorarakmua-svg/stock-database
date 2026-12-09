@@ -921,6 +921,87 @@ def test_a_later_vintage_whose_borrowings_hold_the_paper_reads_none_outside_them
     assert [(v.get("short_term_debt"), v.get("commercial_paper")) for v in later] == [(10.994e9, 0.0), (1.698e9, 0.0)]
 
 
+def test_a_combined_short_term_debt_names_how_it_was_made_not_a_tag_no_filing_used():
+    # BUG-268 (code review 21, M-3): VZ's FY2023 borrowings and maturities on lines of their own are read as one
+    # DebtCurrent fact, which named DebtCurrent as the source tag though no filing tagged it. The value is the same.
+    facts = _debt_filing(ShortTermBorrowings=0.0, LongTermDebtCurrent=12.973e9,
+                         LongTermDebtAndCapitalLeaseObligationsCurrent=12.973e9,
+                         LongTermDebtAndCapitalLeaseObligations=137.701e9,
+                         DebtLongtermAndShorttermCombinedAmount=150.674e9)
+    assert _short_term_debt(_debt_year(facts)) == (12.973e9, "derived:debt_combined")
+    assert _short_term_debt(_vintage(facts, "2026-02-12")) == (12.973e9, "derived:debt_combined")
+    facts = _debt_filing(ShortTermBorrowings=4.288e9, LongTermDebtCurrent=2.800e9, LongTermDebtNoncurrent=72.452e9)
+    assert _short_term_debt(_debt_year(facts)) == (pytest.approx(7.088e9), "derived:debt_combined")
+
+
+def test_a_combined_short_term_debt_in_a_quarter_names_how_it_was_made_too():
+    q2 = dict(fy=2025, fp="Q2", form="10-Q", filed="2025-08-01")
+    us_gaap = {tag: {"units": {"USD": [usd(val, None, "2025-06-30", **q2)]}} for tag, val in (
+        ("ShortTermBorrowings", 4.288e9), ("LongTermDebtCurrent", 2.800e9), ("LongTermDebtNoncurrent", 72.452e9),
+        ("LiabilitiesAndStockholdersEquity", 100.0e9))}
+    quarter = XBRLParser().extract_quarterly_financials({"facts": {"us-gaap": us_gaap}})["2025-06-30"]
+    assert (quarter["short_term_debt"], quarter["_source_tags"]["short_term_debt"]) == (
+        pytest.approx(7.088e9), "derived:debt_combined")
+
+
+def test_a_real_debt_current_equal_to_a_combined_figure_keeps_its_tag():
+    # guard: a later 10-K's vintage whose DebtCurrent the filing tagged keeps the tag where an earlier 10-K's combined
+    # figure for the date is the same number
+    facts = _with_later_10k(_debt_filing(ShortTermBorrowings=4.288e9, LongTermDebtCurrent=2.8e9,
+                                         LongTermDebtNoncurrent=72.452e9), "2027-02-12", DebtCurrent=7.088e9)
+    assert _short_term_debt(_vintage(facts, "2026-02-12")) == (pytest.approx(7.088e9), "derived:debt_combined")
+    assert _short_term_debt(_vintage(facts, "2027-02-12")) == (7.088e9, "DebtCurrent")
+
+
+def test_a_combined_figure_is_named_by_its_own_date_not_by_another_dates_equal_figure():
+    # guard: a real DebtCurrent the first quarter's 10-Q tags, the same number the second quarter's 10-Q makes of
+    # borrowings and maturities, doesn't take the second quarter's mark away
+    q1 = dict(fy=2025, fp="Q1", form="10-Q", filed="2025-05-01")
+    q2 = dict(fy=2025, fp="Q2", form="10-Q", filed="2025-08-01")
+    us_gaap = {tag: {"units": {"USD": [usd(val, None, "2025-06-30", **q2)]}} for tag, val in (
+        ("ShortTermBorrowings", 4.288e9), ("LongTermDebtCurrent", 2.800e9), ("LongTermDebtNoncurrent", 72.452e9),
+        ("LiabilitiesAndStockholdersEquity", 100.0e9))}
+    us_gaap["DebtCurrent"] = {"units": {"USD": [usd(7.088e9, None, "2025-03-31", **q1)]}}
+    us_gaap["LiabilitiesAndStockholdersEquity"]["units"]["USD"].append(usd(100.0e9, None, "2025-03-31", **q1))
+    quarters = XBRLParser().extract_quarterly_financials({"facts": {"us-gaap": us_gaap}})
+    assert [(quarters[end]["short_term_debt"], quarters[end]["_source_tags"]["short_term_debt"])
+            for end in ("2025-03-31", "2025-06-30")] == [(7.088e9, "DebtCurrent"),
+                                                         (pytest.approx(7.088e9), "derived:debt_combined")]
+
+
+def test_a_short_term_debt_a_filing_tagged_keeps_its_tag():
+    # guards: a DebtCurrent the filing tagged, and borrowings alone, are named as before
+    assert _short_term_debt(_debt_year(_debt_filing(DebtCurrent=3.0e9, LongTermDebtNoncurrent=9.0e9))) == (
+        3.0e9, "DebtCurrent")
+    assert _short_term_debt(_debt_year(_debt_filing(ShortTermBorrowings=3.0e9, LongTermDebtNoncurrent=9.0e9))) == (
+        3.0e9, "ShortTermBorrowings")
+
+
+def test_a_paper_a_later_10k_states_names_the_10k_it_came_from():
+    # BUG-268: HON's FY2015 10-K tags no paper; the vintage states the FY2014 10-K's (0.0, its borrowings hold it) and
+    # its _source_filings named the FY2015 10-K, so /api/asof's carried_from didn't name the filing the paper came from.
+    later = _vintage(_hon_fy2014(), "2027-02-12")
+    assert later["commercial_paper"] == 0.0
+    assert later["_source_filings"]["commercial_paper"] == {"accn": "2026-02-12", "filed": "2026-02-12",
+                                                            "form": "10-K"}
+    assert later["_source_filings"]["short_term_debt"]["accn"] == "2027-02-12"
+    # a paper a filing tags itself names that filing, as before
+    own = _vintage(_ko_fy2019(), "2027-02-25")
+    assert own["_source_filings"]["commercial_paper"]["accn"] == "2027-02-25"
+    assert _vintage(_hon_fy2014(), "2026-02-12")["_source_filings"]["commercial_paper"]["accn"] == "2026-02-12"
+
+
+def test_a_stated_paper_above_zero_names_the_10k_it_came_from():
+    # QCOM-like: the FY2015 10-K's $1.0B is borrowings; the FY2016 10-K tags the same line as paper and no borrowings
+    # (an earlier paper, stated for a filing that shows a short-term figure, is carried: BUG-256 rule b).
+    facts = _with_later_10k(_debt_filing(CommercialPaper=0.4e9, ShortTermBorrowings=0.1e9,
+                                         LongTermDebtNoncurrent=9.969e9),
+                            "2027-02-12", ShortTermBorrowings=0.2e9, LongTermDebtNoncurrent=9.969e9)
+    later = _vintage(facts, "2027-02-12")
+    assert later["commercial_paper"] == 0.4e9
+    assert later["_source_filings"]["commercial_paper"]["accn"] == "2026-02-12"
+
+
 def _debt_as_of(tmp_path, facts, *days):
     """FY2025's total debt as the as-of view reads it on each of *days*, from the snapshots a collection stores (the
     annual record replayed on the facts known by each filing date)."""

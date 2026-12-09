@@ -495,6 +495,49 @@ def _mark_summed_costs(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]
                 break
 
 
+#: The mark on a DebtCurrent fact ``_current_debt_combined`` made of a filing's borrowings and current maturities, and
+#: the source tag of a short-term debt read from one (BUG-268): no filing tagged that figure DebtCurrent.
+_COMBINED = "_combined"
+_COMBINED_TAG = "derived:debt_combined"
+#: The mark on a CommercialPaper fact a view stated for a filing from an earlier annual report's paper
+#: (``_current_debt_set_aside``, BUG-256): the filing that report is, as ``_filing_of`` names it.
+_PAPER_FROM = "_paper_from"
+
+
+def _mark_combined_debt(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
+    """Say in the periods' provenance how two figures were made (BUG-268), where the figure read is the one such a
+    fact gives for the period's end: a short-term debt that is a combined DebtCurrent fact (``_current_debt_combined``)
+    names ``_COMBINED_TAG`` in ``_source_tags``, not DebtCurrent, which no filing tagged; and a commercial paper
+    that is a stated fact (``_PAPER_FROM``) names in ``_source_filings`` the earlier annual report whose paper it is,
+    not the later filing that shows no paper of its own, so the as-of view's ``carried_from`` names it. Values are
+    untouched. Last, after every step that reads the tag, as ``_mark_summed_costs`` (``_short_term_debt_lines`` reads
+    the annual record's tag by its own name: ``_real_tag``)."""
+    for period in periods:
+        tags, filings, end = period.get("_source_tags") or {}, period.get("_source_filings") or {}, period.get(
+            "period_end")
+        value = period.get("short_term_debt")
+        if tags.get("short_term_debt") == "DebtCurrent" and isinstance(value, (int, float)):
+            accn = (filings.get("short_term_debt") or {}).get("accn")
+            facts = us_gaap.get("DebtCurrent", {}).get("units", {}).get("USD", [])
+            same = [e for e in facts if e.get("end") == end and (not accn or e.get("accn") == accn)
+                    and isinstance(e.get("val"), (int, float)) and abs(e["val"]) == abs(value)]
+            if same and all(e.get(_COMBINED) for e in same):
+                tags["short_term_debt"] = _COMBINED_TAG
+        value = period.get("commercial_paper")
+        source = filings.get("commercial_paper")
+        if source and isinstance(value, (int, float)):
+            for e in us_gaap.get("CommercialPaper", {}).get("units", {}).get("USD", []):
+                if (e.get(_PAPER_FROM) and e.get("end") == end and e.get("accn") == source.get("accn")
+                        and isinstance(e.get("val"), (int, float)) and e["val"] == value):
+                    filings["commercial_paper"] = dict(e[_PAPER_FROM])
+                    break
+
+
+def _real_tag(tag: str) -> str:
+    """The us-gaap tag a source tag reads from: ``_COMBINED_TAG``'s facts are DebtCurrent's."""
+    return "DebtCurrent" if tag == _COMBINED_TAG else tag
+
+
 #: The direct cost lines an income statement can show beside its cost of revenue, each the cost of a part of its
 #: revenue, and each group's first tag with a figure counts (``_cost_lines_in_cost_of_revenue``): managed care's
 #: medical costs, net of reinsurance (the gross figure is before it), the cost of its premiums (BUG-397); a lessor's
@@ -1072,16 +1115,19 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
         for end in sorted(dates):
             paper: Optional[float] = None  # the latest paper filed on the date
             source: Optional[Tuple[str, str]] = None  # and the latest short-term figure filed by then
+            paper_key: Optional[Tuple[str, str]] = None  # the filing that paper is from
             for accn in sorted(dates[end], key=lambda a: (filings[a][1], a)):
                 key = (accn, end)
                 source = key if key in shows else source
                 if key in papers:
                     if holds(source, papers[key]):
                         held.add(key)
-                    paper = papers[key]
+                    paper, paper_key = papers[key], key
                 elif key in shows and paper is not None and paper > 0:
                     stated.append({"accn": accn, "end": end, "form": filings[accn][0], "filed": filings[accn][1],
-                                   "val": 0.0 if holds(key, paper) else paper})
+                                   "val": 0.0 if holds(key, paper) else paper,
+                                   _PAPER_FROM: {"accn": paper_key[0], "filed": filings[paper_key[0]][1],
+                                                 "form": filings[paper_key[0]][0]} if paper_key else None})
     if not before and not held and not stated:
         return us_gaap
     kept = dict(us_gaap)
@@ -1380,7 +1426,7 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
         if held is None and e.get("form") not in _ANNUAL_FORMS:
             held = e["val"] >= maturities(key) * (1 - _MATURITIES_ROUNDING) and year_end_holds(key)
         if not held:
-            combined[key] = {**e, "val": value}
+            combined[key] = {**e, "val": value, _COMBINED: True}
     if view != _VINTAGE_VIEW:  # each date as the latest filing of the record's forms that tells it
         forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
         latest: Dict[str, Tuple[str, str]] = {}
@@ -1653,10 +1699,16 @@ def _depreciation_combined(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     none. A total at least as large as it is the filing's D&A and stays, as most are (DHR's FY2023 $2.166B, its $675M of
     depreciation and $1.491B of amortization). A total no larger can't hold it: it is the depreciation line under a
     total's tag (CME's $107.5M beside $223.4M of amortization; EME's, equal to its depreciation), and is set aside, so
-    another total of the filing that can hold it is read (MCK's), and with none the D&A is the depreciation, else that
-    line, plus the amortization. No other amortization joins: capitalized software's is inside the depreciation at one
-    filer (EXPE's) and apart at another (it enters only inside a line the filing shows to hold it,
-    ``_da_other_lines``). Each filing's periods are judged alone, so the annual record, the quarters
+    another total of the filing that can hold it is read (MCK's), and with none the D&A is the amortization plus the
+    first of these, in this order (``dep or lines[0] or low[0]``): the filing's
+    Depreciation fact, where it tags one, even where it is below the set-aside line (TTWO's FY2023: $90.3M beside a
+    $122.3M total, so $90.3M + $1,506.7M = $1,597.0M, not $1,629.0M); else the first line the filings show; else the
+    first total no larger than the amortization. The Depreciation fact is below the line in 40 annual periods at 8
+    filers (TTWO, BMY's 2013, GPN's FY2023-24 in its FY2025 10-K, ALL, CSGP, FIX, MSCI, NDSN): which of the two is the
+    cash flow statement's add-back isn't decided offline (code review 23, Minor 2; BUG-300). No other amortization
+    joins: capitalized software's is inside the depreciation at one filer (EXPE's) and apart at another (it enters
+    only inside a line the filing shows to hold it, ``_da_other_lines``). Each filing's periods are judged alone, so
+    the annual record, the quarters
     (the 10-Qs' figures to date) and each vintage read the same figures.
 
     Where both amortizations are tagged and no total exceeds the cash flow statement's, the intangibles' is the test:
@@ -2337,7 +2389,7 @@ def _short_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, 
 
     figures: Dict[str, Set[float]] = {}  # each year end's short-term debt as the annual reports filed it
     for period in annual.values():
-        tag = period.get("_source_tags", {}).get("short_term_debt")
+        tag = _real_tag(period.get("_source_tags", {}).get("short_term_debt") or "")
         if not period.get("short_term_debt") or not tag:
             continue
         end = period["period_end"]
@@ -2918,6 +2970,7 @@ class XBRLParser:
 
         self._apply_calendar(data, period_frames, flow_ends)
         _mark_summed_costs(us_gaap, data.values())
+        _mark_combined_debt(us_gaap, data.values())
         if not keep_year_end:
             for period_dict in data.values():
                 period_dict.pop("_year_end", None)  # the annual record's and the snapshots' alone
@@ -2994,6 +3047,7 @@ class XBRLParser:
             self._instants_on_year_basis(periods, instants_filed, level)
         self._apply_quarter_calendar(periods, frames)
         _mark_summed_costs(us_gaap, periods.values())  # a quarter read from its own summed figure (BUG-440)
+        _mark_combined_debt(us_gaap, periods.values())
 
         sorted_ends = sorted(periods.keys(), reverse=True)
         if quarters_back:
@@ -3703,6 +3757,7 @@ class XBRLParser:
         self._restore_agreed_figures(us_gaap, data, key)
         self._read_together(us_gaap, data, key, aside)
         _mark_summed_costs(us_gaap, data.values())
+        _mark_combined_debt(us_gaap, data.values())
         return data
 
     def _read_together(self, us_gaap: Dict[str, Any], data: Dict[Any, Dict[str, Any]], period_key_fn,

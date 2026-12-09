@@ -4389,3 +4389,13 @@ Result: BUG-431 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5194 passed, 2 skipped
 Commit: (this commit) fix(scores): read nonoperating interest expense; a trace of interest alone doesn't prove debt (BUG-431)
 Since review 47: 5 units (review 48 due).
+
+## Iteration 297: 2026-12-09: fix (BUG-268 provenance, BUG-300 docs)
+Picked: the prov268 worker.
+Did: a combined short-term debt is tagged derived:debt_combined; a stated paper names the 10-K it came from; the D&A order documented.
+- RED: 7 failed on HEAD's src; GREEN. Mutants b268 6/6; covering specs as at HEAD. 0 values move (501-filer parse).
+- Moves: none; provenance only (coverage counts 6,926 short-term debt periods as DERIVED).
+Result: BUG-268, BUG-300 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5202 passed, 2 skipped
+Commit: (this commit) fix(parser): a combined short-term debt and a stated paper name where they came from (BUG-268); D&A order documented (BUG-300)
+Since review 47: 6 units (review 48 running).

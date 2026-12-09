@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 27 · NEEDS-USER 0 · Decided: 11 · Verified: 426
+**Open:** P0 0 · P1 0 · P2 0 · P3 25 · NEEDS-USER 0 · Decided: 11 · Verified: 428
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2038,11 +2038,12 @@ Expected: the total kept where it holds the intangibles' amortization.   Actual:
 
 Re-checked (iteration 259, `qa/evidence/dna1-investigation.txt`): review 23's probe passes on 7dbc9bb; ALL FY2021 vintages read $1,086M in all three filings (offline re-collect and stored DB). No diff.
 ### BUG-300 [P3][DOC] D&A's set-aside adds the amortization to the Depreciation fact, the README says to the line set aside: they differ in 40 annual periods at 8 filers
-Status: OPEN
-Found: code review 23 (Minor 2) | Fixed: | Regression test:
+Status: VERIFIED (iteration 297)
+Found: code review 23 (Minor 2) | Fixed: (this commit) | Regression tests: none (documentation only)
 Repro: xbrl_parser.py ~316 `depreciation.get(key) or low[0]`; the docstring states that order, the README reads as "that line plus the amortization". TTWO FY2023 $1,597.0M by the code, $1,629.0M by the README; BMY 2013 453+858 against 763+858; GPN FY2023-24 in its FY2025 10-K; CSGP, FIX, MSCI, NDSN, ALL. Which is the cash flow statement's add-back was not decided offline.
 Expected: the README and the code agree, on the cash flow statement's figure.   Actual: as above.
 
+Fix (iteration 297, `qa/evidence/prov268-investigation.txt`, `qa/evidence/prov268-verify-mine.txt`): documentation only: the README and `_depreciation_combined`'s docstring give the code's order (the Depreciation fact even below the set-aside line, else the first line the filings show, else the first total no larger than the amortization), with TTWO FY2023 ($90.3M + $1,506.7M = $1,597.0M) and the 40 periods at 8 filers. Residual: whether the larger DepreciationDepletionAndAmortization (TTWO FY2023 $122.3M) is the cash flow statement's add-back needs the filings' statements; code unchanged.
 ### BUG-301 [P3][VAL] With four or five years, the band's 75th percentile still interpolates toward an outlier year: GE's bull $3,641 on a 447x multiple
 Status: VERIFIED (iteration 248; option (c), applied at the user's decision after the measurement, 2026-11-27)
 Found: iteration 135 (BUG-172's measurement) | Fixed: (this commit) | Regression tests: tests/test_valuation_models.py; 2 failing first
@@ -3118,12 +3119,13 @@ Notes: no valuation, latest year, TTM, score or verdict is among the wrong cells
 Fix (iteration 117, `qa/evidence/bug267-done.txt`): the combinations are decided first, from the facts as filed (`xbrl_parser._current_debt_combinations`), and `_current_debt_combined` only applies them. (a) The paper's verdict counts a view's combinations among the DebtCurrent figures, held by their borrowings as filed. (b) Borrowings that are their own parts are a line of their own only where the maturities are another figure, or the same filing's other column shows the lines apart (DOW's 10-K: $161M beside $231M). (c) In the annual record and the checkpoints, the latest filing of the record's forms that tags a DebtCurrent, or borrowings with maturities, on a date decides it. (d) A quarter its own figures leave open takes only its latest annual report's word, on the latest year end at or before it, and only where its borrowings can hold the maturities; an undecided year is no longer "separate". (e) The vintage view keeps no year end. New: a current-liabilities bound (`_beside_current_debt`): borrowings, maturities and the filing's payables, accrued compensation and income taxes above its current liabilities mean the borrowings hold the maturities. It fires on 120 filing dates, and never contradicts the identity oracles (on the 11,520 dates that tag a DebtCurrent, those lines with it exceed the current liabilities only at CVX's and CSCO's 18, explained). Over all cached filers 184 debt cells change at 17 filers (annual 7, quarterly 79, TTM 75, vintages 23): 157 to what the filings decide, none away, 27 undecidable and named; all 222 of BUG-159's moves to the filer's own total are kept, 7 of its 1,356 changed years given back (each wrong at HEAD). The look-ahead oracle finds 0 cells (HEAD 4). Also fixed: YUM's latest quarter and TTM (2026-06-30, $15.098B for $12.275B), which the review's "no TTM" missed. On DB copies: valuations, valuation_summary, valuation_indicators and warning_signs identical. Note (P4): the bound's "payables with accruals and income taxes" branch assumes taxes are a line of their own; worth re-measuring as filers are added.
 
 ### BUG-268 [P3][API] A combined short-term debt figure names DebtCurrent as its source tag, and a stated paper hides its filing from the as-of view's carried_from
-Status: OPEN
-Found: code review 21 (M-3) | Fixed: | Regression test:
+Status: VERIFIED (iteration 297)
+Found: code review 21 (M-3) | Fixed: (this commit) | Regression tests: tests/test_xbrl_parser.py (8), tests/test_debt_balance_sheet_lines.py (1); RED 7 failed on HEAD's src
 Repro: BUG-159's combination reaches the JSON export and the API with _source_tags "DebtCurrent", though no filing tagged that figure; a paper stated by a later filing (BUG-256 rule b) reads as that filing's own, so /api/asof's carried_from doesn't name the filing it came from. Both were recorded decisions (the BUG-159 investigation 10.1; bug256-done 5.3).
 Expected: provenance that says how a figure was made (a pseudo-tag or a note).   Actual: a tag no filing used.
 Note (iteration 217): unchanged by Q18's merge; still OPEN.
 
+Fix (iteration 297, `qa/evidence/prov268-investigation.txt`, `qa/evidence/prov268-verify-mine.txt`): a post-pass `_mark_combined_debt` (beside `_mark_summed_costs`: annual record, vintages, quarters) names a combined short-term debt `derived:debt_combined`, and a paper a later 10-K states names the 10-K that tagged it in _source_filings, so /api/asof's carried_from names it. `_short_term_debt_lines` maps the pseudo-tag back to DebtCurrent (`_real_tag`). Parse of 501 cached filers, HEAD vs fix (73,447 periods): 0 value differences; short_term_debt tag DebtCurrent -> derived:debt_combined in 6,926 periods at 128 filers (the coverage report now counts them DERIVED, as cost_parts_summed); commercial_paper filing in 51 vintages at 38 filers. Mutants b268 6/6, debt5 33/33, bug159 15/15 (3 stale at HEAD too), bug256-rerun 10/12 (4 survive at HEAD, 2 with the fix).
 ### BUG-269 [P3][VALID] The integrity outlier check skips short_term_debt entirely since BUG-159, so a real scale error in it passes
 Status: VERIFIED (iteration 261)
 Found: code review 21 (M-4) | Fixed: (this commit) | Regression tests: tests/test_noncontrolling_interest.py, tests/test_quality_filed_lines.py, tests/test_integrity.py; 24 failing first

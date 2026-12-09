@@ -2628,8 +2628,15 @@ numbers SEC filings report:
   $3.34B line beside $425M as it did FY2023's). Such a total is set aside; another one is read
   only if it is at least the depreciation and the amortization together (Home Depot's FY2023
   income-statement $2.46B isn't, beside its $2.80B line and $179M); with none the D&A is the
-  filing's depreciation, else the set-aside line, plus the amortization, provided the two come
-  to more than the line. The result enters under the line's tag, so a later filing's figure
+  amortization plus the first of these, in this order: the filing's Depreciation fact, where it
+  tags one, even where it is below the set-aside line (Take-Two's FY2023: $90.3M of Depreciation
+  beside a $122.3M total, so $90.3M + $1,506.7M = $1,597.0M, not the line's $1,629.0M); else the
+  first line the filings show; else the first total no larger than the amortization. That is not
+  always "the line plus the amortization": the Depreciation fact is below the line in 40 annual
+  periods at 8 filers (Take-Two, Bristol-Myers Squibb's 2013, Global Payments' FY2023-24 in its
+  FY2025 10-K, Allstate, CoStar, Comfort Systems, MSCI, Nordson), and which of the two the cash
+  flow statement adds back is not decided offline. Where a line is read, the two must come
+  to more than the line, else the line held them. The result enters under the line's tag, so a later filing's figure
   stands over an earlier one's. Only filings filed by then are read, so each vintage is as known
   then; a year's 10-Qs are read so only where its latest 10-K is, and a year with no 10-K yet
   as the last 10-K before it was, so its quarters and the trailing year stay on one basis. No other amortization (capitalized software, finance leases) is added on its own: it lies
