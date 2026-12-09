@@ -128,6 +128,38 @@ def filed_splits(vintages: List[Tuple], splits: List[Tuple]) -> List[Tuple[str, 
     return sorted(events)
 
 
+def with_filing_splits(db: sqlite3.Connection, ticker: str, events: List[Tuple]) -> List[Tuple[str, float]]:
+    """*events* (a split history, (day, ratio)) with each share split *ticker*'s 10-Qs and 10-Ks restated (the stored
+    ``filing_splits``: last filing on the old basis, first on the new, ratio) taken out of the Yahoo factor that holds
+    it (BUG-184: HON's 1:2 of 2026-06-29 inside Yahoo's 0.9535). The splits are the parser's reading, stored; the
+    window (after the old-basis filing, up to 92 days after the new-basis one), the guard (no simple ratio in it
+    already) and the nearest factor are the code's heuristic, taken as it is (probed on the real data first:
+    qa/evidence/bug184v-investigation.txt). A split with no such factor adds nothing."""
+    from datetime import date as _date
+    from datetime import timedelta as _days
+
+    def simple(x: float) -> bool:
+        return any(abs(v * d - round(v * d)) < 1e-9 * max(1.0, v * d) for v in (x, 1 / x) for d in (1, 2, 3, 4))
+
+    out = [(str(d)[:10], r) for d, r in events]
+    try:
+        filed = db.execute("SELECT old_basis_filed, new_basis_filed, ratio FROM filing_splits WHERE ticker = ? "
+                           "ORDER BY new_basis_filed, old_basis_filed", (ticker,)).fetchall()
+    except sqlite3.OperationalError:  # a database from before the filings' splits were kept
+        return sorted(out)
+    for d0, d1, split in filed:
+        if not split or split <= 0 or abs(split - 1) < 1e-9 or not simple(split):
+            continue
+        last = (_date.fromisoformat(str(d1)[:10]) + _days(days=92)).isoformat()
+        inside = [i for i, (d, x) in enumerate(out) if x and x > 0 and abs(x - 1) > 1e-9 and str(d0)[:10] < d <= last]
+        if not inside or any(simple(out[i][1]) for i in inside):
+            continue
+        i = min(inside, key=lambda j: abs(math.log(out[j][1] / split)))
+        day, factor = out.pop(i)
+        out += [(day, split), (day, factor / split)]
+    return sorted(out)
+
+
 def merger_window(views: List[Tuple]) -> Optional[Tuple[str, str]]:
     """The months a reverse merger may leave without a market cap (BUG-406), from one company's *views*: every
     filing's view of each fiscal year as (fiscal_year, filed day, period end, diluted weighted count, diluted EPS, net
@@ -234,6 +266,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         found = filed_splits(views, splits.get(t, []))
         if found != sorted(splits.get(t, [])):
             splits[t] = found
+    for t in list(splits):
+        splits[t] = with_filing_splits(db, t, splits[t])
     # Each reverse merger's months that may lack a market cap (BUG-406), this oracle's own reading of the vintages.
     merger_views: Dict[str, List[Tuple]] = {}
     for row in db.execute("SELECT ticker, fiscal_year, substr(filed_date, 1, 10), substr(period_end, 1, 10), "
