@@ -4428,3 +4428,13 @@ Result: BUG-415 VERIFIED; BUG-417, 418, 444 WONTFIX (user, option A).
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5236 passed, 2 skipped
 Commit: (this commit) fix(parser): read current debt filed as notes and loans, other or convertible current debt (BUG-415); known gaps 417/418/444
 Since review 48: 1 unit.
+
+## Iteration 301: 2026-12-09: fix (BUG-113 forward-dated balances; BUG-132, BUG-287 WONTFIX)
+Picked: the store3 worker.
+Did: a balance filed before its date is not read, like a flow (BUG-370); BUG-132's split mix documented; BUG-287 kept as BUG-179's design.
+- RED: 5 failed on HEAD's src; GREEN. Mutants bug113 7/7, debt5 as at HEAD. Look-ahead 0; as-of oracle 0 differences.
+- Moves: none (financials_annual_known loses LLY FY2014's early row).
+Result: BUG-113 VERIFIED; BUG-132, BUG-287 WONTFIX (orchestrator per user's standing OK).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5240 passed, 2 skipped
+Commit: (this commit) fix(parser): a balance filed before its date isn't read (BUG-113); split mix documented (BUG-132), BUG-287 kept
+Since review 48: 2 units.

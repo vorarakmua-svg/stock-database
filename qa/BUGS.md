@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 21 · NEEDS-USER 0 · Decided: 11 · Verified: 432
+**Open:** P0 0 · P1 0 · P2 0 · P3 18 · NEEDS-USER 0 · Decided: 11 · Verified: 433
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -938,12 +938,13 @@ Expected: the scored years are years the filings report: GEV and SNDK 80 (their 
 
 Fix (iteration 240, `qa/evidence/ttm1-investigation.txt`): `validation.quality.scored_years` scores from the record's first year with any income or cash-flow figure (years before hold only opening balances), in assess_annual and the fetcher's integrity checks. GEV, SNDK, FDXF, FERG, Q, SOLV, SW 30 -> 80; RDDT 20 -> 70; SKYD 0 -> 50. EXE stays 70 (a fresh-start year, not opening balances). DB copies (502 re-collected): 0 medians, verdicts, owner-earnings verdicts, historical values, labels; oracles as at HEAD; look-ahead 0.
 ### BUG-113 [P3][STORE] A forward-dated fact opens a vintage of a year that hadn't ended when it was filed: BAC FY2011, LLY FY2014
-Status: OPEN
-Found: iteration 77 via VALID-10 (`qa/evidence/iter77-pit.txt`) | Fixed: — | Regression test: —
+Status: VERIFIED (iteration 301)
+Found: iteration 77 via VALID-10 (`qa/evidence/iter77-pit.txt`) | Fixed: (this commit) | Regression tests: tests/test_annual_record.py, tests/test_annual_snapshots.py (RED on HEAD's src: 5 failed, 30 passed)
 Repro: BAC's FY2010 10-K (filed 2011-02-25) tags a dividend declared of $0.01 a share for 2011-01-01 to 2011-12-31, and LLY's FY2013 10-K (filed 2014-02-19) short-term borrowings of $1B at 2014-03-31. Each becomes a vintage of the next fiscal year, so as of 2011-03-01 `history_as_of("BAC", ...)` lists FY2011, a year not yet ended, holding that dividend alone (LLY's FY2014 likewise until its 10-K). The only two of 7,711 vintages.
 Expected: a filing's vintages are the years ended by its filing date.   Actual: as above.
 Narrowed (iteration 217, Q18's merge): a year not yet ended at the latest filing is dropped from the record and from vintages; still OPEN: a forward-dated figure opens its year once its own date passes (LLY FY2014 from 2014-04-28, TEL FY2025).
 
+Fix (iteration 301, `qa/evidence/store3-investigation.txt`, `qa/evidence/store3-verify-mine.txt`): `_filed_ahead` judges balances too: a figure filed before its date (a flow before its period ends, BUG-370; a balance before its day, as BUG-386's quarterly checkpoint) is never read (`_matches_kind`). Census (502 cached): 5 such balances at 4 filers (ECHO 2, LLY, WMT, WSM); TEL FY2025 already gone (BUG-370). DB copies (ECHO, LLY, WMT, WSM, EXC, TEL re-collected): only financials_annual_known loses LLY FY2014 known from 2014-04-28; 0 medians, verdicts, OE verdicts, labels, stars, composites, Magic Formula ranks. As-of oracle 0 differences over 185,592 cells; look-ahead 0. Mutants bug113 7/7 (with div1's m370 mutants requoted). Tests changed: BAC fixture's forward balance undated; the tombstone tests drop the year through a spy. Residual (README): EXC's FY2010 10-K tags a share count at 2011-01-31, after the year but before filing, so FY2011 opens 2011-02-10 with that count alone. Rejected: dropping balances > 7 days past the year end (73 facts, EXE/SKYD fresh-start years).
 ### BUG-114 [P3][VALID] The balance-sheet identity has no term for temporary equity: SPGI scores 50
 Status: VERIFIED (iteration 261)
 Found: iteration 77 via VALID-07 (`qa/evidence/iter77-quality-sweep.txt`) | Fixed: (this commit) | Regression tests: tests/test_noncontrolling_interest.py, tests/test_quality_filed_lines.py, tests/test_integrity.py; 24 failing first
@@ -1087,12 +1088,13 @@ Expected: the day before New York's date (or the collector's day less two).   Ac
 
 Fix (iteration 233, `qa/evidence/store2-investigation.txt`): `_served_day` for a run without bars: the later of Yahoo's latest listed split and new_york_day(collected_at) minus one day (a naive time read as local). Runs with bars unchanged.
 ### BUG-132 [P3][STORE] The as-of view carries figures across split bases and periods: 35 years mix per-share figures and counts from both sides of a split, 203 figures come from another period's filing
-Status: OPEN
+Status: WONTFIX (iteration 301; documented; orchestrator per user's standing OK 2026-12-09)
 Found: iteration 84 by code review 12 (M4, M5), re-run in iteration 85 (`qa/evidence/iter85-review12-rerun.txt`) | Fixed: — | Regression test: —
 Repro: code review 12's `asof_check.py` on eb0aec3. On a copy of the user's data, 35 years at 24 tickers as of 2026-12-31 take per-share figures and counts from filings on two sides of a split: AAPL FY2018's EPS 2.98 (filed 2020-10-30, after the 4:1 split) beside `shares_outstanding` 4.755B (filed 2019, before it); none on a fresh collection. 203 carried figures at 5 tickers (119 at 3 on the fresh collection) come from a filing whose period end is more than a week from the year's: fiscal-year changes (MS FY2008, NOW FY2011) and stray vintages (AMGN FY2011's "Period end 2011-12-15" above 41 carried figures, AMT, DUK FY2015). The annual record has the same mixes (BUG-113, BUG-116).
 Expected: carried figures on the answer's basis and period (restated by the splits between the filings, carried only from vintages of the same period end), or the mix documented.   Actual: as above. Impact: the API; the point-in-time ratios use no per-share figure.
 Note (iteration 217): after Q18's merge the as-of view reports what the annual record holds; still OPEN in the record itself.
 
+Decision: orchestrator per user's standing OK 2026-12-09: the period half is resolved by BUG-341 (3 figures, all KDP FY2017, dated the record's own period); the split half stays by design: each field takes its latest filing, ~105 years at ~73 tickers mix a split's two sides (AAPL FY2018 EPS 2.98 beside 4.755B shares), and the valuation (`_restated_between`, BUG-173) and scores (`_count_on_eps_basis`) already put counts on their EPS's basis, so restating the record would apply the factor twice. README "One split basis per year" documents the mix (`qa/evidence/store3-investigation.txt`, `qa/evidence/store3-verify-mine.txt`).
 ### BUG-133 [P3][VALID] Long-term debt is still missing where a filer tags only a total with its current maturities: JPM, USB, MET, TRV, PGR, EQIX
 Status: VERIFIED (iteration 234) for JPM, USB, MET, PGR (by Q20); TRV is Q23, EQIX is BUG-330's kind, DE and BRK-B tag no us-gaap debt line
 Found: iteration 86 while fixing BUG-125 (`qa/evidence/iter86-bug125-realdata.txt`) | Fixed: — | Regression test: —
@@ -3299,12 +3301,13 @@ Expected: the bound fires only on lines that can't overlap.   Actual: latent fal
 
 Fix (iteration 234): the current-liabilities check fires only if the borrowings plus the other lines fit within current liabilities. 0 cells move. Measured (debt1, `qa/evidence/debt1-investigation.txt`): census over 504 filers annual LTD 9 cells/4 filers, quarterly LTD 11, STD 141; DB copies re-collected: 0 medians, verdicts, owner-earnings verdicts, labels; historical values CIEN 89.99 -> 90.03, EQIX 961.99 -> 961.62, ORCL 156.94 -> 156.26; look-ahead 0; oracles as at HEAD.
 ### BUG-287 [P3][STORE] A fill-only run (BUG-179) mixes an older parse's row with a newer one cell by cell
-Status: OPEN
+Status: WONTFIX (iteration 301; option C, orchestrator per user's standing OK 2026-12-09)
 Found: code review 22 (M-2) | Fixed: | Regression test:
 Repro: a stored LongTermDebt total that already holds the maturities, beside short-term maturities a later parser fills in, gives total debt $12B where both parses say $10B. Needs BLK or XOM, a failed predecessor read and a parser change in between; on the user's copy BLK's and XOM's fill runs leave every financial table as stored.
 Expected: a row from one parse.   Actual: a cell-by-cell mix, until the next good run.
 Note (iteration 217): unchanged by Q18's merge (fill-only runs don't touch snapshots); still OPEN.
 
+Decision: orchestrator per user's standing OK 2026-12-09: C, keep BUG-179's tested cell-by-cell fill (JSON and CSV exporters fill the same way, BUG-278); a row-level rule (A) would partly undo BUG-179 across three paths for a case that needs BLK or XOM, a failed predecessor read and a parser change in between (0 cases on today's data) (`qa/evidence/store3-investigation.txt`, `qa/evidence/store3-verify-mine.txt`).
 ### BUG-288 [P3][QA] Boundaries of the last five fixes no test pins (code review 22's surviving mutants), and small doc points
 Status: VERIFIED (iteration 203)
 Found: code review 22 (M-3, M-5) | Fixed: (this commit, tests only) | Regression tests: tests/test_p3_pins.py and the valuation input tests

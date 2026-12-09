@@ -2358,15 +2358,17 @@ period therefore carries two labels:
   test, a merger date, a cover page's share count). Ends within a week are one period (a
   52/53-week year tagged to its nominal month-end). A year not yet ended isn't in the record:
   a fiscal year whose end (the end most of its income and cash-flow figures share, else its
-  latest balance-sheet date) is after the latest day a fact was filed is dropped, so a 10-K
-  that tags a figure of the year ahead opens no year with it until that figure's own date has
-  passed. An income or cash-flow figure filed before its period ends is never read, for the
-  year or its quarters (BUG-370): Bank of America's FY2010 10-K, filed 2011-02-25, tags a $0.01
-  dividend for all of 2011 and Fastenal's (2011-02-09) $0.50, each under the declared tag that
-  outranked the year's own 10-K figure ($0.04, $0.65, cash paid) once 2011 was over.
-  A figure dated inside the year ahead opens that year once its date passes, before the year
-  ends (Eli Lilly's FY2013 10-K tags short-term borrowings at 2014-03-31, so FY2014 opens on
-  2014-04-28, its first filing after that date, with that figure alone; BUG-113 open). A filing's view of a year (a vintage)
+  latest balance-sheet date) is after the latest day a fact was filed is dropped. A figure
+  filed before its date is never read, for the year or its quarters: an income or cash-flow
+  figure filed before its period ends (BUG-370; Bank of America's FY2010 10-K, filed
+  2011-02-25, tags a $0.01 dividend for all of 2011 and Fastenal's (2011-02-09) $0.50, each
+  under the declared tag that outranked the year's own 10-K figure ($0.04, $0.65, cash paid)
+  once 2011 was over), or a balance dated after the day it was filed (BUG-113; Eli Lilly's
+  FY2013 10-K, filed 2014-02-19, tags short-term borrowings at 2014-03-31, which opened FY2014
+  on 2014-04-28 with that figure alone). So a 10-K that tags a figure of the year ahead opens
+  no year with it. A balance dated after the 10-K's own year but before it was filed is read:
+  Exelon's FY2010 10-K, filed 2011-02-10, tags its share count at 2011-01-31, which opens
+  FY2011 that day with that figure alone, until the FY2011 10-K. A filing's view of a year (a vintage)
   is the period the annual record held on its filing day, from the reports filed by then;
   a view holding only another period's figures, or of a year not over on its filing day, has no row. The transition period itself
   (GPN's June-December 2016) is no fiscal year and has no annual record, so the step
@@ -2423,7 +2425,14 @@ numbers SEC filings report:
   first filed, before its 3:1 split), unless that filing falls between the split's last filing
   on the old basis and its first on the new, or the split moves the figure by half a cent or
   less. Years that no filing after a split reports keep their older basis, as in
-  `financials_annual`.
+  `financials_annual`. A year of `financials_annual` takes each figure from its latest filing,
+  so one year can itself hold figures from both sides of a split (BUG-132): Apple's FY2018
+  diluted EPS of 2.98 and its weighted counts are its FY2020 10-K's, restated for the 4:1 split
+  of 2020-08-31, beside the 4.755B shares outstanding its FY2019 10-K last gave, on the old
+  basis. `source_filings` (in `financials_annual_known`, and the as-of view's `carried_from`)
+  names each figure's filing. The valuations and the per-share series put the cover's count
+  onto its EPS's basis by the share splits between the two filings (BUG-173); the statements
+  pages and the exports show each figure as filed.
 - **One share-count scale per year.** A later filing can tag a year's share count in
   thousands or millions where its other figures are in units. Before Q4 is derived,
   each weighted count goes onto the scale its own net income and EPS imply, provided
