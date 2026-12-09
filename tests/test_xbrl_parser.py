@@ -1414,6 +1414,20 @@ def test_a_later_10k_doesnt_change_an_earlier_10ks_vintage():
     assert [_total_debt(then), _total_debt(now)] == [pytest.approx(29.114e9)] * 2
 
 
+def test_a_later_10ks_total_doesnt_change_an_earlier_10ks_vintage():
+    # XEL's FY2025 10-K tags its noncurrent line as LongTermDebt, no total since BUG-413; a later 10-K whose
+    # LongTermDebt is a total with the maturities withholds them from its own records only, not the earlier vintage
+    first = ("10-K", "2025-02-27", "2024-12-31", dict(LongTermDebtAndCapitalLeaseObligations=27.316e9,
+                                                      LongTermDebtAndCapitalLeaseObligationsCurrent=1.103e9,
+                                                      ShortTermBorrowings=0.695e9))
+    later = ("10-K", "2026-02-25", "2024-12-31", dict(LongTermDebt=28.419e9,
+                                                      LongTermDebtAndCapitalLeaseObligationsCurrent=1.103e9,
+                                                      ShortTermBorrowings=0.695e9))
+    then, now = (XBRLParser().extract_annual_vintages(_filings(*filings))["2024"]["2025-02-27"]
+                 for filings in ((first,), (first, later)))
+    assert [_total_debt(then), _total_debt(now)] == [pytest.approx(29.114e9)] * 2
+
+
 # BUG-267 (code review 21, M-1): BUG-159's measured boundaries.
 
 def test_a_notes_total_a_little_above_the_balance_sheets_lines_gives_way():

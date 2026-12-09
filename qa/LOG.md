@@ -4369,3 +4369,13 @@ Result: BUG-409, BUG-411 VERIFIED; BUG-410 WONTFIX.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5115 passed, 2 skipped
 Commit: (this commit) fix(parser): HST's notes and MET's narrower obligations give way to the balance sheet's debt (BUG-409, BUG-411)
 Since review 47: 3 units.
+
+## Iteration 295: 2026-12-09: fix (BUG-412, 413, 414 short-term debt)
+Picked: the debt5 worker (BUG-259's split items).
+Did: the balance sheet's identity, LongTermDebt and issuance costs decide whether borrowings hold the maturities; an earlier filing's noncurrent figure marks a LongTermDebt as a line; paper inside the maturities is counted once.
+- RED: 16 failed on HEAD's src; GREEN. Mutants debt5 33/33, requoted 2/2; covering specs as at HEAD. Look-ahead 0.
+- Moves: 0 medians, verdicts, OE verdicts, labels, scores; short-term debt at 12 filers.
+Result: BUG-412, 413, 414 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5160 passed, 2 skipped
+Commit: (this commit) fix(parser): short-term debt told from the balance sheet; paper inside maturities counted once (BUG-412..414)
+Since review 47: 4 units.

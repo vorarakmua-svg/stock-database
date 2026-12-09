@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 31 · NEEDS-USER 0 · Decided: 11 · Verified: 422
+**Open:** P0 0 · P1 0 · P2 0 · P3 28 · NEEDS-USER 0 · Decided: 11 · Verified: 425
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2796,20 +2796,23 @@ Repro: MET's DACLO excludes CSE debt the earlier LongTermDebt reading held; FY20
 Expected: MET's debt as its balance sheet totals it.   Actual: a narrower figure.
 Fix (iteration 294, `qa/evidence/debt4-investigation.txt`, `qa/evidence/debt4-verify-mine.txt`): _narrower_debt_and_leases (after Q23's subtraction): on a filing date tagging both, obligations read smaller than the long-term debt read are set aside there and, outside the vintage view, the same figure in any other filing on that date (earlier filings included); as-of from the filing's day. MET FY2013 17.198 -> 18.653B, FY2014 16.135 -> 16.286, FY2015 17.889 -> 18.023, FY2016 16.429 -> 16.441, FY2017-20 +0.005-0.006; total debt FY2013 17.373 -> 18.828. 0 valuation moves. Census: 100 records at HST and MET only. Mutants debt4 12/12, bug319-requoted-debt4 4/4; bug331, bug383, q23, q20-requoted-q23 killed (stale as at HEAD). Look-ahead 0. Residual: MET FY2012 (no long-term debt line tagged for it).
 ### BUG-412 [P3][VALID] Short-term debt: borrowings that may hold the maturities, nothing in the filings to say so (GEHC, BE FY2025, YUM 2016-09-03, PEP FY2010 vintage, AMAT FY2024)
-Status: OPEN
-Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED (iteration 295)
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_borrowings_holding_maturities_told.py
 Repro: BUG-259(a) as it stands after BUG-267: GEHC and BE FY2025 borrowings 1.2% above the maturities (GEHC's LongTermDebt is exactly its noncurrent figure plus the borrowings, a possible signal); YUM 2016-09-03 +$55M; PEP's FY2010 10-K vintage +$0.113B (inside the current-liabilities bound's 0.5%); AMAT FY2024 +$0.70B.
 Expected: the balance sheet's figure.   Actual: as above.
+Fix (iteration 295, `qa/evidence/debt5-investigation.txt`, `qa/evidence/debt5-verify-mine.txt`): holds() also reads (a) the current-liabilities identity, to the dollar, in every balance-sheet column (payables with accruals + at most one other line + borrowings alone or borrowings + maturities; exactly one verdict), (b) LongTermDebt = noncurrent debt + borrowings within 0.05% (GEHC), (c) borrowings + DeferredFinanceCostsCurrentNet = maturities (YUM). 62 short_term_debt records: AMAT FY2024 1.499 -> 0.799, PEP FY2009/FY2010 vintage, GEHC FY2025 1.010 -> 0.508, YUM FY2017 0.761 -> 0.375, ATO FY2018 0.576 -> 1.151 (BUG-413's ATO), BAX FY2018. Residual: BE FY2025 ($4.2M, nothing decides; left).
 ### BUG-413 [P3][VALID] Short-term debt: separate lines left as before (ATO FY2018 -$0.575B, XEL FY2024-25, about 10 years whose borrowings and maturities are in different 10-Ks)
-Status: OPEN
-Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED (iteration 295)
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_separate_lines_told.py; a guard test in tests/test_xbrl_parser.py
 Repro: BUG-259(b): ATO FY2018 (the 1% margin's coincidence); XEL FY2024-25, whose LongTermDebt is its noncurrent line; years whose two current lines come from different 10-Ks.
 Expected: the balance sheet's figure.   Actual: as above.
+Fix (iteration 295, `qa/evidence/debt5-investigation.txt`, `qa/evidence/debt5-verify-mine.txt`): a filing whose LongTermDebt equals (0.05%) a noncurrent figure an earlier-filed filing tagged on that date beside maturities, closer than that figure plus the maturities, tags its noncurrent line (no total). XEL FY2024 0.695 -> 1.798, FY2025 1.550 -> 2.051; LYB 2010-12-31. ATO is fixed by BUG-412. Not fixed: borrowings and maturities filed in different 10-Ks (6 year-ends; 5 are a re-tag, only TGT 2013-02-02 is two lines, short $2.024B): left, documented.
 ### BUG-414 [P3][VALID] Short-term debt: paper inside a maturities line is read again (CAH FY2017 +$0.855B)
-Status: OPEN
-Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:
+Status: VERIFIED (iteration 295)
+Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: (this commit) | Regression tests: tests/test_paper_inside_maturities.py
 Repro: BUG-259(c): BUG-143's rule doesn't see a maturities line as a holder of commercial paper.
 Expected: the balance sheet's figure.   Actual: as above.
+Fix (iteration 295, `qa/evidence/debt5-investigation.txt`, `qa/evidence/debt5-verify-mine.txt`): where no DebtCurrent or borrowings are read on the paper's date, paper > 0 is inside the maturities when they are at least its size (2% rounding) and the current liabilities can't hold it beside them and the other lines yet can hold the maturities alone (BUG-267's bound; also tried with other accrued liabilities). 139 commercial_paper records at ALB, CAH, PH, UNP; CAH FY2017 total debt 11.250 -> 10.395 (its own total). Census for 412-414: 212 records at 12 filers, long_term_debt unmoved; look-ahead 0. DB copies: 0 medians, verdicts, OE verdicts, labels, stars, composites; AMAT historical value 182.21 -> 183.72 (far above kept); fair value up to 3.55% in valuation_history (CAH); GEHC EPV 52.01 -> 52.78. Mutants debt5 33/33, requoted-debt5 2/2, debt4 12/12, bug159 15/15, bug267 23/24 (the survivor survives at HEAD too). Residuals: DHR 2009-10 paper inside LTD (BUG-253's kind), ALB 2015 quarters unverified.
 ### BUG-415 [P3][VALID] Debt tags still unread: KO NotesAndLoansPayable since FY2023, NotesAndLoansPayableCurrent (9 filers), OtherLongTermDebtCurrent (25), ConvertibleNotesPayableCurrent (CRM FY2014)
 Status: OPEN
 Found: split from BUG-259 (2026-12-06, debt2-investigation section 3's recommendation) | Fixed: | Regression test:

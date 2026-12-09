@@ -2541,12 +2541,19 @@ numbers SEC filings report:
   already hold the maturities (IBM's short-term debt is its maturities and its loans and paper)
   or the current liabilities couldn't hold both lines beside the payables, accruals and income
   taxes (Cooper's FY2016: $1.33B, not $1.54B; PepsiCo's quarters), where they hold the borrowings
-  beside those lines (else those lines overlap and tell nothing). The latest filing that shows
+  beside those lines (else those lines overlap and tell nothing), or the current liabilities add up, to the
+  dollar in every column of the filing's balance sheet, to the payables with accruals, at most one other line
+  and the borrowings alone (Applied Materials' FY2024: $0.80B, not $1.50B; PepsiCo's FY2010 10-K), or the
+  long-term debt is the noncurrent figure and the borrowings (GE HealthCare's FY2025: $0.51B, not $1.01B), or
+  the borrowings are the maturities less their issuance costs (Yum's). Lines that add up apart that way are
+  read together, though within 1% of each other (Atmos Energy's FY2018: $1.15B, not $0.58B). The latest filing that shows
   the borrowings and the maturities on a date decides it (Howmet's FY2020 10-K shows FY2019's
   borrowings as its maturities: $5.94B, not $6.94B), and a quarter its own figures leave open
   takes the word of the annual reports on its latest year end only, an adoption day's opening
   balance sheet days after it being the same year end (Bloom Energy's 2020-01-01). A filing's
-  vintage decides its own lines, as known then. Maturities tagged with the finance leases are read too (Union Pacific's, Home
+  vintage decides its own lines, as known then. The maturities a LongTermDebt total holds aren't read
+  again, but a filing whose LongTermDebt is the noncurrent line an earlier filing tags beside its
+  maturities has no such total (Xcel's FY2025 10-K: $2.05B, not $1.55B). Maturities tagged with the finance leases are read too (Union Pacific's, Home
   Depot's). Where a filing's debt due within a year is the figure before a refinancing moved
   part of it to long-term debt, the short-term borrowings its balance sheet shows stand
   instead (Chevron's FY2024: $4.4B, not $12.7B, whose other $8.25B its long-term debt holds).
@@ -2555,7 +2562,9 @@ numbers SEC filings report:
   instead (Hartford's FY2013 10-K: $0.32B for 2012, not $7.13B; Cisco's 10-Q for January 2011).
   Commercial paper is the paper outside the short-term figure (a line of its own, like Apple's)
   and 0 where the short-term figure holds it, so total debt counts it once (P&G's FY2026: $34.1B,
-  not $39.0B); it is read only on balance-sheet dates. Each record judges it by the short-term
+  not $39.0B), or where the current maturities are the filing's only short-term figure and its current
+  liabilities can't hold the paper beside them and its other lines (Cardinal Health's FY2017: $10.4B,
+  not $11.3B; Parker-Hannifin's 10-Qs); it is read only on balance-sheet dates. Each record judges it by the short-term
   figure that record reads, as filed (the borrowings, not the maturities beside them, where the
   two are read together: NextEra's 2011 year end): the annual record by the latest annual
   report's, a quarter by the latest 10-Q's or 10-K's, and a filing's vintage by its own, as known

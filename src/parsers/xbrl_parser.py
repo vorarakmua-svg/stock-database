@@ -1004,7 +1004,13 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
     borrowings and $0.808B of maturities at 2011-12-31, after the 10-Qs whose DebtCurrent holds the
     paper, so the year end reads the paper beside that combination (BUG-267). Paper the total is
     smaller than (``_PAPER_ROUNDING``) is still added: a line of its own (AAPL's, beside its term
-    debt), above the borrowings (HON's FY2013) or alone (WMB's)."""
+    debt), above the borrowings (HON's FY2013) or alone (WMB's). Where the record reads no DebtCurrent or borrowings
+    on the date, the current maturities of the paper's filing hold it where they are its size or more and the current
+    liabilities can't hold the paper beside them and the filing's other lines (``_beside_current_debt``, with its
+    other accrued liabilities too: ``_OTHER_ACCRUALS``), but hold the maturities: CAH's FY2017 line of current
+    maturities and other borrowings, $1.327B, holds its $855M of paper; PH's 10-Qs' notes payable and long-term debt
+    payable within one year, UNP's debt due within one year (BUG-414). WMB's and HD's paper beside their
+    maturities stays a line of its own."""
     if _REFINANCED not in us_gaap and "CommercialPaper" not in us_gaap:
         return us_gaap
     current, borrowings = _by_filing(us_gaap, "DebtCurrent"), _by_filing(us_gaap, "ShortTermBorrowings")
@@ -1026,8 +1032,20 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
             return current[key] if current[key] >= maturities.get(key, 0) * (1 - _AGREE) else None
         return borrowings.get(key)
 
+    besides = [_beside_current_debt(us_gaap), _beside_current_debt(us_gaap, (_OTHER_ACCRUALS,))]
+
+    def in_maturities(key: Tuple[str, str], paper: float) -> bool:
+        # the maturities alone, beside which the current liabilities hold no paper but hold the maturities (BUG-414)
+        held = paper > 0 and maturities.get(key, 0) >= paper * (1 - _PAPER_ROUNDING)
+        return held and any(key in beside and maturities[key] + paper + beside[key][1] > beside[key][0] * (1 + _AGREE)
+                            >= maturities[key] + beside[key][1] for beside in besides)
+
     def holds(key: Optional[Tuple[str, str]], paper: float) -> bool:
-        return key is not None and paper > 0 and (holder(key) or 0) >= paper * (1 - _PAPER_ROUNDING)
+        if key is None or paper <= 0:
+            return False
+        if key not in current and key not in borrowings:
+            return in_maturities(key, paper)
+        return (holder(key) or 0) >= paper * (1 - _PAPER_ROUNDING)
 
     def latest(end: str, forms: Set[str]) -> Optional[Tuple[str, str]]:
         # the latest-filed DebtCurrent on *end* among *forms*, combinations too, else their latest ShortTermBorrowings
@@ -1042,7 +1060,8 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
     stated: List[Dict[str, Any]] = []
     if view != _VINTAGE_VIEW:
         forms = _ANNUAL_FORMS if view == _ANNUAL_VIEW else _QUARTERLY_FORMS
-        held = {key for key, paper in papers.items() if holds(latest(key[1], forms), paper)}
+        held = {key for key, paper in papers.items() if holds(latest(key[1], forms), paper) or (latest(
+            key[1], forms) is None and key not in current and key not in borrowings and in_maturities(key, paper))}
     else:
         # each annual report in filing order, on each date it shows a paper or a short-term figure
         shows = {key for tag in short_term for key in _by_filing(us_gaap, tag)}
@@ -1092,8 +1111,8 @@ _BORROWING_PARTS = ("CommercialPaper", "OtherShortTermBorrowings", "ShortTermBan
 #: Long-term debt reads it as a total of LongTermDebt's kind, less its current part (BUG-331).
 _OWN_TOTAL, _OWN_DEBT_AND_LEASES = "DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"
 #: Borrowings at most this much above the maturities are the maturities and a little more (IBM's FY2024 $5.089B
-#: beside $5.059B; the same figure tagged twice, APTV's); separate lines that happen to agree stay as filed (ATO's
-#: FY2018 $576M and $575M).
+#: beside $5.059B; the same figure tagged twice, APTV's), unless the current liabilities add up with the two apart
+#: (ATO's FY2018 $576M and $575M; ``_current_liabilities_identity``, BUG-413).
 _HOLD_MARGIN = 0.01
 #: The current liabilities a balance sheet shows as lines apart from its debt, which the current-liabilities bound
 #: reads beside the borrowings and the maturities: trade payables (the larger of these), accrued compensation and
@@ -1103,6 +1122,11 @@ _TRADE_PAYABLES = ("AccountsPayableCurrent", "AccountsPayableTradeCurrent")
 _INCOME_TAXES = ("TaxesPayableCurrent", "AccruedIncomeTaxesCurrent")
 _EMPLOYEE_ACCRUALS = "EmployeeRelatedLiabilitiesCurrent"
 _PAYABLES_AND_ACCRUALS = "AccountsPayableAndAccruedLiabilitiesCurrent"
+#: The other accrued liabilities, a line beside the trade payables where the lines stay within the current liabilities
+#: with the maturities: CAH's FY2017 $1.988B, beside $17.906B of payables and the $1.327B line of current maturities
+#: and other borrowings that holds its $855M of paper (BUG-414). Over the cached filings beside a DebtCurrent they
+#: overflow the current liabilities with the trade payables on 20 of 2,467 dates (EL's).
+_OTHER_ACCRUALS = "OtherAccruedLiabilitiesCurrent"
 #: How far borrowings can fall short of the maturities they hold: a line rounded to a tenth of a million (BE's $1.4M
 #: of borrowings beside its $1.424M of maturities, 1.7% less).
 _MATURITIES_ROUNDING = 0.02
@@ -1116,20 +1140,36 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     from different filings (EXC's FY2023 10-K tags the total, its FY2024 10-K the borrowings and maturities; its 10-Qs'
     comparative LongTermDebtNoncurrent the annual record never reads; ADBE's 10-Q totals no annual record reads at all).
     A vintage reads its own filing alone, so no year end is kept there: XEL's FY2024 10-K's vintage read $29.114B as
-    known then and $28.011B once its FY2025 10-K had tagged the year end's noncurrent line as LongTermDebt (BUG-267)."""
+    known then and $28.011B once its FY2025 10-K had tagged the year end's noncurrent line as LongTermDebt (BUG-267).
+    A filing whose LongTermDebt on a date is, to the rounding, the noncurrent figure an earlier filing tags there beside
+    maturities above zero, nearer it than it and the maturities (DG's FY2020 10-K's $2.912B total is its FY2019 10-K's
+    $2.911B and $0.555M of maturities), tags its noncurrent line so, and none of its LongTermDebt is a total: XEL's
+    FY2025 10-K (2024's $27.316B, its FY2024 10-K's LongTermDebtAndCapitalLeaseObligations; FY2025's $31.832B beside
+    $1.550B of borrowings and $501M of maturities; BUG-413)."""
     ltdnc = _by_filing(us_gaap, "LongTermDebtNoncurrent")
     annual_ltdnc = {e["end"] for e in us_gaap.get("LongTermDebtNoncurrent", {}).get("units", {}).get("USD", [])
                     if e.get("end") and not e.get("start") and e.get("form") in _ANNUAL_FORMS}
     noncurrent = _noncurrent_debt(us_gaap)
+    totals = [e for e in us_gaap.get(_DEBT_TOTAL, {}).get("units", {}).get("USD", []) if e.get("accn") and e.get(
+        "end") and not e.get("start") and isinstance(e.get("val"), (int, float))]
+    # the filings whose LongTermDebt is the noncurrent line an earlier filing tags beside its maturities (BUG-413)
+    maturities, filed = _maturities(us_gaap), {}
+    lines: Dict[str, List[Tuple[str, float, float]]] = defaultdict(list)
+    for tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT + (_DEBT_TOTAL,):
+        for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            filed[e.get("accn")] = e.get("filed") or ""
+            if tag != _DEBT_TOTAL and maturities.get((e.get("accn"), e.get("end")), 0) > 0 and not e.get("start"):
+                lines[e.get("end")].append((e.get("filed") or "", e.get("val"), maturities[(e["accn"], e["end"])]))
+    noncurrent_lines = {e["accn"] for e in totals if any(
+        on < filed[e["accn"]] and isinstance(v, (int, float)) and abs(v - e["val"]) <= _SUMS_TO * abs(e["val"])
+        and abs(v - e["val"]) < abs(v + m - e["val"]) for on, v, m in lines.get(e["end"], []))}
     keys: Set[Tuple[str, str]] = set()
     dates: Set[str] = set()
-    for e in us_gaap.get(_DEBT_TOTAL, {}).get("units", {}).get("USD", []):
-        if not e.get("accn") or not e.get("end") or e.get("start") or not isinstance(e.get("val"), (int, float)):
-            continue
+    for e in totals:
         key, form = (e["accn"], e["end"]), e.get("form") or ""
         if form not in _QUARTERLY_FORMS and form not in _ANNUAL_FORMS:
             continue  # (an 8-K's figures are no record's)
-        if key in ltdnc or (key in noncurrent and _agree(e["val"], noncurrent[key])):
+        if key in ltdnc or (key in noncurrent and _agree(e["val"], noncurrent[key])) or e["accn"] in noncurrent_lines:
             continue
         keys.add(key)
         if form in _ANNUAL_FORMS and e["end"] not in annual_ltdnc:
@@ -1139,15 +1179,17 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     return keys, dates
 
 
-def _beside_current_debt(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], Tuple[float, float]]:
+def _beside_current_debt(us_gaap: Dict[str, Any], others: Tuple[str, ...] = ()) -> Dict[
+        Tuple[str, str], Tuple[float, float]]:
     """``{(accn, end): (its LiabilitiesCurrent, the least its other lines come to)}`` on each filing date that tags its
     current liabilities: its trade payables, accrued compensation and income taxes, else its payables with accruals
     and income taxes, or those payables alone (``_TRADE_PAYABLES``). Lines of the balance sheet apart from its debt:
     over the cached filings they never exceed the current liabilities on any of the 52,124 dates that tag them, nor
     beside a DebtCurrent on the 11,520 such dates but CVX's and CSCO's 18 (a DebtCurrent before a refinancing,
-    BUG-142's, and a mis-tag). Lines above the current liabilities are no part of them (a tagging error)."""
+    BUG-142's, and a mis-tag). Lines above the current liabilities are no part of them (a tagging error). *others*
+    are lines too beside the trade payables (``_OTHER_ACCRUALS``)."""
     figures = {tag: _by_filing(us_gaap, tag)
-               for tag in _TRADE_PAYABLES + _INCOME_TAXES + (_EMPLOYEE_ACCRUALS, _PAYABLES_AND_ACCRUALS)}
+               for tag in _TRADE_PAYABLES + _INCOME_TAXES + (_EMPLOYEE_ACCRUALS, _PAYABLES_AND_ACCRUALS) + others}
 
     def line(tag: str, key: Tuple[str, str]) -> float:
         return max(figures[tag].get(key, 0.0), 0.0)
@@ -1155,10 +1197,58 @@ def _beside_current_debt(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], Tuple
     out: Dict[Tuple[str, str], Tuple[float, float]] = {}
     for key, current in _by_filing(us_gaap, "LiabilitiesCurrent").items():
         trade, taxes = max(line(t, key) for t in _TRADE_PAYABLES), max(line(t, key) for t in _INCOME_TAXES)
-        lines = max(trade + line(_EMPLOYEE_ACCRUALS, key) + taxes if trade
+        lines = max(trade + line(_EMPLOYEE_ACCRUALS, key) + taxes + sum(line(t, key) for t in others) if trade
                     else line(_PAYABLES_AND_ACCRUALS, key) + taxes, line(_PAYABLES_AND_ACCRUALS, key))
         if current > 0:
             out[key] = (current, lines if lines <= current else 0.0)
+    return out
+
+
+#: The other current liabilities the identity tries beside the payables with accruals: none, or one line of these
+#: (``_current_liabilities_identity``).
+_IDENTITY_LINES: Tuple[Tuple[str, ...], ...] = ((), _INCOME_TAXES, ("ContractWithCustomerLiabilityCurrent",),
+                                                ("OtherLiabilitiesCurrent",))
+#: The current debt issuance costs, which a filer's borrowings line can show its maturities net of (YUM's).
+_ISSUANCE_COSTS = "DeferredFinanceCostsCurrentNet"
+
+
+def _current_liabilities_identity(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], bool]:
+    """``{(accn, end): whether the borrowings hold the maturities}`` where the filing's current liabilities add up, to
+    the dollar and in every balance-sheet column it shows, to its payables with accruals, at most one other line of
+    ``_IDENTITY_LINES`` tagged in each column, and its borrowings alone (they hold the maturities) or with its current
+    maturities (lines apart), one of the two. AMAT's FY2024 10-K: $8.468B = $4.820B + $2.849B of contract liabilities +
+    its $799M of short-term debt, which hold the $700M of maturities, and FY2023's $7.372B the same way; PEP's FY2010
+    10-K: $15.892B = $10.923B + $71M of income taxes + $4.898B of borrowings, and FY2009's (BUG-412). ATO's FY2018
+    10-K: $1.915B = $217M + $547M of other current liabilities + $576M of short-term debt + $575M of maturities, and
+    FY2017's: lines apart, though within ``_HOLD_MARGIN`` of each other (BUG-413). Two columns that add up by chance
+    under one set of lines are as unlikely as a filing's own total debt is unlikely to be wrong."""
+    current_liabilities = _by_filing(us_gaap, "LiabilitiesCurrent")
+    payables = _by_filing(us_gaap, _PAYABLES_AND_ACCRUALS)
+    borrowings = _by_filing(us_gaap, "ShortTermBorrowings")
+    mats = [_by_filing(us_gaap, tag) for tag in _MATURITIES]
+    others = {tag: _by_filing(us_gaap, tag) for lines in _IDENTITY_LINES for tag in lines}
+    columns: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+    for key in current_liabilities.keys() & payables.keys():
+        columns[key[0]].append(key)
+
+    def maturities(key: Tuple[str, str]) -> float:
+        return max(m.get(key, 0.0) for m in mats)
+
+    def foots(column: Tuple[str, str], lines: Tuple[str, ...], held: bool) -> bool:
+        other = max((others[tag].get(column, 0.0) for tag in lines), default=0.0)
+        debt = borrowings.get(column, 0.0) + (0.0 if held else maturities(column))
+        return abs(current_liabilities[column] - payables[column] - other - debt) < 0.5
+
+    out: Dict[Tuple[str, str], bool] = {}
+    for key in borrowings:
+        shown = columns.get(key[0], [])
+        if maturities(key) <= 0 or key not in shown or len(shown) < 2:
+            continue
+        verdicts = {held for lines in _IDENTITY_LINES if all(any(c in others[t] for t in lines) or not lines
+                                                             for c in shown)
+                    for held in (True, False) if all(foots(c, lines, held) for c in shown)}
+        if len(verdicts) == 1:
+            out[key] = verdicts.pop()
     return out
 
 
@@ -1173,7 +1263,13 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
     LongTermDebtCurrent). Every figure is read as filed: BUG-143 sets aside IBM's paper inside its borrowings.
 
     Not where the borrowings hold the maturities: the filer's own total debt is the noncurrent figure and the borrowings
-    alone (GL's); the current liabilities can't hold both lines beside the filing's other ones
+    alone (GL's); the current liabilities add up, in every column, with the borrowings alone
+    (``_current_liabilities_identity``: AMAT's FY2024, PEP's FY2010 10-K; with both lines, apart: ATO's FY2018);
+    the filing's LongTermDebt is its noncurrent figure and the borrowings above zero, to the rounding, nearer than with
+    the maturities or both (not OKE's 10-Q for 2014-06-30, a rounded $7.2B beside $0 of borrowings; GEHC's FY2025
+    $10.003B = $9.495B + $508M, beside $502M of maturities; BUG-412); the borrowings are the maturities less the current
+    issuance costs the filing tags (YUM's 2016-09-03 $48M = $55M - $7M); the current liabilities can't hold both lines
+    beside the filing's other ones
     (``_beside_current_debt``: COO's FY2016, PEP's and YUM's quarters, BUG-267), where they hold the borrowings beside
     them: other lines the borrowings alone overflow overlap (a payables line tagged AccountsPayableCurrent with its
     note's compensation and taxes inside it), and tell nothing (BUG-286); the borrowings are the maturities and
@@ -1209,6 +1305,9 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
     noncurrent = _noncurrent_debt(as_filed, ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT)
     beside = _beside_current_debt(as_filed)
     borrowings = _by_filing(as_filed, "ShortTermBorrowings")
+    long_term = _by_filing(as_filed, _DEBT_TOTAL)
+    issuance_costs = _by_filing(as_filed, _ISSUANCE_COSTS)
+    identity = _current_liabilities_identity(as_filed)
 
     def maturities(key: Tuple[str, str]) -> float:
         return max(m.get(key, 0.0) for m in mats)
@@ -1227,6 +1326,14 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
                 alone, both = abs(total - noncurrent[key] - b), abs(total - noncurrent[key] - b - m)
                 if min(alone, both) <= _AGREE * abs(total) and (both < alone or not both_only):
                     return alone < both
+        if key in identity:  # the current liabilities add up with the borrowings alone, or with the maturities
+            return identity[key]
+        if b > 0 and key in noncurrent and key in long_term:  # the long-term debt, its current part the borrowings
+            alone, beside_m, both = (abs(long_term[key] - noncurrent[key] - x) for x in (b, m, b + m))
+            if alone <= _SUMS_TO * abs(long_term[key]) and alone < min(beside_m, both):
+                return True
+        if issuance_costs.get(key, 0) > 0 and b + issuance_costs[key] == m:
+            return True  # the maturities less their issuance costs (BUG-412)
         if key in beside and b + m + beside[key][1] > beside[key][0] * (1 + _AGREE) >= b + beside[key][1]:
             return True  # the current liabilities can't hold both lines beside the filing's other ones, but hold one
         if parts[key] > 0 and _agree(b, parts[key]):
