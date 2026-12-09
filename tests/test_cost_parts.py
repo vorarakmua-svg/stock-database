@@ -188,6 +188,73 @@ def test_a_first_quarter_a_10k_repeats_is_on_the_basis_of_the_half_year():
     assert quarters["2014-06-30"]["cost_of_revenue"] == pytest.approx(703.0e6)  # 1,424M less 721M
 
 
+# RTX's 2009 in $M (BUG-438): its 10-Q of 2010-04-26 proves Q1 2009's 6,756 + 2,351 (goods 10,150 and services 2,099
+# revenue make its 12,249); its 10-Q of 2010-07-26 gives the half year's 13,867 + 4,841 beside Revenues of 25,445 with
+# its other income, which its revenue parts (20,000 + 4,390) don't make, and no filing proves the half year itself.
+_RTX_Q1, _RTX_H1 = ("2009-01-01", "2009-03-31"), ("2009-01-01", "2009-06-30")
+_RTX_Q1_10Q = {"Revenues": 12249.0e6, "SalesRevenueGoodsNet": 10150.0e6, "SalesRevenueServicesNet": 2099.0e6,
+               "CostOfGoodsSold": 6756.0e6, "CostOfServices": 2351.0e6}
+_RTX_H1_10Q = {"Revenues": 25445.0e6, "SalesRevenueGoodsNet": 20000.0e6, "SalesRevenueServicesNet": 4390.0e6,
+               "CostOfGoodsSold": 13867.0e6, "CostOfServices": 4841.0e6}
+
+
+def _costs(facts, accn):
+    return [e["val"] for e in _cost_parts_summed(facts["facts"]["us-gaap"])["CostOfGoodsSold"]["units"]["USD"]
+            if e["accn"] == accn]
+
+
+def test_a_year_to_date_period_no_filing_proves_reads_the_sum_a_rung_of_its_year_proved():
+    facts = _facts(("2010-04-26", "10-Q", _RTX_Q1, _RTX_Q1_10Q), ("2010-07-26", "10-Q", _RTX_H1, _RTX_H1_10Q))
+    assert _costs(facts, "2010-07-26") == [pytest.approx(18708.0e6)]  # not the goods cost alone, 13,867
+    quarters = XBRLParser().extract_quarterly_financials(facts)
+    assert quarters["2009-06-30"]["cost_of_revenue"] == pytest.approx(9601.0e6)  # 18,708 less 9,107, one basis
+
+
+def test_a_proof_of_its_year_filed_after_it_counts_for_nothing():
+    # the half year filed first, the first quarter's proof after it: the half year's own day knew no proof
+    facts = _facts(("2010-07-26", "10-Q", _RTX_H1, _RTX_H1_10Q), ("2010-10-25", "10-Q", _RTX_Q1, _RTX_Q1_10Q))
+    assert _costs(facts, "2010-07-26") == [13867.0e6]
+
+
+def test_a_proof_of_another_year_counts_for_nothing():
+    facts = _facts(("2010-04-26", "10-Q", ("2010-01-01", "2010-03-31"), _RTX_Q1_10Q),
+                   ("2010-07-26", "10-Q", _RTX_H1, _RTX_H1_10Q))
+    assert _costs(facts, "2010-07-26") == [13867.0e6]
+
+
+def test_a_period_proved_with_another_sum_is_read_as_filed_whatever_its_year_proved():
+    # the half year's own proof, of another sum, decides (BUG-432), not the first quarter's
+    h1_proved = {"Revenues": 24000.0e6, "SalesRevenueGoodsNet": 20000.0e6, "SalesRevenueServicesNet": 4000.0e6,
+                 "CostOfGoodsSold": 12000.0e6, "CostOfServices": 4000.0e6}
+    facts = _facts(("2010-04-26", "10-Q", _RTX_Q1, _RTX_Q1_10Q), ("2010-05-01", "10-Q", _RTX_H1, h1_proved),
+                   ("2010-07-26", "10-Q", _RTX_H1, _RTX_H1_10Q))
+    assert _costs(facts, "2010-07-26") == [13867.0e6]
+    # a proof of the same period filed the same day decides too
+    same_day = _facts(("2010-04-26", "10-Q", _RTX_Q1, _RTX_Q1_10Q), ("2010-07-26", "10-Q", _RTX_H1, h1_proved),
+                      ("2010-07-26", "10-Q", _RTX_H1, _RTX_H1_10Q))
+    for body in same_day["facts"]["us-gaap"].values():  # two filings of one day: the second without the proof
+        units = body["units"]["USD"]
+        units[-1] = {**units[-1], "accn": "0000000000-10-000002"}
+    assert _costs(same_day, "0000000000-10-000002") == [13867.0e6]
+
+
+def test_parts_of_zero_prove_nothing():
+    # BKR's 10-Q of 2017-07-28 tags the half year's parts and revenue as 0 (0 + 0 makes 0); its 10-Q of 2018-07-30
+    # gives the half year's 3,790 + 1,064 with no revenue parts; its 10-Q of 2018-04-27 proved Q1 2017's 1,846 + 532
+    q1, h1 = ("2017-01-01", "2017-03-31"), ("2017-01-01", "2017-06-30")
+    zeros = {"Revenues": 0.0, "SalesRevenueGoodsNet": 0.0, "SalesRevenueServicesNet": 0.0,
+             "CostOfGoodsSold": 0.0, "CostOfServices": 0.0}
+    q1_proved = {"Revenues": 3064.0e6, "SalesRevenueGoodsNet": 2000.0e6, "SalesRevenueServicesNet": 1064.0e6,
+                 "CostOfGoodsSold": 1846.0e6, "CostOfServices": 532.0e6}
+    later = {"Revenues": 6079.0e6, "CostOfGoodsSold": 3790.0e6, "CostOfServices": 1064.0e6}
+    facts = _facts(("2017-07-28", "10-Q", h1, zeros), ("2018-04-27", "10-Q", q1, q1_proved),
+                   ("2018-07-30", "10-Q", h1, later))
+    assert _costs(facts, "2018-07-30") == [pytest.approx(4854.0e6)]
+    # with no other proof of its year the zeros leave it as filed
+    assert _costs(_facts(("2017-07-28", "10-Q", h1, zeros), ("2018-07-30", "10-Q", h1, later)), "2018-07-30") == \
+        [3790.0e6]
+
+
 def test_the_quarters_and_each_filings_view_read_the_sum():
     nine = {"SalesRevenueNet": 3000.0e6, "SalesRevenueGoodsNet": 900.0e6, "SalesRevenueServicesNet": 2100.0e6,
             "CostOfGoodsSold": 100.0e6, "CostOfServices": 400.0e6}

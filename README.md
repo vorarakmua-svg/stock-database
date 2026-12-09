@@ -2324,7 +2324,7 @@ never alter data):
 |---|---|---|---|
 | Magnitude outlier | a recurring USD field that spikes then reverts — a one-off filing/tag error (persistent M&A step-changes, and event-driven flows like debt issuance, buybacks, M&A, and impairments, are not flagged, nor a short-term debt spike no larger than the long-term debt of the year before, the year or the year after: maturities coming due, BUG-269) | spike ≥ 100× both adjacent years | −25 |
 | Cash-flow consistency | the cash-flow statement's reported net change != its own sections + FX effect (a continuing-only statement reconciles once the separately-reported `cash_from_discontinued_operations` line is added) | residual > 1% both bases | −10 |
-| Quarterly-sum | discrete quarters that don't sum to the annual figure; event-driven flows (debt issuance/repayment, buybacks, M&A, impairments/restructuring) are excluded, as for the magnitude-outlier check | per-field > 1% | −10 |
+| Quarterly-sum | discrete quarters that sum neither to the annual figure nor to the year as any filing stated it (a restated year's quarters sum to the year as it stood then, BUG-430); event-driven flows (debt issuance/repayment, buybacks, M&A, impairments/restructuring) are excluded, as for the magnitude-outlier check | per-field > 1% | −10 |
 | Ratio bounds | a computed metric outside its plausible range (e.g. >100% gross margin); roe/roic are not flagged when the equity base is negligible or negative (a buyback-depleted denominator makes the ratio meaningless, not wrong) | impossibility bounds | −3 |
 | Dividend completeness | Yahoo's dividend history missing payments that SEC filings declare: a gap in the payment schedule that begins near the fiscal year (the schedule ends on the collection's day, the valuation's snapshot day when it reruns the check, so a missing payment with none after it is a gap from the last one; BUG-025), and Yahoo's payments for that year well short of the SEC-declared dividends per share, or of the year before's when the year's 10-K gives none and Yahoo shows a payment in it (a December declaration paid in January, a suspension SEC confirms, a first dividend paid after the year ends, and years before a split are not flagged); the valuation reruns it on the stored payments, and DDM is N/A where it flags payments DDM reads | interval > 1.7× the usual one (the median of the 8 intervals before it: a schedule changes, BUG-025) and payments < 80% of declared | −10 |
 
@@ -2411,6 +2411,15 @@ numbers SEC filings report:
   only Q4's are derived. An own count makes a quarter only one quarter on from its ladder's
   last rung, else fills one the filings hold: a 10-K re-dating a first quarter six days after
   its 10-Q's (Analog Devices' 2011-02-04) makes none (BUG-096). Derived values are tagged in `_source_tags`.
+- **A fourth quarter on one vintage.** Each rung is its latest filing's figure, so a year a later 10-K restated, less
+  nine months last filed before that, put a fourth quarter on two bases (HP's FY2014 revenue restated after its
+  separation, $56.65B, less $83.05B as first filed: Q4 -$26.4B; BUG-430). Where the year or the nine months was last
+  filed after the other, it is read as the filings gave it on the other's last filing day (the last figure before it,
+  or the first after where the other's figure had changed since: GE's nine months of 2014 recast for GE Capital go
+  with the year recast after them); the annual record keeps the restated year, so a restated year's four quarters
+  add up to the year as it stood then, which the data-quality score's quarterly-sum check accepts. Only the fourth
+  quarter: the first three difference their rungs as last filed. Not per-share figures or counts (their own split and scale rules), nor D&A (its rungs read as the year's latest
+  10-K reads its line, its years on two bases spread).
 - **One split basis per year.** A stock split restates only the filings made after it,
   so a year's figures can come from both sides of one. Each quarter's per-share figures
   and share counts are put on the basis of its year's annual figures, as
@@ -2799,12 +2808,15 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   quarterly note, a later report's comparative column) or whose revenue holds other lines reads the sum where a
   filing of that day or before proved the same period's two lines and the sums agree, so a period reads one basis
   in every filing: Fiserv's second quarters were the summed half-year less a goods-only first quarter its 10-Ks
-  repeated (cost 99% of revenue in Q2 2014; BUG-432). A summed figure's source tag is `derived:cost_parts_summed`
+  repeated (cost 99% of revenue in Q2 2014; BUG-432). A period no filing of that day or before proved reads the sum
+  where one proved another period of its year (the same start: a rung of its ladder), so RTX's half-year and nine
+  months of 2009 and Baker Hughes' half-years of 2017-18 go with their proven first quarters (BUG-438); parts of zero
+  prove nothing. A summed figure's source tag is `derived:cost_parts_summed`
   (not `CostOfGoodsSold`), in the annual record, each filing's view and the quarters (a year's first quarter read
   from its own summed 3-month figure, Verizon's Q1 2018; BUG-440), and the coverage report counts it derived
   (BUG-435). With no such proof (Deere's finance income, GE's and T-Mobile's
   other revenues in most of their filings) the cost of goods is still read alone, and a quarter whose year-to-date
-  periods aren't proven alike (RTX Q4 2008, Baker Hughes Q2 2018) can still difference two bases.
+  periods aren't proven alike (RTX Q4 2008: no period of 2008 proven before 2011) can still difference two bases.
 - **Nothing is silently dropped.** Any *material* fact under a tag not yet in the registry
   (a new taxonomy element or an unanticipated tag) is captured in the **`unmapped_facts`**
   table (the tag stored as a row value) — so the data is preserved and visible even before

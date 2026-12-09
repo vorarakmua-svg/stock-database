@@ -594,7 +594,8 @@ class StockDataFetcher:
             # no_financials finding net out to 75.
             report.findings.extend(check_field_outliers(annual, scored))
             report.findings.extend(check_cashflow_reconciliation(annual, scored))
-            report.findings.extend(check_quarterly_sums(annual, quarterly, scored))
+            report.findings.extend(check_quarterly_sums(annual, quarterly, scored,
+                                                        stock.financials_annual_vintages or {}))
             report.findings.extend(check_ratio_bounds(historical, annual, scored))
             report.findings.extend(check_dividend_completeness(
                 annual, (stock.dividend_history or {}).get("dividend_payments") or [],

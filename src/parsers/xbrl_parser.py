@@ -426,7 +426,11 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     parts beside a revenue figure: a 10-K's quarterly note, a later report's comparative column) are summed where a
     filing of that day or before proves the same period's two lines, and their sum is that filing's (BUG-432: FISV's
     10-Ks repeat each first quarter's costs without the proof, and its second quarters were the summed half-year less a
-    goods-only first quarter; NOC's 10-Qs of 2012 split 2011's same sum anew between the two); else they stay as filed.
+    goods-only first quarter; NOC's 10-Qs of 2012 split 2011's same sum anew between the two). A period no filing of
+    that day or before proved is summed where one proved another period of its year, a rung of its ladder (the same
+    start): RTX's 10-Qs of 2010 give the half year and nine months of 2009 beside revenue with other income, its 10-Q
+    of 2010-04-26 proved the first quarter, and its second quarter differenced a goods-only half year less a summed
+    first quarter (BUG-438). Parts of zero prove nothing (BKR's 10-Q of 2017-07-28). Else they stay as filed.
     No filing reads a later filing's evidence, so each view reads each filing's figure as of its day."""
     filed: Dict[Tuple[Any, Any, Any], str] = {}
 
@@ -460,9 +464,14 @@ def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
             proofs[key[1:]].append((filed[key], total))
         else:
             unjudged.append(key)
+    years: Dict[Any, List[str]] = defaultdict(list)  # the days a filing proved a period of a year (its start)
+    for (start, _end), proved in proofs.items():
+        years[start].extend(day for day, total in proved if total)
     for key in unjudged:
         total = goods[key][0] + services[key][0]
-        if any(day <= filed[key] and _agree(total, proven) for day, proven in proofs.get(key[1:], ())):
+        same = [proven for day, proven in proofs.get(key[1:], ()) if day <= filed[key] and proven]
+        if any(_agree(total, proven) for proven in same) or (
+                not same and any(day <= filed[key] for day in years.get(key[1], ()))):
             sums[key] = total
     if not sums:
         return us_gaap
@@ -2557,6 +2566,65 @@ def _filed_ahead(entry: Dict[str, Any]) -> bool:
     return bool(filed and end and filed < end)
 
 
+def _read_by(history: List[Tuple[int, str, Any]], day: str) -> Optional[Tuple[int, str, Any]]:
+    """A rung's figure as the filings by *day* give it, ``(rank, filed, value)``: the ladder's own choice, the
+    highest-ranked tag, then the latest filing, among the facts (*history*: ``(rank, filed, value)`` in the ladder's
+    order) filed then; None where none was, or where that tag's filings of that day give two figures (PPG's 10-Q of
+    2018-06-28 tags its first quarter's revenue for the year beside its 10-K/A's figure)."""
+    best: Optional[Tuple[int, str, Any]] = None
+    for rank, filed, val in history:
+        if filed <= day and (best is None or rank < best[0] or (rank == best[0] and filed >= best[1])):
+            best = (rank, filed, val)
+    if best is None or any(rank == best[0] and filed == best[1] and val != best[2] for rank, filed, val in history):
+        return None
+    return best
+
+
+def _on_one_vintage(history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]],
+                    chosen: Dict[Tuple[str, str], Tuple[int, str, Any]],
+                    earlier: Tuple[str, str], later: Tuple[str, str]) -> Optional[Tuple[Tuple[str, str], float]]:
+    """The figure that puts a year and its nine months (*earlier*, *later*: ``(start, end)``) on one vintage
+    (BUG-430): ``(the rung, its figure)`` where the rung last filed after the other reads otherwise as of that one's
+    last filing day *T*, else None. A year's figure restated in a later 10-K, less the nine months as first filed, made
+    a fourth quarter on two bases (HPQ's FY2014 revenue, $56.65B after its separation, less $83.05B: -$26.4B; CBRE's
+    FY2016, $17.37B after ASC 606, less $9.25B). The rung is read as the ladder would read it from the filings by *T*
+    where one of its filings is of that day; else as the last before *T* or the first after: the same where they
+    agree (no restatement between), else the one on the other's side of the restatement: the first after where the
+    other's figure changed since the last before (GE's nine months of 2014 recast on 2015-11-02 for GE Capital, beside
+    FY2014 recast on 2016-02-26), the last before where it didn't (INTU's nine months of FY2011, $494M in 2011 and
+    2012, beside FY2011's $654M of 2011, $638M of 2012 and $481M of 2013). The first after, too, where the last
+    before was a slip between two figures that agree (a quarter's figure under the period's dates, as NVDA's 10-K
+    of 2018 tags its half year). None where the figure read isn't under the other rung's tag (RSG's FY2017 net revenue
+    beside nine months of gross revenue), is zero (filed as 0 and then restated) or is one day's two figures, or where
+    the other rung wasn't filed by the last before (its side unknown: first tagged after the restatement). Every
+    figure read was filed by the rung's own latest filing, so no view reads a later filing."""
+    (_, day_a, value_a), (_, day_b, value_b) = chosen[earlier], chosen[later]
+    if day_a == day_b or not isinstance(value_a, (int, float)) or not isinstance(value_b, (int, float)) \
+            or not history.get(earlier) or not history.get(later):
+        return None
+    other, rung = (earlier, later) if day_a < day_b else (later, earlier)
+    day, filings = chosen[other][1], history[rung]
+    read = _read_by(filings, day)
+    if not any(filed == day for _, filed, _ in filings):  # else that day's filings give both
+        after = _read_by(filings, min(filed for _, filed, _ in filings if filed > day))
+        if read is None or after is None or not isinstance(read[2], (int, float)) \
+                or not isinstance(after[2], (int, float)) or _agree(read[2], after[2]):
+            read = after
+        elif any(filed < read[1] and isinstance(val, (int, float)) and _agree(val, after[2])
+                 for _, filed, val in filings):
+            read = after  # the figure then was a slip
+        else:  # a restatement between: the side of it the other rung's figure is on
+            other_then = _read_by(history[other], read[1])
+            if other_then is None or not isinstance(other_then[2], (int, float)):
+                return None  # the other rung wasn't filed by then: its side is unknown
+            if not _agree(other_then[2], chosen[other][2]):
+                read = after
+    if read is None or read[0] != chosen[other][0] or not isinstance(read[2], (int, float)) or not read[2] \
+            or _agree(read[2], chosen[rung][2]):
+        return None
+    return rung, float(read[2])
+
+
 def _same_period(end: Optional[str], year_end: Optional[str]) -> bool:
     """Whether a figure ending *end* is of the period ending *year_end* (``_SAME_PERIOD_DAYS``); a missing date
     decides nothing."""
@@ -3414,7 +3482,9 @@ class XBRLParser:
         on two bases (*as_filed*, ``_da_bases``) has its quarters on the 10-K's, each naming the
         10-K that supplies the spread (*year_filings*) in its ``_source_filings`` (BUG-395), and
         the year after one so spread, with no 10-K yet, carries its difference
-        (``_da_carried``) (BUG-275).
+        (``_da_carried``) (BUG-275). A fourth quarter whose year and nine months were last filed in two vintages
+        (a year a later 10-K restated beside nine months filed before it) is differenced on one
+        (``_on_one_vintage``, BUG-430); the first three quarters difference their rungs as last filed.
         """
         oracle_rungs: Dict[str, Dict[Tuple[str, str], Any]] = {}  # net income's and EPS's, for the counts' scale
         # the years a 10-K closes, in any field (BUG-146): a 10-Q's span of a year is one only where a 10-K reports it
@@ -3429,6 +3499,8 @@ class XBRLParser:
             chosen: Dict[Tuple[str, str], Tuple[int, str, Any]] = {}
             picked: Dict[Tuple[str, str], Tuple[Dict[str, Any], str]] = {}  # each figure's fact and tag
             closed: Set[Tuple[str, str]] = set()  # the spans a 10-K reports: periods that are over
+            # every figure of each span the ladder could read, (rank, filed, value) in its order (BUG-430)
+            history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]] = defaultdict(list)
             for priority, tag in enumerate(field.tags):
                 for entry in us_gaap.get(tag, {}).get("units", {}).get(field.xbrl_unit, []):
                     if entry.get("form", "") not in _QUARTERLY_FORMS:
@@ -3450,6 +3522,7 @@ class XBRLParser:
                     key = (start, end)
                     if entry.get("form", "").startswith("10-K"):
                         closed.add(key)
+                    history[key].append((rank, filed, entry.get("val")))
                     cur = chosen.get(key)
                     if cur is not None and not (
                         rank < cur[0] or (rank == cur[0] and filed >= cur[1])
@@ -3595,6 +3668,21 @@ class XBRLParser:
                     elif isinstance(val, (int, float)) and inc_span is not None \
                             and _QUARTER_MIN_DAYS <= inc_span <= _QUARTER_MAX_DAYS:
                         prev = prev_val if isinstance(prev_val, (int, float)) else 0.0
+                        # only the fourth quarter, the year less the nine months: the first three difference their
+                        # rungs as last filed. Not D&A: its rungs are read as the year's latest 10-K reads the line
+                        # (BUG-338), and its years on two bases are spread (BUG-275)
+                        paired = None if (prev_end == start or field.xbrl_unit in _SPLIT_UNITS
+                                          or field.key == "depreciation_amortization"
+                                          or (self._span(start, end) or 0) < _FULL_YEAR_MIN_DAYS) \
+                            else _on_one_vintage(history, chosen, (start, prev_end), (start, end))
+                        if paired is not None:  # the year and the nine months on one vintage (BUG-430)
+                            to, since = (paired[1], prev) if paired[0] == (start, end) else (val, paired[1])
+                            size = abs if field.sign == SIGN_ABS else (lambda x: x)
+                            # never where it would take a quarter below zero the latest figures keep at or above it:
+                            # the figure as then was the error a later filing corrected (HAS's FY2016 revenue $2.19B
+                            # beside nine months of $3.4B)
+                            if not size(to) - size(since) < 0 <= size(val) - size(prev):
+                                val, prev = to, since
                         if shares:
                             ytd_days, prev_days = self._span(start, end) or 0, self._span(start, prev_end) or 0
                             discrete = (val * ytd_days - prev * prev_days) / inc_span

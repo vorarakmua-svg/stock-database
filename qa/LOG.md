@@ -4447,3 +4447,13 @@ Result: BUG-152 VERIFIED (re-collection); BUG-153 WONTFIX; BUG-184 P2, option (b
 Gates: README only; doc tests 2 passed in 0.27s
 Commit: (this commit) docs: old splits and un-re-collected spin-offs on the charts (BUG-152, BUG-153); BUG-184 raised to P2
 Since review 48: 2 units (docs only here).
+
+## Iteration 303: 2026-12-10: fix (BUG-430 Q4 on one vintage, Q4-only; BUG-438)
+Picked: the bug430 worker (user's decision to build and measure the Q4-only variant).
+Did: a fourth quarter pairs the year with the same vintage's nine months; year-to-date cost summed where proven; the sum check accepts any view of the year.
+- RED: 20 failed on HEAD's src; GREEN. Mutants 34/34. Look-ahead 5 pre-existing cells.
+- Moves: 0 medians/verdicts; 8 labels (CCI, DOC, EXC, GE, MMM, NWSA, SRE, TT); quality score 5 drop, 5 rise. Q4-only chosen on the user's standing OK (full: 94 drops).
+Result: BUG-430, BUG-438 VERIFIED; filed BUG-448 (Q2/Q3 residual).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5274 passed, 2 skipped
+Commit: (this commit) fix(parser): a fourth quarter differences one vintage's year and nine months (BUG-430, BUG-438)
+Since review 48: 3 units.
