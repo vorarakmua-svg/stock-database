@@ -4495,3 +4495,14 @@ Did: an opus reviewer, `qa/evidence/review49.txt`: 0 Critical, 0 Important, 2 Mi
 Result: review 49 RECORDED.
 Commit: (this commit) qa: code review 49 (BUG-449..451)
 Since review 49: 0 units.
+
+## Iteration 308: 2026-12-17: fix (BUG-449..451, code review 49's findings)
+Picked: the rev49fix worker's set (built 2026-12-10; heavy checks run by the orchestrator).
+Did: CRM FY2014 documented both ways; placed current debt lines report the filing's concept; a test kills review 49's surviving mutant; docstrings; amendment repeats skipped in BUG-184's split window.
+- RED: 13 failed on HEAD's src; GREEN. Mutants rev49fix 13/13, review 49 subset 39/39, b268 requoted 1/1.
+- Parse compare over 504 filers: 0 value differences (short_term_debt tags only); split census identical; look-ahead 0 cells.
+- Moves: none (provenance and docs only).
+Result: BUG-449, 450, 451 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5354 passed, 2 skipped
+Commit: (this commit) fix(parser): placed current debt lines keep the filing's tag; split window skips amendment repeats (BUG-449..451)
+Since review 49: 1 unit.

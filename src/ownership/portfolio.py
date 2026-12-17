@@ -330,10 +330,10 @@ def build_quarters(filings: Iterable[Filing], entries: Iterable[Entry],
 
 
 def split_factor(splits: Iterable[Tuple[str, Optional[float]]], after: str, through: str) -> float:
-    """The product of the share splits (``split_events``' ratios, new shares per old) dated after *after* and on or
-    before *through*. Only share splits count, a reverse one too: a simple ratio (``valuation.inputs._simple_ratio``),
-    not the stock dividends (SCCO's 1.01) and spin-off price factors (HON's 1.061 for Solstice) Yahoo's split
-    history also holds, which don't change a holder's count as their ratio says."""
+    """The product of the share splits (a split history's ratios, as ``load_splits`` gives them: new shares per old)
+    dated after *after* and on or before *through*. Only share splits count, a reverse one too: a simple ratio
+    (``valuation.inputs._simple_ratio``), not the stock dividends (SCCO's 1.01) and spin-off price factors (HON's
+    1.061 for Solstice) Yahoo's split history also holds, which don't change a holder's count as their ratio says."""
     factor = 1.0
     for day, ratio in splits:
         if ratio and ratio > 0 and _simple_ratio(ratio) and after < str(day)[:10] <= through:
@@ -487,8 +487,10 @@ def _guru_quarters(conn: sqlite3.Connection, guru_cik: str, tickers: Mapping[str
 def load_gurus(conn: sqlite3.Connection, guru_ciks: Iterable[str]) -> Dict[str, GuruQuarters]:
     """Each of *guru_ciks*' quarters and their changes, from its stored filings and entries (a read-only connection
     will do), keyed by the ``cusip_map`` tickers, complete by the store's clock (``CLOCK_SQL``), and adjusted by the
-    ``split_events`` of our companies' tickers and, for a security without split data, by the split every stored
-    guru's holdings of it imply (``implied_splits``). Empty for a database without the gurus' tables."""
+    split history of our companies' tickers (``load_splits``: ``valuation.inputs.split_history``, Yahoo's
+    ``split_events`` with the splits the filings record put in or taken out of its combined factors) and, for a
+    security without split data, by the split every stored guru's holdings of it imply (``implied_splits``). Empty
+    for a database without the gurus' tables."""
     wanted = list(dict.fromkeys(guru_ciks))
     if not {"guru_filings", "guru_holdings"} <= _tables(conn):
         return {cik: GuruQuarters(cik) for cik in wanted}

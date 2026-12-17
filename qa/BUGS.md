@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 9 · NEEDS-USER 0 · Decided: 11 · Verified: 439
+**Open:** P0 0 · P1 0 · P2 0 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 442
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3038,20 +3038,23 @@ Found: the bug430 worker (iteration 303; the Q4-only variant's residual) | Fixed
 Repro: BUG-430's full version (same-vintage pairing on every quarter) cleared 67 more out-of-line Q2/Q3 quarters (GE Q2 2009 63.268 -> 39.108B, GE Q2 2011, BAX Q2/Q3 2023, BA 2009, RVTY, INTC Q2 2022) but created 12 (OXY Q3 2019, COP 2011, DD Q3 2024, MAS, PNR, WY) and dropped 94 data-quality scores; set in D:/stockdb-qa/bug430/out/v2_full.
 Expected: Q2/Q3 on one vintage without breaking the four-quarter sum check.   Actual: as last filed.
 ### BUG-449 [P3][DOC] Salesforce's FY2014 example says $0.57B, the annual record reads $0.54B (the FY2015 10-K tags the term loan LoansPayableToBankCurrent)
-Status: OPEN
-Found: code review 49 (`qa/evidence/review49.txt`, Minor 1; BUG-415, 635ca92) | Fixed: | Regression test:
+Status: VERIFIED (iteration 308)
+Found: code review 49 (`qa/evidence/review49.txt`, Minor 1; BUG-415, 635ca92) | Fixed: (this commit) | Regression tests: tests/test_docs_derived_tags.py::test_the_readme_and_the_parser_say_what_crms_fy2014_record_reads (RED on HEAD's docs)
 Repro: README ~2620, `_current_debt_lines`' docstring and BUG-415's entry say CRM FY2014 $0.57B (the FY2014 10-K's vintage); financials_annual FY2014 short_term_debt is 542,159,000 because the record takes the FY2015 10-K's column, which tags the $30M term loan as LoansPayableToBankCurrent (unread); the as-of view drops 0.572 -> 0.542B on 2015-03-06. Probe: review49 test_r49_m1_crm_fy2014_short_term_debt_is_what_the_readme_says.
 Expected: docs and record agree (reword, or read LoansPayableToBankCurrent after measuring).   Actual: as above.
+Fix (iteration 308, `qa/evidence/rev49fix-verify-mine.txt`, `qa/evidence/rev49fix-investigation.txt`): README and _current_debt_lines' docstring say both figures and why: the record reads the FY2015 10-K's column for 2014-01-31 ($0.54B, ConvertibleNotesPayableCurrent; its $30M term loan is LoansPayableToBankCurrent, unread), the FY2014 10-K's vintage $0.57B (converts summed with the maturities). Documentation only (orchestrator's call, review 49). BUG-415's entry above still quotes the vintage's $0.57B: that is the FY2014 10-K's figure.
 ### BUG-450 [P3][DATA] A current debt line BUG-415 places reports a tag the filing never used (53 years at 18 filers)
-Status: OPEN
-Found: code review 49 (Minor 2; BUG-415, 635ca92) | Fixed: | Regression test:
+Status: VERIFIED (iteration 308)
+Found: code review 49 (Minor 2; BUG-415, 635ca92) | Fixed: (this commit) | Regression tests: tests/test_current_debt_lines.py (13 new), tests/test_quarterly_debt_lines.py; 13 failing first
 Repro: xbrl_parser ~1098-1106 writes each placed fact unmarked under ShortTermBorrowings or LongTermDebtCurrent: XYZ FY2024 short_term_debt $0.999B shows LongTermDebtCurrent where every filing tags OtherLongTermDebtCurrent; 53 annual years at 18 filers (RVTY 11, CIEN 6, CDNS 5, XYZ 4) vs 0 before 635ca92; coverage counts them REPORTED (review 48 M2's kind, BUG-268). Values are right. Probe: test_r49_m2_a_placed_line_keeps_the_tag_the_filing_used.
 Expected: the concept the filing used, or a derived tag, documented.   Actual: a tag no filing used.
+Fix (iteration 308, `qa/evidence/rev49fix-verify-mine.txt`, `qa/evidence/rev49fix-investigation.txt`): each placed current debt fact carries the concept the filing tagged (_PLACED_FROM); converts summed with the maturities beside them are marked derived:current_debt_summed. A post-pass (_mark_combined_debt) renames a short-term debt whose facts all carry one mark; _real_tag maps the marks back to the concepts placed as, so the year-end lookups are unchanged. Parse of 504 cached filers: 0 periods with value differences; short_term_debt tag changes only (401 cells at 27 filers: XYZ OtherLongTermDebtCurrent, CRM ConvertibleNotesPayableCurrent...). Look-ahead 0 cells. Provenance only. Residual: BUG-290's placed noncurrent lines still report LongTermDebtNoncurrent (same kind, long_term_debt; not measured).
 ### BUG-451 [P3][QA] Review 49's notes: a surviving mutant (later 10-Q listed first), two docstrings say the 13F reads split_events, a latent split-window gap
-Status: OPEN
-Found: code review 49 (Notes; `D:/stockdb-qa/review49/mutants49.txt`) | Fixed: | Regression test:
+Status: VERIFIED (iteration 308)
+Found: code review 49 (Notes; `D:/stockdb-qa/review49/mutants49.txt`) | Fixed: (this commit) | Regression tests: tests/test_quarterly_debt_lines.py::test_a_later_10q_listed_first_still_decides_the_quarters_lines, tests/test_split_repeats.py (4 new)
 Repro: r49_420_later_filing_any survives because BUG-420's fixtures list filings in filing order (a test with the later 10-Q first kills it); portfolio.split_factor (~332) and load_gurus (~487) docstrings still say split_events; N3: BUG-184's window starts at the last old-basis filing, so a 10-K/A filed after the split could put a spin-off factor in the window and split it twice (0 of 153 filing splits today).
 Expected: a test, docstrings right, the window bounded (or documented).   Actual: as above.
+Fix (iteration 308, `qa/evidence/rev49fix-verify-mine.txt`, `qa/evidence/rev49fix-investigation.txt`): (a) a test with the later 10-Q/A listed first kills r49_420_later_filing_any; (b) portfolio.split_factor and load_gurus docstrings name the split history; (c) _split_restatements skips an amendment repeating the figure before it, so a 10-K/A filed after a split can't move BUG-184's window past the split. Census of the 153 detected filing splits: identical before and after (no value moves).
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

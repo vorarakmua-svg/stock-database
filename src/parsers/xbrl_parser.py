@@ -511,12 +511,31 @@ _COMBINED_TAG = "derived:debt_combined"
 #: The mark on a CommercialPaper fact a view stated for a filing from an earlier annual report's paper
 #: (``_current_debt_set_aside``, BUG-256): the filing that report is, as ``_filing_of`` names it.
 _PAPER_FROM = "_paper_from"
+#: The mark on a fact ``_current_debt_lines`` placed under a concept short-term debt reads, and the
+#: source tag a short-term debt read from it names (BUG-450): the concept the filing tagged the line under (XYZ's
+#: OtherLongTermDebtCurrent), or ``_LINES_SUMMED_TAG`` for converts placed with the maturities beside them summed
+#: (CRM's FY2014 10-K), a figure no filing tagged.
+_PLACED_FROM = "_placed_from"
+_LINES_SUMMED_TAG = "derived:current_debt_summed"
+
+
+def _facts_read(us_gaap: Dict[str, Any], tag: str, period: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
+    """The facts of *tag* the period's figure of *key* can be read from: on the period's end, in the filing its
+    ``_source_filings`` names (any, naming none), of the figure's size."""
+    value, end = period.get(key), period.get("period_end")
+    accn = ((period.get("_source_filings") or {}).get(key) or {}).get("accn")
+    return [e for e in us_gaap.get(tag, {}).get("units", {}).get("USD", [])
+            if e.get("end") == end and (not accn or e.get("accn") == accn)
+            and isinstance(e.get("val"), (int, float)) and isinstance(value, (int, float))
+            and abs(e["val"]) == abs(value)]
 
 
 def _mark_combined_debt(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
     """Say in the periods' provenance how two figures were made (BUG-268), where the figure read is the one such a
     fact gives for the period's end: a short-term debt that is a combined DebtCurrent fact (``_current_debt_combined``)
-    names ``_COMBINED_TAG`` in ``_source_tags``, not DebtCurrent, which no filing tagged; and a commercial paper
+    names ``_COMBINED_TAG`` in ``_source_tags``, not DebtCurrent, which no filing tagged; one that is a line
+    ``_current_debt_lines`` placed names what its mark says (``_PLACED_FROM``: the concept the filing tagged, or
+    ``_LINES_SUMMED_TAG``), not the concept it was placed as (BUG-450); and a commercial paper
     that is a stated fact (``_PAPER_FROM``) names in ``_source_filings`` the earlier annual report whose paper it is,
     not the later filing that shows no paper of its own, so the as-of view's ``carried_from`` names it. Values are
     untouched. Last, after every step that reads the tag, as ``_mark_summed_costs`` (``_short_term_debt_lines`` reads
@@ -526,12 +545,14 @@ def _mark_combined_debt(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any
             "period_end")
         value = period.get("short_term_debt")
         if tags.get("short_term_debt") == "DebtCurrent" and isinstance(value, (int, float)):
-            accn = (filings.get("short_term_debt") or {}).get("accn")
-            facts = us_gaap.get("DebtCurrent", {}).get("units", {}).get("USD", [])
-            same = [e for e in facts if e.get("end") == end and (not accn or e.get("accn") == accn)
-                    and isinstance(e.get("val"), (int, float)) and abs(e["val"]) == abs(value)]
+            same = _facts_read(us_gaap, "DebtCurrent", period, "short_term_debt")
             if same and all(e.get(_COMBINED) for e in same):
                 tags["short_term_debt"] = _COMBINED_TAG
+        if tags.get("short_term_debt") and isinstance(value, (int, float)):  # only placed facts carry the mark
+            marks = {e.get(_PLACED_FROM) for e in _facts_read(us_gaap, tags["short_term_debt"], period,
+                                                                "short_term_debt")}
+            if len(marks) == 1 and None not in marks:  # every such fact placed, from one line
+                tags["short_term_debt"] = marks.pop()
         value = period.get("commercial_paper")
         source = filings.get("commercial_paper")
         if source and isinstance(value, (int, float)):
@@ -543,7 +564,12 @@ def _mark_combined_debt(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any
 
 
 def _real_tag(tag: str) -> str:
-    """The us-gaap tag a source tag reads from: ``_COMBINED_TAG``'s facts are DebtCurrent's."""
+    """The us-gaap tag a short-term debt's source tag reads from: ``_COMBINED_TAG``'s facts are DebtCurrent's, and a
+    line ``_current_debt_lines`` placed (``_PLACED_FROM``) is read as the concept it was placed as (BUG-450)."""
+    if tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,):
+        return "ShortTermBorrowings"
+    if tag in _MATURITY_LINES + (_LINES_SUMMED_TAG,):
+        return "LongTermDebtCurrent"
     return "DebtCurrent" if tag == _COMBINED_TAG else tag
 
 
@@ -1049,11 +1075,14 @@ def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     - the current part of other or of convertible debt (``_MATURITY_LINES``, the first tagged) as LongTermDebtCurrent
       where it tags no maturities above zero: XYZ's FY2024 $0.999B, AKAM's FY2024 converts of $1.149B. Convertible
       notes beside smaller maturities are a line of their own where they and the noncurrent converts make up the
-      converts' total: CRM's FY2014 $0.542B beside its term loan's $0.030B ($1.589B = $0.542B + $1.047B), placed as
-      the two summed.
+      converts' total: CRM's FY2014 10-K, $0.542B beside its term loan's $0.030B ($1.589B = $0.542B + $1.047B),
+      placed as the two summed, $0.572B in that 10-K's vintage. The annual record reads $0.542B for FY2014, the FY2015
+      10-K's column, which tags the converts with no maturities beside them: it tags the $30M term loan as
+      LoansPayableToBankCurrent, which isn't read (BUG-449).
 
     A filing's other ``_MATURITY_LINES`` beside its maturities are often the same line or a part of it (ETN's, STZ's):
-    those stay unread."""
+    those stay unread. Each placed fact is marked with the source tag a figure read from it names (``_PLACED_FROM``:
+    the concept the filing tagged, or ``_LINES_SUMMED_TAG`` for the converts summed; BUG-450)."""
     current = _by_filing(us_gaap, "LiabilitiesCurrent")
     if not current or not any(tag in us_gaap for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,) + _MATURITY_LINES):
         return us_gaap
@@ -1086,15 +1115,16 @@ def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
                 continue  # the current part of a notes-and-loans total, or within larger maturities (CPAY's)
             if tag != _BORROWINGS_SUMMED or abs(sum(figures.get(key, 0) for figures in parts)
                                                 - e["val"]) <= _SUMS_TO * e["val"]:
-                placed["ShortTermBorrowings"][key] = e
+                placed["ShortTermBorrowings"][key] = {**e, _PLACED_FROM: tag}
     for tag in _MATURITY_LINES:
         for key, e in facts(tag):
             if key not in placed["LongTermDebtCurrent"] and maturities.get(key, 0) <= 0:
-                placed["LongTermDebtCurrent"][key] = e
+                placed["LongTermDebtCurrent"][key] = {**e, _PLACED_FROM: tag}
     for key, e in facts(_CONVERTIBLES[0]):
         if (key not in placed["LongTermDebtCurrent"] and key not in with_leases and maturities.get(key, 0) < e["val"]
                 and abs(e["val"] + converts[0].get(key, 0) - converts[1].get(key, 0)) <= _SUMS_TO * e["val"]):
             placed["LongTermDebtCurrent"][key] = {**e, "val": maturities[key] + e["val"]}
+            placed["LongTermDebtCurrent"][key][_PLACED_FROM] = _LINES_SUMMED_TAG  # a sum no filing tagged
     out = dict(us_gaap)
     for tag, lines in placed.items():
         if not lines:
@@ -2805,7 +2835,9 @@ def _split_restatements(us_gaap: Dict[str, Any]) -> List[Tuple[str, str, float]]
     never alone: a restated EPS of a few cents can read as any simple fraction. A later filing
     that repeats a figure an earlier one gave for its period restated nothing
     (``_first_filed``): ISRG's FY2021 10-K tags its 2020 quarters' EPS as first filed, before
-    its 3:1 split, beside its 10-Q's restated third quarter, which read as a 1-for-3 after it.
+    its 3:1 split, beside its 10-Q's restated third quarter, which read as a 1-for-3 after it. Nor is an amendment
+    that repeats the figure before it the last filing on the old basis: a 10-K/A can be filed after the split
+    (BUG-381's), and a window starting on it would miss the split's day (BUG-451).
     """
     pairs: List[Tuple[str, str, float, bool]] = []
     for field in CANONICAL_FIELDS:
@@ -2813,15 +2845,18 @@ def _split_restatements(us_gaap: Dict[str, Any]) -> List[Tuple[str, str, float]]
             continue
         count = field.xbrl_unit == "shares"
         for tag in field.tags:
-            by_period: Dict[Tuple[Any, Any], Dict[str, float]] = defaultdict(dict)
+            by_period: Dict[Tuple[Any, Any], Dict[str, Tuple[float, bool]]] = defaultdict(dict)
             for entry in us_gaap.get(tag, {}).get("units", {}).get(field.xbrl_unit, []):
                 val, filed = entry.get("val"), entry.get("filed")
                 if entry.get("form", "") in _QUARTERLY_FORMS and filed and isinstance(val, (int, float)) \
                         and (val > 0 if count else val != 0):
-                    by_period[(entry.get("start"), entry.get("end"))].setdefault(filed, float(val))
+                    by_period[(entry.get("start"), entry.get("end"))].setdefault(
+                        filed, (float(val), entry.get("form", "").endswith("/A")))
             for by_filed in by_period.values():
                 history: List[Tuple[str, float]] = []
-                for filed, val in sorted(by_filed.items()):
+                for filed, (val, amended) in sorted(by_filed.items()):
+                    if history and amended and val == history[-1][1]:
+                        continue  # an amendment repeating its figure can be filed after the split (BUG-451)
                     # a figure an earlier filing gave, after another, is on that filing's basis: no restatement
                     if not history or val == history[-1][1] or all(val != seen for _, seen in history):
                         history.append((filed, val))

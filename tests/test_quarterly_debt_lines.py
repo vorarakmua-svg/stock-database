@@ -253,3 +253,26 @@ def test_a_quarter_reading_its_own_long_term_debt_keeps_it():
 def test_lines_making_up(column, expected):
     figure = 3.0
     assert xbrl_parser._lines_making_up(column, {figure}) == expected
+
+
+
+# ---------------- BUG-451 (review 49): the latest filing decides, whatever order the facts come in ----------------
+
+@pytest.mark.parametrize("year_end, first, amended, read", [
+    # one line
+    ({"ConvertibleDebtNoncurrent": 293.432e6}, {"ConvertibleDebtNoncurrent": 290.0e6},
+     {"ConvertibleDebtNoncurrent": 291.0e6}, (291.0e6, "ConvertibleDebtNoncurrent")),
+    # a set of lines summed
+    ({"ConvertibleDebtNoncurrent": 276.445e6, "ConvertibleSubordinatedDebtNoncurrent": 16.987e6},
+     {"ConvertibleDebtNoncurrent": 281.694e6, "ConvertibleSubordinatedDebtNoncurrent": 17.225e6},
+     {"ConvertibleDebtNoncurrent": 282.0e6, "ConvertibleSubordinatedDebtNoncurrent": 17.3e6},
+     (282.0e6 + 17.3e6, "ConvertibleDebtNoncurrent")),
+])
+def test_a_later_10q_listed_first_still_decides_the_quarters_lines(year_end, first, amended, read):
+    # the 10-Q/A filed after the 10-Q comes first in the company facts: its figure is still the one read
+    facts = _filings(("10-Q/A", "2011-06-01", "2010-12-31", {**_BS, **year_end}),
+                     ("10-Q/A", "2011-06-01", "2011-03-31", {**_BS, **amended}),
+                     ("10-K", "2011-02-25", "2010-12-31", {**_BS, "LongTermDebtNoncurrent": 293.432e6}),
+                     ("10-Q", "2011-05-05", "2010-12-31", {**_BS, **year_end}),
+                     ("10-Q", "2011-05-05", "2011-03-31", {**_BS, **first}))
+    assert _read(XBRLParser().extract_quarterly_financials(facts)["2011-03-31"], "long_term_debt") == read

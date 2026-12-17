@@ -2617,7 +2617,9 @@ numbers SEC filings report:
   FY2024 $1.50B of paper and other borrowings beside $0.65B of maturities: $2.15B, not $0.65B and its paper;
   Colgate's, Oracle's FY2009-10), and the current part of other or convertible debt where no maturities above zero
   are tagged (Block's, Akamai's converts), or beside smaller maturities where the converts' own parts make up their
-  total (Salesforce's FY2014: $0.57B, not $0.03B). Where a filing shows its short-term borrowings and the current maturities of
+  total (Salesforce's FY2014 10-K: $0.57B, not $0.03B; the annual record reads $0.54B for FY2014, the FY2015
+  10-K's column, which tags the $30M term loan as LoansPayableToBankCurrent, a concept not read).
+  Where a filing shows its short-term borrowings and the current maturities of
   long-term debt apart, with no total of them, it is the two together (Verizon's FY2023: $13.0B
   of maturities beside no borrowings, total debt $150.7B, not $137.7B), unless the borrowings
   already hold the maturities (IBM's short-term debt is its maturities and its loans and paper)
@@ -2656,7 +2658,11 @@ numbers SEC filings report:
   paper the line its FY2015 10-K tags as borrowings). A short-term debt read from a filing's borrowings and
   current maturities together (no filing tagged that DebtCurrent) has source tag `derived:debt_combined`, not
   `DebtCurrent`, and the coverage report counts it derived (BUG-268: 6,926 periods at 128 filers; the values
-  are unchanged). A paper a later 10-K's vintage states from an earlier 10-K names that earlier 10-K in its
+  are unchanged). A line read under a concept the field doesn't map, as above, names the concept the filing
+  tagged (Block's FY2024 `OtherLongTermDebtCurrent`), not the borrowings or maturities it is read as, and the
+  converts summed with the maturities beside them `derived:current_debt_summed`, which the coverage report
+  counts derived (BUG-450; the values are unchanged).
+  A paper a later 10-K's vintage states from an earlier 10-K names that earlier 10-K in its
   `source_filings`, so the as-of view's `carried_from` names it too.
 - **Non-controlling interests.** `minority_interest` is the MinorityInterest a filing tags; where an annual
   report tags none on a balance-sheet date, it is the report's equity including the interests less its parent's

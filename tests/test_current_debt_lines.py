@@ -10,6 +10,7 @@ smaller maturities where the converts' current and noncurrent parts make up thei
 
 import pytest
 
+from src.parsers import xbrl_parser
 from src.parsers.annual_snapshots import build_snapshots
 from src.parsers.calculated_metrics import CalculatedMetrics
 from src.parsers.xbrl_parser import XBRLParser
@@ -174,3 +175,107 @@ def test_a_later_filings_maturities_dont_change_an_earlier_10ks_vintage():
     facts = _facts(NotesAndLoansPayableCurrent=0.3e9)
     _add(facts, dict(fy=2025, fp="FY", form="10-K", filed="2026-02-20"), LongTermDebtCurrent=0.5e9)
     assert XBRLParser().extract_annual_vintages(facts)["2024"]["2025-02-20"]["short_term_debt"] == pytest.approx(0.3e9)
+
+
+# ---------------- BUG-450: a placed line names the concept the filing tagged ----------------
+
+def _tag(period):
+    return period.get("short_term_debt"), period.get("_source_tags", {}).get("short_term_debt")
+
+
+@pytest.mark.parametrize("tagged, read", [
+    (dict(OtherLongTermDebtCurrent=0.999e9), (0.999e9, "OtherLongTermDebtCurrent")),  # XYZ's FY2024
+    (dict(ConvertibleNotesPayableCurrent=1.149e9, ConvertibleLongTermNotesPayable=2.397e9),
+     (1.149e9, "ConvertibleNotesPayableCurrent")),  # AKAM's FY2024
+    (dict(NotesAndLoansPayableCurrent=1.001e9), (1.001e9, "NotesAndLoansPayableCurrent")),  # ORCL's FY2009
+    (dict(OtherLongTermDebtCurrent=0.381e9, LongTermDebtCurrent=0.0), (0.381e9, "OtherLongTermDebtCurrent")),
+])
+def test_a_placed_line_names_the_concept_the_filing_tagged(tagged, read):
+    facts = _facts(**tagged)
+    assert _tag(_year(facts)) == read
+    assert _tag(XBRLParser().extract_quarterly_financials(facts)[_END]) == read
+    assert _tag(XBRLParser().extract_annual_vintages(facts)["2024"]["2025-02-20"]) == read
+    rows = [row for row in build_snapshots(XBRLParser(), facts, ticker="X", years_back=None).rows
+            if row["fiscal_year"] == 2024]
+    assert [row["source_tags"]["short_term_debt"] for row in rows] == [read[1]]
+
+
+def test_kos_notes_and_loans_payable_alone_name_their_concept():
+    # without maturities beside them, the borrowings alone are the short-term debt
+    assert _tag(_year(_ko(**{_MATS: None}))) == (pytest.approx(1.499e9), "NotesAndLoansPayable")
+
+
+def test_a_placed_line_read_with_the_maturities_is_still_combined():
+    # CL's FY2023: its notes and loans payable beside its maturities (BUG-268's tag)
+    year = _year(_facts(NotesAndLoansPayableCurrent=0.310e9, LongTermDebtCurrent=0.020e9))
+    assert _tag(year) == (pytest.approx(0.330e9), "derived:debt_combined")
+
+
+def _crm():
+    crm = dict(fy=2014, fp="FY", form="10-K", filed="2014-03-05")
+    return _add({"facts": {"us-gaap": {}}}, crm, end="2014-01-31", LongTermDebtCurrent=0.030e9,
+                ConvertibleNotesPayableCurrent=0.542e9, ConvertibleLongTermNotesPayable=1.047e9,
+                ConvertibleNotesPayable=1.589e9)
+
+
+def test_crms_converts_summed_with_its_maturities_are_derived():
+    assert _tag(XBRLParser().extract_annual_financials(_crm())["2014"]) == (
+        pytest.approx(0.572e9), "derived:current_debt_summed")
+
+
+def test_a_filings_own_maturities_and_borrowings_keep_their_tags():
+    assert _tag(_year(_facts(LongTermDebtCurrent=0.5e9))) == (0.5e9, "LongTermDebtCurrent")
+    assert _tag(_year(_facts(ShortTermBorrowings=0.5e9))) == (0.5e9, "ShortTermBorrowings")
+
+
+def test_a_placed_line_is_named_by_its_own_filing_not_an_earlier_ones_equal_figure():
+    # the FY2024 10-K tags $0.5B of maturities; the FY2025 10-K shows that year end's line as other debt's current
+    # part, which the record reads (the latest annual report's): it names that concept, not the earlier 10-K's
+    facts = _facts(LongTermDebtCurrent=0.5e9)
+    _add(facts, dict(fy=2025, fp="FY", form="10-K", filed="2026-02-20"), OtherLongTermDebtCurrent=0.5e9)
+    assert _tag(_year(facts)) == (0.5e9, "OtherLongTermDebtCurrent")
+    # and the other way round: the record reads the later 10-K's own maturities
+    facts = _facts(OtherLongTermDebtCurrent=0.5e9)
+    _add(facts, dict(fy=2025, fp="FY", form="10-K", filed="2026-02-20"), LongTermDebtCurrent=0.5e9)
+    assert _tag(_year(facts)) == (0.5e9, "LongTermDebtCurrent")
+
+
+def test_a_10qs_line_reads_beside_a_year_end_whose_borrowings_were_placed():
+    # BUG-292's line search reads the annual record's figure under the concept it was placed as (``_real_tag``): KO's
+    # NotesAndLoansPayable at the year end, its 10-Q's NotesPayableCurrent there and on the quarter's date
+    facts = _ko(**{_MATS: None})
+    q1 = dict(fy=2025, fp="Q1", form="10-Q", filed="2025-04-29")
+    _add(facts, q1, NotesPayableCurrent=1.499e9)
+    _add(facts, q1, end="2025-03-31", NotesPayableCurrent=1.6e9)
+    quarter = XBRLParser().extract_quarterly_financials(facts)["2025-03-31"]
+    assert _tag(quarter) == (1.6e9, "NotesPayableCurrent")
+
+
+def test_the_coverage_report_counts_a_placed_line_reported_and_the_summed_converts_derived():
+    from src.analysis.coverage import DERIVED, REPORTED, analyze
+    assert analyze("X", _facts(OtherLongTermDebtCurrent=0.999e9), None).status["short_term_debt"] == REPORTED
+    assert analyze("X", _crm(), None).status["short_term_debt"] == DERIVED
+
+
+def _marked(*facts):
+    # a period reading $0.5B of LongTermDebtCurrent with no filing named, beside *facts* on its date
+    us_gaap = {"LongTermDebtCurrent": {"units": {"USD": [dict(fact, end=_END) for fact in facts]}}}
+    period = {"period_end": _END, "short_term_debt": 0.5e9, "_source_tags": {"short_term_debt": "LongTermDebtCurrent"}}
+    xbrl_parser._mark_combined_debt(us_gaap, [period])
+    return period["_source_tags"]["short_term_debt"]
+
+
+def test_a_period_naming_no_filing_is_named_by_its_figures_placed_fact():
+    placed = {"accn": "a", "val": 0.5e9, xbrl_parser._PLACED_FROM: "OtherLongTermDebtCurrent"}
+    assert _marked(placed, {"accn": "b", "val": 0.7e9}) == "OtherLongTermDebtCurrent"  # another figure: not this one
+    assert _marked(placed, {"accn": "b", "val": 0.5e9}) == "LongTermDebtCurrent"  # a filing tagged the figure itself
+
+
+def test_a_10qs_line_reads_beside_a_year_end_whose_converts_were_summed():
+    # the annual record's summed converts are read as the maturities they were placed as (``_real_tag``)
+    facts = _crm()
+    q1 = dict(fy=2015, fp="Q1", form="10-Q", filed="2014-05-30")
+    _add(facts, q1, end="2014-01-31", OtherNotesPayableCurrent=0.572e9)
+    _add(facts, q1, end="2014-04-30", OtherNotesPayableCurrent=0.6e9)
+    quarter = XBRLParser().extract_quarterly_financials(facts)["2014-04-30"]
+    assert _tag(quarter) == (0.6e9, "OtherNotesPayableCurrent")
