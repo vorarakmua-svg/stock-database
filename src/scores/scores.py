@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 from ..parsers.calculated_metrics import EBIT_FROM_PRETAX, ebit_and_basis
 from ..parsers.sector_metrics import SUPPRESSED_BY_SECTOR
 from ..valuation.assumptions import derive_discount
-from .fundamentals import AnnualRow, Fundamentals
+from .fundamentals import DEBT_UNKNOWN, AnnualRow, Fundamentals  # noqa: F401 (DEBT_UNKNOWN: re-exported, BUG-189)
 
 ALTMAN_DISTRESS = 1.81
 ALTMAN_SAFE = 2.99
@@ -104,10 +104,6 @@ def _gross_margin(row: AnnualRow) -> Optional[float]:
     return _div(gp, revenue)
 
 
-#: Why a figure that needs the debt is N/A in a year that paid interest on debt no mapped tag holds (BUG-189).
-DEBT_UNKNOWN = "debt unknown: interest paid on debt no mapped tag holds"
-
-
 def _total_debt(row: AnnualRow) -> Optional[float]:
     if row.debt_unknown:
         return None
@@ -123,7 +119,7 @@ def _roic_reason(row: AnnualRow, sector: str) -> str:
     if "roic" in SUPPRESSED_BY_SECTOR.get(sector, frozenset()):
         return f"no ROIC: not meaningful for {_SECTOR_NAMES[sector]}"
     if row.debt_unknown:
-        return "no ROIC: " + DEBT_UNKNOWN
+        return "no ROIC: " + row.debt_unknown_reason
     if row.figures.get("operating_income") is None:
         return "no ROIC: no operating income"
     if row.figures.get("total_equity") is None or _total_debt(row) is None:
@@ -403,7 +399,7 @@ def compute_scores(f: Fundamentals, market: Market) -> Scores:
         s.na_reasons["roic"] = _roic_reason(cur, sector)
     if not skipped("wacc"):
         if cur.debt_unknown:
-            s.na_reasons["wacc"] = DEBT_UNKNOWN
+            s.na_reasons["wacc"] = cur.debt_unknown_reason
         else:
             s.wacc = wacc(cur, market)
             if s.wacc is None:
@@ -453,7 +449,7 @@ def _magic_inputs(cur: AnnualRow, ebit: Optional[float],
     ey = roc = None
     reasons: List[str] = []
     if cur.debt_unknown:
-        reasons.append(DEBT_UNKNOWN)
+        reasons.append(cur.debt_unknown_reason)
     else:
         ev = market.market_cap + (c.get("net_debt") or 0.0)
         if ev > 0:

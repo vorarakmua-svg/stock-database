@@ -393,14 +393,15 @@ def test_a_quarter_at_a_10ks_year_end_follows_that_10k(tmp_path):
     assert by_end["2025-09-30"].debt_missing and not by_end["2025-12-31"].debt_missing
 
 
-def test_a_company_whose_10ks_never_report_long_term_debt_keeps_its_quarters_valued(tmp_path):
-    # Q22 (option E): the interest rule applies only to companies whose 10-Ks report long-term debt; one that never
-    # does (interest or not) keeps today's EV: no new N/A.
+def test_a_company_whose_10ks_never_report_long_term_debt_follows_the_scores_read(tmp_path):
+    # Q22 (option E) applied the interest rule only to companies whose 10-Ks report long-term debt; BUG-375 (B1)
+    # extends it: one that never does follows the scores' read_debt, so interest that proves a debt no tag holds
+    # (AES's) leaves its quarters without EV, where they read the market cap alone before.
     conn = _db(tmp_path)
     conn.execute("UPDATE financials_annual SET interest_expense = 5.0e7")
     conn.execute("UPDATE financials_ttm SET long_term_debt = NULL")
     points = load_history_inputs(conn, "AAA").points
-    assert points and not any(p.debt_missing for p in points)
+    assert points and all(p.debt_missing for p in points)
 
 
 @pytest.mark.parametrize("first_10k_debt, missing", [(9.0e8, True), (None, False)])

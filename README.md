@@ -622,14 +622,18 @@ Limitations:
   as the quality scores read a year: no debt tagged and no interest that proves a debt (BUG-431's R1: interest
   of at most 0.2% of the year's revenue, with no debt issued or repaid in the year and no long-term debt the
   year before, proves none; VRTX's FY2025 $13.3M, 0.11%). Then the quarter is valued with none
-  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest that proves a debt but no debt
-  tagged, or with short-term debt or paper but no long-term debt, keeps its quarters without EV: its debt may
-  be unread. The rule's residual is 19 history years read as debt-free although the filer had debt the parser
+  (AXON's FY2016-21, before its December 2022 notes; Q22). A 10-K with interest or long-term debt issued that
+  proves a debt but no debt tagged (BUG-375), or with short-term debt or paper but no long-term debt, keeps its
+  quarters without EV: its debt may be unread. The rule's residual is 19 history years read as debt-free although the filer had debt the parser
   doesn't read (PHM, LEN, PYPL and META among them), valued with a zero-debt EV. A
-  company whose 10-Ks never report long-term debt has its quarters valued as tagged. AES, TXT and PCAR are such
-  companies although they borrow: they tag their debt only with dimensions (TXT's and PCAR's segments) or under
-  concepts of their own (AES), which the SEC's company facts don't carry, so their EV is their market cap and their
-  EV/EBITDA reads low (BUG-375).
+  company whose 10-Ks never report long-term debt follows the quality scores' reading of the 10-K at or before
+  the quarter (the first, for a quarter before any): a quarter with no debt tagged after a 10-K whose debt is
+  unknown has no EV, and is otherwise valued as tagged (BUG-375). AES, TXT and PCAR are such companies although
+  they borrow: they tag their debt only with dimensions (TXT's and PCAR's segments) or under concepts of their own
+  (AES), which the SEC's company facts don't carry. AES's 10-Ks pay interest and PCAR's issue long-term debt every
+  year, so their quarters have no EV; TXT's 10-Ks from FY2022 on show neither (its interest is net of interest
+  income, its debt issued under a concept the mapping doesn't read), so its quarters since read an EV of its
+  market cap and an EV/EBITDA that reads low.
 
 ### Quality scores
 
@@ -674,12 +678,17 @@ Inputs:
   read sit at 0.36% and above (SNDK, F 0.67%, HOOD 0.72%, KKR 14%); banks and insurers read any interest so. Older
   years the rule reads as debt-free hold debt under concepts the mapping doesn't read in some cases (PHM's FY2009-12
   senior notes, a homebuilder's interest going into its homes' cost; LEN's FY2015-16, PYPL's FY2017 and META's
-  FY2015 notes). So do TXT's FY2022-25 and PCAR's FY2012-25, every one of their latest years: they tag their debt
-  only with segment dimensions (TXT's Manufacturing and Finance groups, PCAR's Truck and Financial Services), which
-  the SEC's company facts don't carry, and no interest expense the mapping reads (TXT's is net of interest income
-  since FY2022), so their debt / EBITDA reads 0 and EPV takes them as debt-free (BUG-375). A missing interest
-  figure alone proves nothing: some filers with debt tag only their interest net of interest income.
-  `metrics_annual` keeps its figures as filed.
+  FY2015 notes). Long-term debt issued in the year proves a debt too where no debt is tagged, outside banks and
+  insurers, so the year's debt is unknown, its N/A reasons saying `debt unknown: long-term debt issued that no
+  mapped tag holds` (BUG-375): PCAR tags its debt only with segment dimensions (Truck, Financial Services), which
+  the SEC's company facts don't carry, and no interest expense, but issues $1.7-3.9B of long-term debt a year
+  (FY2012-25). Any amount counts: the smallest issues it reaches are real debtors' (TMO's FY2007 $0.8M). Debt repaid
+  alone proves nothing: the debt may be paid off (FFIV's FY2023 term loan, ULTA's FY2025 revolver). TXT's FY2022-25
+  still read as debt-free though it borrows: its debt is tagged only with segment dimensions (Manufacturing and
+  Finance groups), its interest only net of interest income, and its debt issued under a concept the mapping
+  doesn't read, so its debt / EBITDA reads 0 and EPV takes it as debt-free. A missing interest figure alone
+  proves nothing: some filers with debt tag only their interest net of interest income. `metrics_annual` keeps its
+  figures as filed.
 - **CAGRs** over 3, 5 and 10 years (revenue, EPS and EBITDA per share) or 5 (FCF and book value per share):
   `(last / first) ** (1 / years) - 1`, when both ends are positive and the start year is exactly that many
   fiscal years back.

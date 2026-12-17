@@ -4506,3 +4506,13 @@ Result: BUG-449, 450, 451 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5354 passed, 2 skipped
 Commit: (this commit) fix(parser): placed current debt lines keep the filing's tag; split window skips amendment repeats (BUG-449..451)
 Since review 49: 1 unit.
+
+## Iteration 309: 2026-12-17: fix (BUG-375 B1, debt issued with no debt tagged is unknown)
+Picked: the dim8 worker's B1 set (built 2026-12-10; measured by the orchestrator 2026-12-17).
+Did: issuance proves debt in read_debt / no_debt; the valuation history follows read_debt for never-LTD filers; oracles first (ccffb2a).
+- RED on HEAD's src; GREEN. Mutants b375b1 19/19, requoted 12/12.
+- Moves (user's DB copies): 0 medians/verdicts/OE; label VRTX near -> above (USER approved 2026-12-17); EPV N/A F/KKR/PCAR; 13 composites; 1,362 history months.
+Result: BUG-375 VERIFIED (TXT FY2022-25 residual documented).
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5378 passed, 2 skipped
+Commit: (this commit) fix(scores): long-term debt issued with no debt tagged reads debt unknown (BUG-375)
+Since review 49: 2 units.

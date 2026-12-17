@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 442
+**Open:** P0 0 · P1 0 · P2 0 · P3 5 · NEEDS-USER 0 · Decided: 11 · Verified: 443
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2560,12 +2560,14 @@ Measured (iteration 279, `qa/evidence/bug374-investigation.txt`; set built: `D:\
 Decision (USER 2026-12-07): A, apply as built (16 of the 43 new ranks rest on pretax income alone); map InterestExpenseNonoperating as a follow-up (BUG-431).
 Fix (iteration 282, `qa/evidence/bug374-investigation.txt`, `qa/evidence/bug374-verify-mine.txt`): per year, outside banks and insurers, EBIT is operating income where tagged, else pretax income + interest expense, else pretax income alone; marked by metrics_annual.ebit_basis and quality_scores.na_reasons magic_formula_note (API scores magic_formula.note, STAT tab). Only the Magic Formula reads the derived EBIT. Moves as measured: 0 medians, verdicts, owner-earnings verdicts, labels; Magic Formula ranked 314 -> 357. Mutants bug374 23/23, requoted-ttm1 2/2 killed; covering bug179 14/14, bug193 42/43 (m193_predictability_short_window_reason_changed survives at HEAD too, unrelated), bug193-requoted 1/1, bug197-199 2/2, bug198 28/28, bug353 20/20, industries-m5-2 77/77 (4 stale), ttm1 27/27 (2 stale), web2 13/13.
 ### BUG-375 [P3][DATA] AES, TXT and PCAR file debt only with segment dimensions, so no debt is read
-Status: OPEN
-Found: split from BUG-364 (iteration 221) | Fixed: | Regression test:
+Status: VERIFIED (iteration 309; TXT FY2022-25 a documented residual)
+Found: split from BUG-364 (iteration 221) | Fixed: (this commit; oracles ccffb2a) | Regression tests: tests/test_issuance_proves_debt.py, tests/test_valuation_history_inputs.py
 Repro: their companyfacts carry no undimensioned long-term debt in any year; EV/EBITDA counts net debt as 0. Needs the filing's XBRL instance (Q17's reader) summed over the debt segments, or an explained N/A.
 Expected: their debt read, or EV marked unknown.   Actual: net debt 0.
 Investigated (iteration 306, `qa/evidence/dim8-investigation.txt`): the companyfacts carry no debt line for AES/TXT/PCAR (AES only NonRecourseDebt FY2015-18; TXT principal maturities and issuance; PCAR debt_issued/repaid, no interest since FY2011). TXT FY2022-25 and PCAR FY2012-25 read debt-free (debt/EBITDA 0.0, EPV with no debt; history EV = market cap); the five models' medians don't read debt. README documents it.
 Decision: orchestrator per user's standing OK 2026-12-09: B1, measure first: long-term debt issued in the year with no debt tagged proves debt (read_debt returns unknown), and the valuation history follows read_debt for filers that never tag long-term debt (widens Q22's scope: moves go to the user if labels or verdicts move). TXT stays a documented residual (B3 would need a new parser figure).
+USER 2026-12-17: apply B1 as measured (accepts VRTX's label near -> above).
+Fix (iteration 309, `qa/evidence/b375b1-investigation.txt`, `qa/evidence/b375b1-verify-mine.txt`): fundamentals.unread_debt: no debt tagged and long-term debt issued in the year (stored debt_issued > 0; repaid alone proves nothing) reads debt unknown outside banks and insurers, reason "debt unknown: long-term debt issued that no mapped tag holds"; no_debt also requires no issuance; the scores' WACC / magic formula / ROIC and EPV N/A reasons say why. The valuation history follows read_debt per 10-K for filers whose 10-Ks never tag long-term debt. Oracles (indicators, magic formula) read issuance the same way, committed first (ccffb2a). No floor: the census (55 years at 39 tickers) found no false positive (TMO FY2007 $0.8M pinned). Measured on copies of the user's DB (2026-11-20): 0 medians, verdicts, owner-earnings verdicts; 1 label VRTX near -> above (493.11 -> 463.83 at 523.57); historical values AES, ANET, ESS, PCAR, TXT move within their labels; EPV N/A at F, KKR, PCAR; 13 composites (F 40 -> 30, PCAR 50 -> 42.5, KKR 54 -> 47.5, ESS 70 -> 65); 1,362 history months at 22 tickers lose EV (ACGL, AES, PCAR, VRTX FY2008-20...). Indicators oracle 12/12 on F (10/12 on H). Residual: TXT FY2022-25 (issuance tag ProceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet unmapped), MA FY2013 / PANW FY2026 issuance tags unmapped; documented in the README.
 ### Q21 [DATA] NEEDS-USER: BUG-348's shared calendar years come from SEC's own frames: keep SEC's labels, or assign our own?
 Status: VERIFIED (iteration 225): documented in the README's "Fiscal vs calendar year"
 Found: the BUG-338 worker (iteration 223; `qa/evidence/bug338-investigation.txt`) | Fixed: | Regression test:
