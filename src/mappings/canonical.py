@@ -286,7 +286,9 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # or a part, not read (``xbrl_parser._debt_on_balance_sheet_dates``, ``_debt_parts_set_aside``; BUG-319).
         # Then the debt and lease obligations, a total of LongTermDebt's kind (HST's balance sheet's debt beside
         # its facility's LongTermDebt and its senior notes' NotesPayable, 95% of it or less: BUG-409), less its
-        # current part as the totals below (BUG-331).
+        # current part as the totals below (BUG-331). A zero a filing tags beside a noncurrent debt line above zero
+        # that isn't its current debt gives way to a figure the field reads on the date (TSLA's FY2013;
+        # ``xbrl_parser._debt_zeros_set_aside``, BUG-452).
         # Last the totals with current debt of filers that tag no other (GM's
         # LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities, PGR's
         # DebtLongtermAndShorttermCombinedAmount); on a date beside the current debt they hold, which
@@ -313,9 +315,10 @@ CANONICAL_FIELDS: Tuple[CanonicalField, ...] = (
         # current line under another concept where its year-end column shows the annual record's figure
         # (ORCL's NotesPayableCurrent; ``xbrl_parser._short_term_debt_lines``, BUG-292), unless its long-term
         # debt reads a total the 10-Q shows holding the line (AMGN's 2014-03-31 LongTermDebt; BUG-383).
-        # Notes and loans payable and the current part of other or convertible debt are read as the borrowings or
-        # the maturities where a filing tags no such figure (KO's, XYZ's, CRM's; ``xbrl_parser._current_debt_lines``,
-        # BUG-415). A figure on a day the filing's balance sheet doesn't show is a note's, not read (GE's $2.0B at
+        # Notes and loans payable, non-bank loans and notes, and the current part of other, convertible or unsecured
+        # debt are read as the borrowings or the maturities where a filing tags no such figure (KO's, XYZ's, CRM's,
+        # CME's, ADI's; ``xbrl_parser._current_debt_lines``, BUG-415, BUG-453). A figure on a day the filing's
+        # balance sheet doesn't show is a note's, not read (GE's $2.0B at
         # 2015-10-09; ``xbrl_parser._debt_on_balance_sheet_dates``, BUG-416).
         ("DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
         description="Debt due within a year: short-term borrowings and the current maturities of long-term debt.",

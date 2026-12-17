@@ -925,6 +925,82 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _debt_beside_zero(tag: str) -> bool:
+    """Whether a figure under *tag* above zero says a filing's long-term debt isn't nil (``_debt_zeros_set_aside``):
+    long-term debt's own tags but the totals with current debt, and a noncurrent debt line under a concept long-term
+    debt doesn't read (``_line_concept``, ``_noncurrent_concept``); not a lease's."""
+    if tag in _FIELDS["long_term_debt"].tags:
+        return tag not in (_OWN_TOTAL, _OWN_DEBT_AND_LEASES, _WITH_MATURITIES)
+    return _line_concept(tag) and _noncurrent_concept(tag) and "Lease" not in tag
+
+
+def _current_debt_concept(tag: str) -> bool:
+    """Whether *tag* carries a current debt figure: short-term debt's own tags, or a debt line ending "Current"."""
+    return tag in _FIELDS["short_term_debt"].tags or (
+        tag.endswith("Current") and bool(_DEBT_CONCEPT.search(tag)) and not _NOT_A_LINE.search(tag))
+
+
+def _debt_zeros_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
+    """*us_gaap* less the zero a filing tags under one of long-term debt's tags on a date where it tags a noncurrent
+    debt figure above zero there (``_debt_beside_zero``) that is none of its current debt figures on the date
+    (``_current_debt_concept``, within ``_AGREE``), and a figure above zero under one of long-term debt's tags (not a
+    total with current debt) that is none of its filing's current debt figures stands on the date: in a filing of
+    the view's records' forms, or in a vintage the zero's own filing. The zero is a line with nothing on it beside the
+    debt, or a table's, which ranks ahead of that figure only by its tag. Tesla's FY2013 10-K tags
+    LongTermDebtNoncurrent 0 beside its $586.1M of convertible notes (ConvertibleDebtNoncurrent), which its FY2014
+    10-K tags as ConvertibleLongTermNotesPayable; Biogen's FY2015 10-K tags 2014's capital leases, none, as
+    LongTermDebtAndCapitalLeaseObligations beside its $580.3M of notes (LongTermDebt), which BUG-141 then set aside
+    beside the zero; Twilio's 2019 10-Qs tag 2018's LongTermNotesPayable 0 beside its $434.5M of converts, which its
+    FY2018 10-K tags as ConvertibleLongTermNotesPayable (BUG-452). Where the figure beside the zero is the filing's
+    current debt, the debt is all current and the zero stands (Western Digital's FY2026 LongTermDebt is its $1.052B
+    of maturities); so it does where no figure the field reads stands on the date (CoStar's FY2019 10-K tags its
+    LongTermDebt 0 beside $133.7M of OtherLongTermDebtNoncurrent), and where its own filing tags nothing beside it,
+    which may restate the date (PG&E's later filings move 2019's debt into the liabilities subject to compromise) or
+    be another entity's (T-Mobile's after the MetroPCS merger)."""
+    long_term = _FIELDS["long_term_debt"].tags
+    forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
+    zeros: Dict[str, Set[Tuple[str, str]]] = defaultdict(set)
+    beside: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    read: Dict[Tuple[str, str], List[float]] = defaultdict(list)  # the figures above zero the field reads
+    current: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    form: Dict[str, str] = {}
+    for tag, body in us_gaap.items():
+        for e in body.get("units", {}).get("USD", []) if isinstance(body, dict) else ():
+            value, key = e.get("val"), (e.get("accn"), e.get("end"))
+            if e.get("start") or not isinstance(value, (int, float)) or not all(key):
+                continue
+            form[key[0]] = e.get("form") or ""
+            if value == 0 and tag in long_term:
+                zeros[tag].add(key)
+            elif value > 0 and _debt_beside_zero(tag):
+                beside[key].append(value)
+                if tag in long_term:
+                    read[key].append(value)
+            elif value > 0 and _current_debt_concept(tag):
+                current[key].append(value)
+
+    def not_current(key: Tuple[str, str], value: float) -> bool:  # the debt isn't all current
+        return not any(_agree(value, debt) for debt in current[key] + [sum(current[key])])
+    standing = {key for key, values in read.items() if any(not_current(key, value) for value in values)}
+    dates = {end for accn, end in standing if form[accn] in forms}
+
+    def gives_way(key: Tuple[str, str]) -> bool:
+        if not any(not_current(key, value) for value in beside.get(key, ())):
+            return False
+        return key in standing if view == _VINTAGE_VIEW else key[1] in dates
+    aside = {tag: {key for key in keys if gives_way(key)} for tag, keys in zeros.items()}
+    aside = {tag: keys for tag, keys in aside.items() if keys}
+    if not aside:
+        return us_gaap
+    out = dict(us_gaap)
+    for tag, keys in aside.items():
+        units = us_gaap[tag].get("units", {})
+        out[tag] = {**us_gaap[tag], "units": {**units, "USD": [
+            e for e in units.get("USD", []) if not ((e.get("accn"), e.get("end")) in keys and e.get("val") == 0
+                                                    and not e.get("start"))]}}
+    return out
+
+
 #: Concepts a balance sheet's noncurrent debt line can carry that long-term debt doesn't read (Corpay's and KMB's
 #: LongTermNotesAndLoans, FICO's SeniorLongTermNotes, ADP's OtherLongTermDebtNoncurrent, JKHY's LongTermLoansPayable;
 #: BUG-290); and the principal due within a year in a filing's maturity schedule, the current maturities of a filing
@@ -1065,10 +1141,12 @@ def _maturities(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
 #: Current debt lines under concepts short-term debt doesn't read: notes and loans payable, a balance sheet's
 #: borrowings (CL's, ORCL's FY2009-10, KO's FY2017-19 with its paper); the current part of other or of convertible
 #: debt, its current maturities (XYZ's, PNW's, AKAM's and CDNS's converts). KO's 10-Ks since FY2023 tag their
-#: borrowings line NotesAndLoansPayable, its paper and other borrowings summed (BUG-415).
-_BORROWING_LINES = ("NotesAndLoansPayableCurrent",)
+#: borrowings line NotesAndLoansPayable, its paper and other borrowings summed (BUG-415). CME's 10-Ks tag their
+#: short-term notes as non-bank loans and notes payable, ADI's 10-Ks their current notes as the current part of
+#: unsecured debt, whose noncurrent part long-term debt reads (UnsecuredLongTermDebt; BUG-453).
+_BORROWING_LINES = ("NotesAndLoansPayableCurrent", "ShortTermNonBankLoansAndNotesPayable")
 _BORROWINGS_SUMMED = "NotesAndLoansPayable"
-_MATURITY_LINES = ("OtherLongTermDebtCurrent", "ConvertibleNotesPayableCurrent")
+_MATURITY_LINES = ("OtherLongTermDebtCurrent", "ConvertibleNotesPayableCurrent", "UnsecuredDebtCurrent")
 _CONVERTIBLES = ("ConvertibleNotesPayableCurrent", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayable")
 
 
@@ -1096,7 +1174,9 @@ def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
 
     A filing's other ``_MATURITY_LINES`` beside its maturities are often the same line or a part of it (ETN's, STZ's):
     those stay unread. Each placed fact is marked with the source tag a figure read from it names (``_PLACED_FROM``:
-    the concept the filing tagged, or ``_LINES_SUMMED_TAG`` for the converts summed; BUG-450)."""
+    the concept the filing tagged, or ``_LINES_SUMMED_TAG`` for the converts summed; BUG-450). Not a line that is a
+    noncurrent figure the filing tags on the date (``_AGREE``): the noncurrent debt tagged as current too (CME's 10-Q
+    for 2014-03-31 tags 2013's $2.107B of notes as UnsecuredLongTermDebt and UnsecuredDebtCurrent; BUG-453)."""
     current = _by_filing(us_gaap, "LiabilitiesCurrent")
     if not current or not any(tag in us_gaap for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,) + _MATURITY_LINES):
         return us_gaap
@@ -1115,11 +1195,16 @@ def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         return max([value for day, value in by_end[key[1]] if day <= filed[key[0]]], default=0.0)
     placed: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {"ShortTermBorrowings": {}, "LongTermDebtCurrent": {}}
 
+    noncurrent: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    for tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT:
+        for key, value in _by_filing(us_gaap, tag).items():
+            noncurrent[key].append(value)
+
     def facts(tag: str) -> Iterable[Tuple[Tuple[str, str], Dict[str, Any]]]:
         for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
             key = (e.get("accn"), e.get("end"))
             if (key in current and key not in total and not e.get("start") and isinstance(e.get("val"), (int, float))
-                    and e["val"] > 0):
+                    and e["val"] > 0 and not any(_agree(e["val"], figure) for figure in noncurrent.get(key, ()))):
                 yield key, e
 
     for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,):
@@ -2369,13 +2454,14 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     beside the current figures they hold (``_totals_beside_current_debt_set_aside``). Outside a vintage, an annual
     report's LongTermDebt a later one re-tags as an instrument's beside its noncurrent debt is set aside first
     (``_debt_retagged_set_aside``)."""
-    totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_current_totals_set_aside(_net_outflows_as_paid(
+    totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_zeros_set_aside(_debt_current_totals_set_aside(
+        _net_outflows_as_paid(
         _cash_parts_set_aside(_cash_totals_set_aside(_debt_retagged_set_aside(_debt_on_balance_sheet_dates(
             _debt_lines_summed(_current_debt_lines(_on_balance_sheet_dates(
                 _noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
                 _cost_parts_summed(_dollar_filings(
                     _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))))),
-            view)))))), view)
+            view))))), view)), view)
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(
         _da_signs_read(_current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined,

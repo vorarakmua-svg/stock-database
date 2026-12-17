@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 444
+**Open:** P0 0 · P1 0 · P2 0 · P3 5 · NEEDS-USER 0 · Decided: 11 · Verified: 446
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3059,15 +3059,22 @@ Repro: r49_420_later_filing_any survives because BUG-420's fixtures list filings
 Expected: a test, docstrings right, the window bounded (or documented).   Actual: as above.
 Fix (iteration 308, `qa/evidence/rev49fix-verify-mine.txt`, `qa/evidence/rev49fix-investigation.txt`): (a) a test with the later 10-Q/A listed first kills r49_420_later_filing_any; (b) portfolio.split_factor and load_gurus docstrings name the split history; (c) _split_restatements skips an amendment repeating the figure before it, so a 10-K/A filed after a split can't move BUG-184's window past the split. Census of the 153 detected filing splits: identical before and after (no value moves).
 ### BUG-452 [P3][VALID] A zero debt line outranks a real figure under another tag (TSLA FY2013, TWLO 2018-12-31, BIIB FY2014)
-Status: OPEN
-Found: the bug382 worker (iteration 310; class Z) | Fixed: | Regression test:
+Status: VERIFIED (iteration 311)
+Found: the bug382 worker (iteration 310; class Z) | Fixed: (this commit) | Regression tests: tests/test_debt_zero_lines.py (18); 6 failing first
 Repro: 25 records read long-term debt 0 beside a positive figure under another tag; most are right (all debt current: WDC, FAST, RMD, NTAP, RL, AXON), wrong at TSLA FY2013 (annual 0), TWLO 2018-12-31 (quarter 0), BIIB FY2014, TMUS FY2012, and PCG FY2019 / NVDA FY2016 (one concept tagged 0 and a real figure). `qa/evidence/bug382-investigation.txt`.
 Expected: a zero line doesn't hide a real figure where the debt isn't all current.   Actual: 0.
+Fix (iteration 311, `qa/evidence/bug452-investigation.txt`, `qa/evidence/b452-verify-mine.txt`): _debt_zeros_set_aside: a zero under a long-term debt tag is set aside only where its own filing tags a noncurrent debt line above zero on the date that isn't its current debt (not a lease), and a figure above zero under one of the field's own tags stands on the date (a filing of the view's forms; in a vintage, the zero's own filing). Runs before BUG-141's step. TSLA FY2013 0 -> $586.1M, BIIB FY2014 0 -> $580.3M, TWLO 2018-12-31 quarter 0 -> $434.5M; 13 records at 3 filers. Kept as filed and documented: all-current debt (WDC, FAST, RMD, NTAP, RL, AXON, SMCI), TMUS FY2012 (T-Mobile USA's column, debt to Deutsche Telekom), PCG FY2019 (liabilities subject to compromise), NVDA FY2016 (the gap is short-term ConvertibleDebtCurrent). Measured: 0 medians, verdicts, OE, historical values, labels, scores; TSLA FY2013 ROIC None -> -11.9%, BIIB FY2014 30.98 -> 29.21%; 5 history rows. Look-ahead 0.
 ### BUG-453 [P3][VALID] Year ends where one of annual and quarterly debt is empty (PYPL FY2025 $1.596B short-term debt in accrued liabilities)
-Status: OPEN
-Found: the bug382 worker (iteration 310; outside BUG-382's both-present census) | Fixed: | Regression test:
+Status: VERIFIED (iteration 311; the rest documented)
+Found: the bug382 worker (iteration 310; outside BUG-382's both-present census) | Fixed: (this commit) | Regression tests: tests/test_current_debt_concepts.py (11); 4 failing first
 Repro: PYPL FY2025's annual record has no short-term debt: the 10-K keeps $1.596B in accrued liabilities, later 10-Qs split it out; ADI FY2017/19 $0.30B UnsecuredDebtCurrent (unmapped); CME FY2012-13 $0.75B; XYL; TRGP FY2016; GEV FY2025; paper at GWW, CTAS, ELV. `qa/evidence/bug382-investigation.txt`.
 Expected: the figure read on both sides, or the gap documented.   Actual: one side empty.
+Fix (iteration 311, `qa/evidence/bug452-investigation.txt`, `qa/evidence/b452-verify-mine.txt`): 71 one-sided year ends classed (7 current concepts unread, 11 noncurrent, ~25 tagged by the 10-Qs only such as PYPL's $1.596B inside accrued liabilities, 3 banks, 9 before XBRL balance sheets, 6 census artefacts). BUG-415's lines also read ShortTermNonBankLoansAndNotesPayable as borrowings (CME) and UnsecuredDebtCurrent as maturities (ADI); a placed line equal to a noncurrent figure in the same filing is skipped (CME's 2014 10-Q tags its $2.107B notes both ways). 241 records at 8 filers (ADI, CME, CDNS, CF, TSCO, F, DAL, BMY one vintage), all short-term debt None -> a figure. One-sided 71 -> 67; README known gap for the rest. Measured: 0 medians, verdicts, OE, labels, composites; TSCO historical value 44.70 -> 44.79 (below, kept); 19 metrics_annual rows (CDNS FY2023 ROIC 37.7 -> 33.4%); 253 history rows at 7 tickers (CF fair values -4.7..+13.1%: FY2008 total debt now known). Not built (choices): ConvertibleDebtCurrent (would double-count LITE), ShortTermBankLoansAndNotesPayable (QCOM, HWM), short-term as total less noncurrent (XYL), the annual record reading a later 10-Q (PYPL).
+### BUG-454 [P3][PARSE] LUV's 2011 10-Qs tag the 2010 comparatives at a millionth of their scale (Q3 2010 operating income 772M read as 355 dollars)
+Status: OPEN
+Found: the bug448 worker (iteration 311) | Fixed: | Regression test:
+Repro: Southwest's 2011 10-Qs carry the 2010 quarters' figures in dollars where the rest of the filing is in millions-scaled units; the quarterly view reads them (HEAD and BUG-448's fix alike). `D:/stockdb-qa/bug448/out/bug448-investigation.txt`.
+Expected: the 2010 quarters at their scale, or the off-scale facts set aside.   Actual: Q3 2010 operating income $355.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

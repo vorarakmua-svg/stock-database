@@ -4527,3 +4527,14 @@ Result: BUG-382 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5395 passed, 2 skipped
 Commit: (this commit) fix(parser): year-end quarters read the noncurrent debt line; repeated debt totals set aside (BUG-382)
 Since review 49: 3 units.
+
+## Iteration 311: 2026-12-17: fix (BUG-452 zero debt lines, BUG-453 one-sided year ends)
+Picked: the bug452 worker (opus, base c95f3ab; sets b452a, b453a, b453doc stacked).
+Did: a zero long-term debt line gives way to a real figure where the filing's debt isn't all current; CME/ADI current debt concepts read; the rest documented.
+- RED 10 failed on HEAD's src; GREEN. Mutants b452a 18/18, b453a 7/7, requoted 4/4.
+- Moves: 0 medians/verdicts/OE/labels/composites; TSCO historical value 44.70 -> 44.79 (below); 258 history rows (CF, TWLO...). Look-ahead 0.
+- Filed BUG-454 (LUV 2010 comparatives off scale; from the bug448 worker).
+Result: BUG-452, 453 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5424 passed, 2 skipped
+Commit: (this commit) fix(parser): a zero debt line gives way to real debt; CME/ADI current debt read (BUG-452, BUG-453)
+Since review 49: 4 units.

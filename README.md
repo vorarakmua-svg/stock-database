@@ -2574,7 +2574,19 @@ numbers SEC filings report:
   the field reads after it is a part of that line, which is read instead: PulteGroup's 10-Ks
   tag $31-77M as LongTermDebt beside notes payable of $1.6-2.0B. A later filing that repeats the
   part alone doesn't bring it back (Biogen's FY2015 $18.1M), but a filing's vintage reads no
-  later filing's evidence.
+  later filing's evidence. A zero a filing tags under one of the field's tags, beside a noncurrent
+  debt line above zero it tags on the date (a tag the field reads, or a noncurrent debt concept it
+  doesn't, not a lease's) that isn't its current debt, is a line with nothing on it and gives way to
+  a figure the field reads there: Tesla's FY2013 10-K tags no long-term debt beside $0.59B of
+  convertible notes (the year reads the FY2014 10-K's $0.59B, not 0; the FY2013 10-K's own vintage
+  keeps 0), Biogen's FY2015 10-K a capital-lease line of 0 beside 2014's $0.58B of notes, Twilio's
+  2019 10-Qs no notes payable beside $0.43B of converts at 2018-12-31. Where the figure beside it is
+  the current debt, all the debt is current and the zero stands (Western Digital's FY2026: its
+  $1.05B of debt is due within a year); so it does where the field reads no other figure there
+  (CoStar's FY2018-19, Diamondback's FY2011, Netflix's FY2008, EQT's and Salesforce's quarters: lines
+  under concepts the field doesn't read, some not debt at all), and a zero in another filing, which
+  can restate the date (PG&E's FY2019 debt in liabilities subject to compromise) or be another
+  entity's (T-Mobile's FY2012 after the MetroPCS merger) (BUG-452).
 - **Noncurrent lines side by side.** Two noncurrent debt lines a filing tags on a date are read
   together only where a total of its debt it tags there is those lines and the current debt that
   total can hold, to the rounding, and no fewer of them (Dominion's FY2020 10-K: 2019's $29.0B of
@@ -2616,8 +2628,8 @@ numbers SEC filings report:
   none, so its debt reads N/A (BUG-444). A rule for these would reach other filers, so none is applied.
 - **Year ends read twice (left as filed).** The annual record reads a year end from the annual reports, the quarter
   on it from the 10-K and the later 10-Qs' comparative columns, so the two can differ. Of the 7,124 year ends where
-  both have long-term debt (census of the 504 cached filers, 2026-12-17), 16 differ by more than 0.5%, and 26 of the
-  5,805 with short-term debt; most are figures the filings themselves disagree on. A later 10-Q or 10-K restates
+  both have long-term debt (census of the 504 cached filers, 2026-12-17), 13 differ by more than 0.5%, and 26 of the
+  5,824 with short-term debt; most are figures the filings themselves disagree on. A later 10-Q or 10-K restates
   the year end, which the quarter reads (Air Products' FY2016: $3.91B after the Versum spin-off, the FY2016 10-K's
   $4.92B in the annual record; Ameriprise FY2009, Aptiv FY2025); the 10-Qs tag the year end under a concept ranked
   first of another scope (Broadcom's FY2021 10-Qs tag the notes' $41.24B principal as their noncurrent debt beside
@@ -2625,8 +2637,7 @@ numbers SEC filings report:
   FY2015 within 1%); or only the 10-Qs tag a line (Amazon's FY2021-22 short-term borrowings, $0.32B and $1.20B; Kraft
   Heinz FY2014, Cummins FY2008, GE HealthCare FY2022). A 10-K line under a concept the field doesn't read leaves
   the annual record short (Howmet's FY2008 $0.48B of bank loans, Snap-on's FY2015 $18M of notes, Lumentum's FY2022
-  converts, whose $2.41B LongTermDebt is the notes' principal), and a zero line under a concept ranked first stands
-  over the debt beside it (Biogen FY2014 and Tesla FY2013 read no long-term debt, Twilio's 2018-12-31 quarter none).
+  converts, whose $2.41B LongTermDebt is the notes' principal).
   Short-term debt and commercial paper split differently at Dominion FY2011-13, NextEra FY2010 and FY2013 and
   Clorox FY2019, whose total is the same; Exelon's FY2023-25 annual record keeps its total with the maturities
   beside the borrowings, the quarters the noncurrent line and both (total debt within 0.7%); ADP's FY2010-11
@@ -2643,13 +2654,31 @@ numbers SEC filings report:
   dates the trailing years step over (BUG-423). Their net debt stays unknown rather than short (see the valuation
   history's EV above). Twilio's 10-Qs for 2019-03-31 and 06-30 read $2-3M of notes beside $0.44B of convertible
   notes under a concept the field doesn't map (BUG-424).
+- **Year ends with debt on one side only (left as filed).** Of the year ends where the annual record or the quarter
+  on it has a debt figure (long-term debt, short-term debt, commercial paper) the other hasn't (census of the 504
+  cached filers, 2026-12-17: 67), most are a line only the 10-Qs tag: PayPal's FY2025 10-K keeps $1.60B of notes
+  inside its $6.01B of accrued liabilities, which its 2026 10-Qs show apart; GE Vernova's FY2025 10-K tags no
+  long-term debt line (its 10-Qs $0.27B); Xylem's FY2013 10-K tags its $1.24B total of debt and $1.20B of long-term
+  debt but no current line (its 10-Qs $42M); Lennar's FY2011-15 notes payable; Elevance's FY2020-21 and Grainger's
+  FY2025 commercial paper is tagged in later 10-Qs' notes only. Others are a 10-K line under a concept the field
+  doesn't read (Targa's FY2016 $0.28B of receivables financing, Qualcomm's FY2011 bank loans, Lumentum's FY2022
+  converts; Block's FY2023-25, Illumina's FY2021 and ADP's FY2015 other long-term debt, Intuit's FY2013-14 senior
+  notes); a bank's borrowings re-presented in the 10-Qs (Bank of America FY2014-15, Goldman Sachs FY2012); a year end
+  before the filer's 10-Ks carried a balance sheet in XBRL, whose quarter comes from 10-Q comparatives (Charter
+  FY2010, Con Ed FY2009, Exelon FY2008, KeyCorp FY2008, Morgan Stanley FY2008, Micron FY2009, LyondellBasell FY2010);
+  and an annual record whose period end isn't its balance sheet's date (Ciena FY2018, Deere FY2015, Johnson Controls
+  FY2014), whose quarter on the balance sheet's date has the same figures. Neither side is made from the other: the
+  annual record reads the annual reports (BUG-453).
 - **Short-term debt and commercial paper.** Short-term debt is the balance sheet's debt due
   within a year. A figure a filing tags on a day its balance sheet doesn't show is a note's, not read, as
   for long-term debt (GE's 10-Q for 2015-09-30 tags $2.0B at 2015-10-09, which made a quarter of its own). Lines a filing tags only under other concepts are read as its borrowings or its maturities on a
   balance sheet with current liabilities and no total of its current debt: notes and loans payable (Coca-Cola's
   FY2024 $1.50B of paper and other borrowings beside $0.65B of maturities: $2.15B, not $0.65B and its paper;
-  Colgate's, Oracle's FY2009-10), and the current part of other or convertible debt where no maturities above zero
-  are tagged (Block's, Akamai's converts), or beside smaller maturities where the converts' own parts make up their
+  Colgate's, Oracle's FY2009-10) and non-bank loans and notes (CME's FY2012-13 $0.75B), and the current part of
+  other, convertible or unsecured debt where no maturities above zero are tagged (Block's, Akamai's converts,
+  Analog Devices' FY2017 and FY2019 $0.30B of notes beside the unsecured long-term debt the field reads), not a line
+  that is a noncurrent figure the filing tags there too (CME's 10-Q for 2014-03-31 tags 2013's $2.11B of notes both
+  ways; BUG-453), or beside smaller maturities where the converts' own parts make up their
   total (Salesforce's FY2014 10-K: $0.57B, not $0.03B; the annual record reads $0.54B for FY2014, the FY2015
   10-K's column, which tags the $30M term loan as LoansPayableToBankCurrent, a concept not read).
   Where a filing shows its short-term borrowings and the current maturities of
