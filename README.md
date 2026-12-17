@@ -2881,6 +2881,18 @@ pipeline is designed so this never breaks ingestion or silently loses data:
   scores' **Debt**). Reading
   them would take each filing's instance (one more request a report, each 10-K back to the first) and a rule for
   which class or which segments make the company's figure, so none is read.
+- **A filing that lost its scale isn't read.** A filing can tag its dollar figures in millions or in thousands as
+  dollars: Southwest's 10-Qs of 2011-08-05 and 2011-10-25 (their 2010 comparatives too: the half year's operating
+  income 417 for $417M, which made Q2 2010 -$54M and Q3 2010 $772M), Kimberly-Clark's of 2010-05-07, Atmos
+  Energy's of 2011-02-09 (in thousands). Where more than half of the dollar figures a filing shares with other
+  filings (at least 10; zeros have no scale) are another filing's figure over 10^3 or 10^6 and agree with none,
+  and two other filings or more so give them, its dollar figures aren't read, in any record (annual, quarterly,
+  vintage, as-of); its share counts and per-share figures are (share counts have their own scale passes). The
+  other filings' figures stand: Southwest's Q2 and Q3 2010 operating income read $363M and $355M from their own
+  10-Qs, and a figure only such a filing gives is none (Southwest's balance sheet of 2011-06-30, Atmos Energy's of
+  2010-12-31) rather than its millions read as dollars. None is rescaled: such a filing can give a figure in
+  billions (Southwest's of 2011-08-05 gives AirTran's $3.2B purchase price as 3.2). One filing disagreeing with
+  another by 10^3 proves nothing alone: either could have lost the scale (BUG-454).
 - **One basis per identity.** Each field of a fiscal year takes its first tag, then its latest
   annual report, but an identity's figures are read together (BUG-062): cost of revenue and gross
   profit only from an annual report whose own revenue for the year agrees (within 0.5%) with the

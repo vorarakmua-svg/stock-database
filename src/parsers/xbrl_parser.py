@@ -293,16 +293,76 @@ def _foreign_filings(us_gaap: Dict[str, Any]) -> Dict[str, str]:
     return foreign
 
 
+#: The factors a filing's dollar figures are off by where it lost their scale: figures in thousands or in millions
+#: tagged as dollars (``_off_scale_filings``, BUG-454).
+_LOST_SCALES = (1.0e3, 1.0e6)
+#: The fewest dollar figures a filing shares with other filings that decide whether it lost their scale.
+_LOST_SCALE_MIN_SHARED = 10
+#: The tags whose figures decide it: the canonical fields' (the figures the records read).
+_LOST_SCALE_TAGS = tuple(dict.fromkeys(tag for field in CANONICAL_FIELDS for tag in field.tags))
+
+
+def _off_scale_filings(us_gaap: Dict[str, Any]) -> FrozenSet[str]:
+    """The filings (accessions) whose dollar figures lost their scale: of the dollar figures above or below zero they
+    give under a canonical field's tag for a period another filing gives too (at least ``_LOST_SCALE_MIN_SHARED``),
+    more than half are another filing's figure over 10^3 or 10^6 and agree with none, two other filings or more so
+    giving them (BUG-454). Southwest's 10-Qs of 2011-08-05 and 2011-10-25 tag every dollar figure in millions as
+    dollars (the 2010 comparatives too: the half year's operating income 417 for $417M), Kimberly-Clark's of
+    2010-05-07 likewise, Atmos Energy's of 2011-02-09 in thousands. One filing alone doesn't say which side lost the
+    scale: a filing whose figures were 10^3 too large would make the ones it repeats look so."""
+    figures: Dict[Tuple[str, Any, Any], List[Tuple[str, float]]] = defaultdict(list)
+    for name in _LOST_SCALE_TAGS:
+        for entry in us_gaap.get(name, {}).get("units", {}).get("USD", []):
+            val = entry.get("val")
+            if isinstance(val, (int, float)) and val != 0:
+                figures[(name, entry.get("start"), entry.get("end"))].append((entry.get("accn") or "", val))
+    shared: Counter = Counter()
+    off: Counter = Counter()
+    against: Dict[str, Set[str]] = defaultdict(set)
+    least = min(_LOST_SCALES) * (1 - 2 * _AGREE)  # the smallest gap a lost scale makes
+    for given in figures.values():
+        if len(given) < 2:
+            continue
+        sizes = [abs(val) for _, val in given]
+        if max(sizes) < least * min(sizes):  # no figure is another's over 10^3: none lost its scale
+            first = given[0][0]
+            if any(accn != first for accn, _ in given):
+                shared.update([accn for accn, _ in given])
+            continue
+        for accn, val in given:
+            others = [(filing, other) for filing, other in given if filing != accn]
+            if not others:
+                continue
+            shared[accn] += 1
+            if any(_agree(other, val) for _, other in others):
+                continue
+            larger = {filing for filing, other in others if any(_agree(other, val * k) for k in _LOST_SCALES)}
+            if larger:
+                off[accn] += 1
+                against[accn] |= larger
+    return frozenset(accn for accn, n in off.items()
+                     if shared[accn] >= _LOST_SCALE_MIN_SHARED and 2 * n > shared[accn] and len(against[accn]) >= 2)
+
+
 def _dollar_filings(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     """The filer's facts less those of its filings in another currency (see
     ``_foreign_filings``): a filer that switched to dollars keeps its filings since,
-    and one that left dollars its filings before."""
+    and one that left dollars its filings before; and less the dollar figures of the filings that lost their scale
+    (``_off_scale_filings``)."""
     foreign = _foreign_filings(us_gaap)
-    if not foreign:
-        return us_gaap
+    if foreign:
+        us_gaap = _without_filings(us_gaap, lambda accn, unit: accn in foreign)
+    off_scale = _off_scale_filings(us_gaap)
+    if off_scale:
+        us_gaap = _without_filings(us_gaap, lambda accn, unit: unit == "USD" and accn in off_scale)
+    return us_gaap
+
+
+def _without_filings(us_gaap: Dict[str, Any], dropped: Callable[[str, str], bool]) -> Dict[str, Any]:
+    """*us_gaap* less the facts whose filing (accession) and unit *dropped* names."""
     kept: Dict[str, Any] = {}
     for name, tag in us_gaap.items():
-        units = {unit: [e for e in entries if (e.get("accn") or "") not in foreign]
+        units = {unit: [e for e in entries if not dropped(e.get("accn") or "", unit)]
                  for unit, entries in tag.get("units", {}).items()}
         units = {unit: entries for unit, entries in units.items() if entries}
         if units:

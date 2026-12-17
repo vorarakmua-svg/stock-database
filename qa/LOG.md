@@ -4557,3 +4557,13 @@ Did: an opus reviewer, `qa/evidence/review50.txt`: 0 Critical, 1 Important (BUG-
 Result: review 50 RECORDED.
 Commit: (this commit) qa: code review 50 (BUG-455..457)
 Since review 50: 0 units.
+
+## Iteration 314: 2026-12-17: fix (BUG-454, filings that lost their dollar scale)
+Picked: the bug454 worker (opus, rebased onto aad2478).
+Did: a filing whose shared dollar figures are mostly another filing's over 10^3/10^6 has its USD facts set aside (LUV's two 2011 10-Qs, ATO's first XBRL 10-Q, KMB's 2010 10-Q).
+- RED 16 failed on HEAD's src; GREEN. Mutants b454 16/16, requoted 3/3, bug448.
+- Moves: 0 medians/verdicts/OE/labels/scores; 179 history months at LUV and ATO. Look-ahead 0 new.
+Result: BUG-454 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5455 passed, 2 skipped
+Commit: (this commit) fix(parser): a filing that lost its dollar scale is set aside (BUG-454)
+Since review 50: 1 unit.
