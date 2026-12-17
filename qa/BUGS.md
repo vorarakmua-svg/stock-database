@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 5 · NEEDS-USER 0 · Decided: 11 · Verified: 443
+**Open:** P0 0 · P1 0 · P2 0 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 444
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -2619,10 +2619,11 @@ Repro: src/valuation/inputs.py ~486-537, ~561 (`_restated_splits` counts a pair 
 Expected: one split.   Actual: the declared split plus a copy dated on the next 10-K.
 Fix (iteration 231, `qa/evidence/bug381-investigation.txt`): `_restated_splits` counts a pair as explained by a declared split dated after the first filing of the earlier view's count (walking back over the year's earlier views within 1% of it; a different count stops the walk, so a second real split of the same ratio is still found). split_history identical for all 502 (census head vs fix); the seven real cases unchanged.
 ### BUG-382 [P3][VALID] Annual and quarterly debt still disagree at 17 long-term and 23 short-term year ends
-Status: OPEN
-Found: the debt1 worker (iteration 234; split from BUG-144) | Fixed: | Regression test:
+Status: VERIFIED (iteration 310; the filings' own disagreements documented)
+Found: the debt1 worker (iteration 234; split from BUG-144) | Fixed: (this commit) | Regression tests: tests/test_year_end_quarter_maturities.py (7), tests/test_year_end_quarter_totals.py (10); 8 failing first
 Repro: census over 504 filers at 81b2e8e: long-term debt differs by more than 0.5% between the annual record and the quarter on the same year end at 17 of 7,073 (EXC FY2023-25 largest); short-term at 23 of 5,757. Also BUG-286's shape (b) (review 22 R8).
 Expected: one figure per balance-sheet date.   Actual: two.
+Fix (iteration 310, `qa/evidence/bug382-investigation.txt`, `qa/evidence/b382-verify-mine.txt`): census at 28db6ed: 17 long-term / 23 short-term pairs, classed by root cause. Two parser bugs fixed: (a) a year end isn't kept for the quarterly checkpoints as held by the 10-K's total when a 10-Q or 10-K tags LongTermDebtNoncurrent there (EXC year-end quarters' short-term debt 2.523 -> 3.926B 2023, 1.859 -> 3.312B 2024, 0.612 -> 2.277B 2025); (b) outside a vintage, a LongTermDebt total a filing sets aside as holding the maturities is set aside where another filing repeats the figure on that date, only when the noncurrent figure and current debt make it up within 0.5% (TRGP 2019-12-31 quarter 7.822 -> 7.440B; FY2021 6.597 -> 6.434B; BIIB FY2013 kept). 13 records change, all EXC and TRGP. Measured (engine over 502): 0 medians, verdicts, owner-earnings verdicts, historical values, labels; TRGP FY2021 ROIC 9.71 -> 9.90%; composites ATO 58 -> 56, LNT 46 -> 44 (TRGP's ROIC crosses their rank boundary); 15 history rows (EXC EV +1.4-1.7B; TRGP). Look-ahead 0. The rest (restatements R, scope T, 10-Q-only lines L, unread concepts U, paper P, sign/rounding F/B) is the filings disagreeing: README known-gap bullet. After: 16 long-term / 26 short-term (EXC's annual record keeps its 10-K total by design). Zero lines outranking real debt (class Z) -> BUG-452; pairs with one side empty -> BUG-453.
 ### BUG-383 [P2][VALID] A quarter whose long-term debt is a LongTermDebt total including current notes reads those notes again as short-term debt
 Status: VERIFIED (iteration 238)
 Found: code review 38 (`qa/evidence/review38.txt`, Important 1; regression from BUG-292, 48747b7) | Fixed: (this commit) | Regression tests: tests/test_debt_balance_sheet_lines.py (11 new); 5 failing first
@@ -3057,6 +3058,16 @@ Found: code review 49 (Notes; `D:/stockdb-qa/review49/mutants49.txt`) | Fixed: (
 Repro: r49_420_later_filing_any survives because BUG-420's fixtures list filings in filing order (a test with the later 10-Q first kills it); portfolio.split_factor (~332) and load_gurus (~487) docstrings still say split_events; N3: BUG-184's window starts at the last old-basis filing, so a 10-K/A filed after the split could put a spin-off factor in the window and split it twice (0 of 153 filing splits today).
 Expected: a test, docstrings right, the window bounded (or documented).   Actual: as above.
 Fix (iteration 308, `qa/evidence/rev49fix-verify-mine.txt`, `qa/evidence/rev49fix-investigation.txt`): (a) a test with the later 10-Q/A listed first kills r49_420_later_filing_any; (b) portfolio.split_factor and load_gurus docstrings name the split history; (c) _split_restatements skips an amendment repeating the figure before it, so a 10-K/A filed after a split can't move BUG-184's window past the split. Census of the 153 detected filing splits: identical before and after (no value moves).
+### BUG-452 [P3][VALID] A zero debt line outranks a real figure under another tag (TSLA FY2013, TWLO 2018-12-31, BIIB FY2014)
+Status: OPEN
+Found: the bug382 worker (iteration 310; class Z) | Fixed: | Regression test:
+Repro: 25 records read long-term debt 0 beside a positive figure under another tag; most are right (all debt current: WDC, FAST, RMD, NTAP, RL, AXON), wrong at TSLA FY2013 (annual 0), TWLO 2018-12-31 (quarter 0), BIIB FY2014, TMUS FY2012, and PCG FY2019 / NVDA FY2016 (one concept tagged 0 and a real figure). `qa/evidence/bug382-investigation.txt`.
+Expected: a zero line doesn't hide a real figure where the debt isn't all current.   Actual: 0.
+### BUG-453 [P3][VALID] Year ends where one of annual and quarterly debt is empty (PYPL FY2025 $1.596B short-term debt in accrued liabilities)
+Status: OPEN
+Found: the bug382 worker (iteration 310; outside BUG-382's both-present census) | Fixed: | Regression test:
+Repro: PYPL FY2025's annual record has no short-term debt: the 10-K keeps $1.596B in accrued liabilities, later 10-Qs split it out; ADI FY2017/19 $0.30B UnsecuredDebtCurrent (unmapped); CME FY2012-13 $0.75B; XYL; TRGP FY2016; GEV FY2025; paper at GWW, CTAS, ELV. `qa/evidence/bug382-investigation.txt`.
+Expected: the figure read on both sides, or the gap documented.   Actual: one side empty.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

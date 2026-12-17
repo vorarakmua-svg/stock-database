@@ -982,7 +982,7 @@ def _debt_current_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in aside]}}}
 
 
-def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+def _debt_totals_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
     """*us_gaap* less the LongTermDebt a filing tags beside a noncurrent figure, where its current
     debt holds the current maturities, so the total would count them twice (BA's FY2025 $53.85B
     beside $8.46B of current debt, where its balance sheet has $45.64B), or where it is below the
@@ -996,7 +996,15 @@ def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     A filing that tags no such figure there, nor LongTermDebtNoncurrent, weighs its noncurrent line under a concept
     long-term debt doesn't read (``_debt_lines``), which stands in the total's place as the date's
     LongTermDebtNoncurrent where the total gives way to it (Corpay's FY2021-25: $4.723B at FY2022, not its $7.037B
-    total, which counted the $2.314B of current maturities twice; BUG-290)."""
+    total, which counted the $2.314B of current maturities twice; BUG-290). Outside a vintage the same figure on the
+    date in any other filing goes with a total a filing of the view's records' forms sets aside as holding the
+    maturities, where its noncurrent figure and current debt make it up (``_AGREE``): TRGP's 2020 10-Qs repeat its
+    FY2019 10-K's $7.822B total at 2019-12-31 ($7.440B and $0.370B) without the current debt, which the year-end quarter
+    read beside them, and its FY2022 10-K FY2021's $6.597B, which the year read beside $0.150B (BUG-382). Not a total
+    the figures beside it don't make up, which a later filing can show to be the balance sheet's line: BIIB's FY2014
+    10-K repeats FY2013's $0.592B of notes payable, its FY2013 10-K tagged them beside a $0.568B note and $3.5M of
+    current debt; nor one below the noncurrent figure (its FY2016 10-K repeats FY2015's $6.522B without the $6.560B of
+    notes). A vintage is its own filing's view, and an as-of snapshot reads the facts known on its day."""
     if _DEBT_TOTAL not in us_gaap:
         return us_gaap
     noncurrent = _noncurrent_debt(us_gaap)
@@ -1021,6 +1029,12 @@ def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
              if key in noncurrent and (total < noncurrent[key] or holds_maturities(key))}
     if not aside:
         return us_gaap
+    if view != _VINTAGE_VIEW:  # the same total on the date in another filing holds them too (BUG-382)
+        forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
+        form = {e.get("accn"): e.get("form") or "" for e in us_gaap[_DEBT_TOTAL].get("units", {}).get("USD", [])}
+        figures = {(end, totals[key]) for key in aside for accn, end in (key,) if form.get(accn) in forms and _agree(
+            totals[key], noncurrent[key] + max(current.get(key, 0), either.get(key, 0), borrowings.get(key, 0)))}
+        aside |= {(accn, end) for (accn, end), value in totals.items() if (end, value) in figures}
     units = us_gaap[_DEBT_TOTAL].get("units", {})
     kept = [e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in aside]
     out = {**us_gaap, _DEBT_TOTAL: {**us_gaap[_DEBT_TOTAL], "units": {**units, "USD": kept}}}
@@ -1314,6 +1328,9 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     LongTermDebtNoncurrent: the annual record and the quarterly checkpoints read their long-term and short-term debt
     from different filings (EXC's FY2023 10-K tags the total, its FY2024 10-K the borrowings and maturities; its 10-Qs'
     comparative LongTermDebtNoncurrent the annual record never reads; ADBE's 10-Q totals no annual record reads at all).
+    A quarter reads a LongTermDebtNoncurrent of any of its forms on the year end before the total, so a year end where
+    one tags it isn't kept for the quarterly checkpoints: EXC's 2023-12-31 quarter reads its 10-Qs' $39.692B beside its
+    $2.523B of borrowings and $1.403B of maturities, not the borrowings alone (BUG-382).
     A vintage reads its own filing alone, so no year end is kept there: XEL's FY2024 10-K's vintage read $29.114B as
     known then and $28.011B once its FY2025 10-K had tagged the year end's noncurrent line as LongTermDebt (BUG-267).
     A filing whose LongTermDebt on a date is, to the rounding, the noncurrent figure an earlier filing tags there beside
@@ -1322,8 +1339,9 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     FY2025 10-K (2024's $27.316B, its FY2024 10-K's LongTermDebtAndCapitalLeaseObligations; FY2025's $31.832B beside
     $1.550B of borrowings and $501M of maturities; BUG-413)."""
     ltdnc = _by_filing(us_gaap, "LongTermDebtNoncurrent")
+    read_forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS  # the forms the view's records read
     annual_ltdnc = {e["end"] for e in us_gaap.get("LongTermDebtNoncurrent", {}).get("units", {}).get("USD", [])
-                    if e.get("end") and not e.get("start") and e.get("form") in _ANNUAL_FORMS}
+                    if e.get("end") and not e.get("start") and e.get("form") in read_forms}
     noncurrent = _noncurrent_debt(us_gaap)
     totals = [e for e in us_gaap.get(_DEBT_TOTAL, {}).get("units", {}).get("USD", []) if e.get("accn") and e.get(
         "end") and not e.get("start") and isinstance(e.get("val"), (int, float))]
@@ -2357,7 +2375,7 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
                 _noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
                 _cost_parts_summed(_dollar_filings(
                     _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))))),
-            view)))))))
+            view)))))), view)
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(
         _da_signs_read(_current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined,

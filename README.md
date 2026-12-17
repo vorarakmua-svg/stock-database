@@ -2529,7 +2529,10 @@ numbers SEC filings report:
   the filer's total with the maturities where no short-term figure holds them. A noncurrent
   line tagged under a concept long-term debt doesn't otherwise read stands in for the total
   where the two lines make it up (Corpay's FY2022: $4.7B of notes beside $2.3B of current
-  maturities, total debt $7.0B, not $9.4B).
+  maturities, total debt $7.0B, not $9.4B). A total one filing shows to be its noncurrent figure and its current
+  debt is set aside in every other filing that repeats it on that date without them (Targa's 2020 10-Qs and FY2022
+  10-K: its 2019-12-31 quarter $7.44B beside $0.37B of current debt, not its $7.82B total; FY2021 $6.43B, not
+  $6.60B; BUG-382).
 - **Totals with current debt.** A filer that tags no long-term debt figure the field reads before has
   its debt and lease obligations read, a total of LongTermDebt's kind, whose LongTermDebt under half of it is
   a part (Host Hotels' FY2024: $5.1B, not its credit facility's $0.9B), and whose notes payable at 95% of it or
@@ -2600,7 +2603,10 @@ numbers SEC filings report:
   2026-08-31, where the quarter had none); not beside commercial paper, nor beside a total with
   current debt read as long-term debt, which can hold the line, nor beside a long-term debt or
   notes payable total the 10-Q shows holding it (Amgen's 10-Q for 2014-03-31: $32.0B of debt, its
-  $29.5B of notes and the $2.5B due within a year, which aren't added again).
+  $29.5B of notes and the $2.5B due within a year, which aren't added again). A quarter on a fiscal year end reads
+  its 10-Qs' comparative noncurrent line ahead of an annual report's total, so the maturities that total holds are
+  read beside the borrowings there (Exelon's 2023-12-31: $39.69B and $3.93B of short-term debt, not $2.52B; the
+  annual record keeps its 10-K's $41.28B total beside the $2.52B of borrowings; BUG-382).
 - **Known debt gaps (single filers, left as filed).** Duke Energy's FY2010 short-term debt reads $1.66B, its
   FY2011 10-K's ShortTermBorrowings beside current liabilities that add up without them ($0.49B of current debt);
   Western Digital's FY2015 mixes its FY2015 10-K's $0.26B of borrowings with the FY2016 10-K's long-term debt
@@ -2608,6 +2614,24 @@ numbers SEC filings report:
   10-K restates for the DISH merger (BUG-418). Ford tags its debt with its own concepts since FY2018, which the
   SEC's company facts don't carry: FY2018-20 read a small class of it ($0.60B, $0.60B, $0.47B) and FY2021-25
   none, so its debt reads N/A (BUG-444). A rule for these would reach other filers, so none is applied.
+- **Year ends read twice (left as filed).** The annual record reads a year end from the annual reports, the quarter
+  on it from the 10-K and the later 10-Qs' comparative columns, so the two can differ. Of the 7,124 year ends where
+  both have long-term debt (census of the 504 cached filers, 2026-12-17), 16 differ by more than 0.5%, and 26 of the
+  5,805 with short-term debt; most are figures the filings themselves disagree on. A later 10-Q or 10-K restates
+  the year end, which the quarter reads (Air Products' FY2016: $3.91B after the Versum spin-off, the FY2016 10-K's
+  $4.92B in the annual record; Ameriprise FY2009, Aptiv FY2025); the 10-Qs tag the year end under a concept ranked
+  first of another scope (Broadcom's FY2021 10-Qs tag the notes' $41.24B principal as their noncurrent debt beside
+  the balance sheet's $39.44B, which the annual record reads; AMD FY2012, Teledyne FY2015, Copart FY2021, O'Reilly
+  FY2015 within 1%); or only the 10-Qs tag a line (Amazon's FY2021-22 short-term borrowings, $0.32B and $1.20B; Kraft
+  Heinz FY2014, Cummins FY2008, GE HealthCare FY2022). A 10-K line under a concept the field doesn't read leaves
+  the annual record short (Howmet's FY2008 $0.48B of bank loans, Snap-on's FY2015 $18M of notes, Lumentum's FY2022
+  converts, whose $2.41B LongTermDebt is the notes' principal), and a zero line under a concept ranked first stands
+  over the debt beside it (Biogen FY2014 and Tesla FY2013 read no long-term debt, Twilio's 2018-12-31 quarter none).
+  Short-term debt and commercial paper split differently at Dominion FY2011-13, NextEra FY2010 and FY2013 and
+  Clorox FY2019, whose total is the same; Exelon's FY2023-25 annual record keeps its total with the maturities
+  beside the borrowings, the quarters the noncurrent line and both (total debt within 0.7%); ADP's FY2010-11
+  10-Ks sign their $2.8M of maturities negative. A rule for one figure would pick between filings that
+  disagree, so none is applied (BUG-382).
 - **Quarters without long-term debt (left unknown).** Of the quarterly checkpoints with no long-term debt beside
   an annual record that has it (census of the 504 cached filers, 2026-12-09): 315 at 81 filers are 10-Qs that tag
   no debt line the SEC's company facts carry (Caterpillar 53, GM 33, BNY 16, Baxter 13, Lennar 12; their own

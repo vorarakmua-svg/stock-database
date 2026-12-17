@@ -4516,3 +4516,14 @@ Result: BUG-375 VERIFIED (TXT FY2022-25 residual documented).
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5378 passed, 2 skipped
 Commit: (this commit) fix(scores): long-term debt issued with no debt tagged reads debt unknown (BUG-375)
 Since review 49: 2 units.
+
+## Iteration 310: 2026-12-17: fix (BUG-382, annual vs quarterly debt at the same year end)
+Picked: the bug382 worker (opus, base 28db6ed; sets b382a, b382b, b382doc stacked).
+Did: EXC's year-end quarters read the noncurrent line before the total; TRGP's repeated LongTermDebt total set aside where the figures make it up; README known gaps for the filings' own disagreements.
+- RED 8 failed on HEAD's src; GREEN. Mutants b382a 3/3, b382b 8/8, bug159 requoted 1/1, bug290, debt5.
+- Moves: 0 medians/verdicts/OE/labels; composites ATO 58 -> 56, LNT 46 -> 44; TRGP FY2021 ROIC; 15 history rows (EXC, TRGP). Look-ahead 0.
+- Filed BUG-452 (zero lines outrank real debt), BUG-453 (one side empty, PYPL FY2025).
+Result: BUG-382 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5395 passed, 2 skipped
+Commit: (this commit) fix(parser): year-end quarters read the noncurrent debt line; repeated debt totals set aside (BUG-382)
+Since review 49: 3 units.
