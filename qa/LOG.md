@@ -4538,3 +4538,13 @@ Result: BUG-452, 453 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5424 passed, 2 skipped
 Commit: (this commit) fix(parser): a zero debt line gives way to real debt; CME/ADI current debt read (BUG-452, BUG-453)
 Since review 49: 4 units.
+
+## Iteration 312: 2026-12-17: fix (BUG-448, Q2/Q3 rungs on one vintage)
+Picked: the bug448 worker (opus, base 28db6ed; applies on f848ed1).
+Did: a Q2/Q3 rung is re-read on the other rung's vintage only where the filings show it safe (R1 neighbour filed before the restatement, R2 the vintage states the quarter, R3 no new negative neighbour).
+- RED 7 failed on HEAD's src; GREEN. Mutants bug448 20/20; bug430q4, bug430B, bug438, bug275.
+- Moves: 0 medians/verdicts/OE/scores; label DVN near -> above (USER approved 2026-12-17); 4 composites; 56 out-of-line quarters cleared, 2 made.
+Result: BUG-448 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5437 passed, 2 skipped
+Commit: (this commit) fix(parser): second and third quarters difference rungs from one vintage where the filings allow (BUG-448)
+Since review 49: 5 units (review 50 due).

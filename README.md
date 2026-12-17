@@ -2439,15 +2439,22 @@ numbers SEC filings report:
   only Q4's are derived. An own count makes a quarter only one quarter on from its ladder's
   last rung, else fills one the filings hold: a 10-K re-dating a first quarter six days after
   its 10-Q's (Analog Devices' 2011-02-04) makes none (BUG-096). Derived values are tagged in `_source_tags`.
-- **A fourth quarter on one vintage.** Each rung is its latest filing's figure, so a year a later 10-K restated, less
+- **Quarters on one vintage.** Each rung is its latest filing's figure, so a year a later 10-K restated, less
   nine months last filed before that, put a fourth quarter on two bases (HP's FY2014 revenue restated after its
   separation, $56.65B, less $83.05B as first filed: Q4 -$26.4B; BUG-430). Where the year or the nine months was last
   filed after the other, it is read as the filings gave it on the other's last filing day (the last figure before it,
   or the first after where the other's figure had changed since: GE's nine months of 2014 recast for GE Capital go
   with the year recast after them); the annual record keeps the restated year, so a restated year's four quarters
-  add up to the year as it stood then, which the data-quality score's quarterly-sum check accepts. Only the fourth
-  quarter: the first three difference their rungs as last filed. Not per-share figures or counts (their own split and scale rules), nor D&A (its rungs read as the year's latest
-  10-K reads its line, its years on two bases spread).
+  add up to the year as it stood then, which the data-quality score's quarterly-sum check accepts. A second or third
+  quarter's rung is read so too where a filing of that vintage (the re-read figure's or the other rung's) states the
+  quarter that way, under the same tag, and the rung's other neighbour, as kept, was filed before the rung was
+  restated: the rung is then one figure in both quarters it bounds, so the year's quarters still add up to a filing's
+  view of it (GE's first quarter of 2009, its goods alone in a 10-K of 2011, $14.3B, beside a half year of $77.5B,
+  made Q2 $63.3B; read as the 10-Qs gave it, $38.4B, Q2 is the $39.1B they state; BUG-448). Not where the neighbour
+  was restated with the rung (WY's half year and nine months of 2015, recast together for the fibers it sold), nor
+  where the rung's other quarter would go below zero; such quarters still difference as last filed. Not per-share
+  figures or counts (their own split and scale rules), nor D&A (its rungs read as the year's latest 10-K reads its
+  line, its years on two bases spread).
 - **One split basis per year.** A stock split restates only the filings made after it,
   so a year's figures can come from both sides of one. Each quarter's per-share figures
   and share counts are put on the basis of its year's annual figures, as

@@ -1,7 +1,8 @@
 """A fourth quarter's year and nine months differenced on one vintage (BUG-430): a year's figure restated in a later
 10-K, less the nine months as first filed, made a fourth quarter on two bases (HPQ's FY2014 revenue, restated after
-its separation, less the nine months as filed before it: -$26.4B). The first three quarters difference their rungs as
-last filed."""
+its separation, less the nine months as filed before it: -$26.4B). A second or third quarter's rungs go on one vintage
+where a filing of that vintage states the quarter so and the rung read as then leaves its other quarter on one
+vintage too (BUG-448); else they difference as last filed."""
 
 import pytest
 
@@ -93,31 +94,85 @@ def test_a_rung_read_as_then_is_the_ladders_own_choice_of_tag():
     assert quarters["2016-12-31"]["cost_of_revenue"] == pytest.approx(2603.1e6)  # not 6,900.3
 
 
+# the quarters of 2010 a 10-Q states beside its year to date
+_Q2, _Q3 = ("2010-04-01", "2010-06-30"), ("2010-07-01", "2010-09-30")
+
+
 def test_nine_months_restated_after_the_years_last_filing_are_read_as_then():
     # the nine months restated (280) by a filing of 2012-05-01 after the year's last filing (2012-02-01): the fourth
-    # quarter differences the year with the nine months as then (300); the third quarter reads them as last filed
+    # quarter differences the year with the nine months as then (300), and so does the third, as their 10-Qs state it
+    # (BUG-448)
     h1, nine, year = (("2010-01-01", e) for e in ("2010-06-30", "2010-09-30", "2010-12-31"))
     quarters = _quarters(("2010-08-01", "10-Q", h1, 190.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
-                         ("2011-02-01", "10-K", year, 400.0e6), ("2011-08-01", "10-Q", h1, 190.0e6),
-                         ("2011-11-01", "10-Q", nine, 300.0e6), ("2012-02-01", "10-K", year, 400.0e6),
-                         ("2012-05-01", "10-Q", nine, 280.0e6))
+                         ("2010-11-01", "10-Q", _Q3, 110.0e6), ("2011-02-01", "10-K", year, 400.0e6),
+                         ("2011-08-01", "10-Q", h1, 190.0e6), ("2011-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-11-01", "10-Q", _Q3, 110.0e6), ("2012-02-01", "10-K", year, 400.0e6),
+                         ("2012-05-01", "10-Q", nine, 280.0e6), ("2012-05-01", "10-Q", _Q3, 90.0e6))
     assert quarters["2010-12-31"]["revenue"] == pytest.approx(100.0e6)  # not 120
-    assert quarters["2010-09-30"]["revenue"] == pytest.approx(90.0e6)  # 280 less 190, as before
+    assert quarters["2010-09-30"]["revenue"] == pytest.approx(110.0e6)  # not 280 less 190: the year sums to 400
 
 
-def test_a_quarter_before_the_fourth_differences_its_rungs_as_last_filed():
-    # a first quarter restated by a 10-K of 2012 (80) after the half year's last filing (2011-08-01): the second quarter
-    # differences the half year with the first quarter as last filed, as before the rule
+def test_a_first_quarter_restated_alone_is_read_as_the_half_years_filings_read_it():
+    # a first quarter restated by a 10-K of 2012 (80) after the half year's last filing (2011-08-01), which nothing
+    # else restates: the first quarter as then (100), so the second is the half year less it, as its 10-Qs state it
+    q1, h1 = ("2010-01-01", "2010-03-31"), ("2010-01-01", "2010-06-30")
+    filings = [("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, 210.0e6),
+               ("2010-08-01", "10-Q", _Q2, 110.0e6), ("2011-05-01", "10-Q", q1, 100.0e6),
+               ("2011-08-01", "10-Q", h1, 210.0e6), ("2011-08-01", "10-Q", _Q2, 110.0e6),
+               ("2012-02-01", "10-K", q1, 80.0e6)]
+    quarters = _quarters(*filings)
+    assert [quarters[e]["revenue"] for e in ("2010-03-31", "2010-06-30")] == [100.0e6, pytest.approx(110.0e6)]
+    # its only neighbour is the year's start: nine months restated after the 10-K (290) don't hold it back, and are
+    # read with the half year as then (300) in their own step
+    nine = ("2010-01-01", "2010-09-30")
+    quarters = _quarters(*filings, ("2010-11-01", "10-Q", nine, 300.0e6), ("2010-11-01", "10-Q", _Q3, 90.0e6),
+                         ("2012-05-01", "10-Q", nine, 290.0e6), ("2012-05-01", "10-Q", _Q3, 80.0e6))
+    assert [quarters[e]["revenue"] for e in ("2010-03-31", "2010-06-30", "2010-09-30")] == \
+        [100.0e6, pytest.approx(110.0e6), pytest.approx(90.0e6)]
+
+
+def test_a_quarter_no_filing_of_the_vintage_states_differences_as_last_filed():
+    # the same first quarter restated alone, its 10-Qs stating a second quarter of 130 (the half year less 80):
+    # no filing states the 110 the first quarter as then would give
     q1, h1 = ("2010-01-01", "2010-03-31"), ("2010-01-01", "2010-06-30")
     quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, 210.0e6),
-                         ("2011-05-01", "10-Q", q1, 100.0e6), ("2011-08-01", "10-Q", h1, 210.0e6),
-                         ("2012-02-01", "10-K", q1, 80.0e6))
-    assert quarters["2010-06-30"]["revenue"] == pytest.approx(130.0e6)
-    assert quarters["2010-03-31"]["revenue"] == 80.0e6
-    # the half year restated (180) in a 10-K/A of 2012-02-01 that also gives the nine months (280)
+                         ("2010-08-01", "10-Q", _Q2, 130.0e6), ("2011-05-01", "10-Q", q1, 100.0e6),
+                         ("2011-08-01", "10-Q", h1, 210.0e6), ("2012-02-01", "10-K", q1, 80.0e6),
+                         ("2012-02-01", "10-K", _Q2, 110.0e6))  # a later filing's quarter is no vintage's
+    assert [quarters[e]["revenue"] for e in ("2010-03-31", "2010-06-30")] == [80.0e6, pytest.approx(130.0e6)]
+    # AEP's 2023 net income in $M: its 10-Q of 2023-11-02 tags the nine months as the half year's 916.5 and the third
+    # quarter as the second's 516.1; its 10-Q of 2024 gives 1,874.8 and 958.3. The nine months as then would make a
+    # third quarter of 0, which no filing states
+    h1, nine, year = (("2023-01-01", e) for e in ("2023-06-30", "2023-09-30", "2023-12-31"))
+    q3 = ("2023-07-01", "2023-09-30")
+    quarters = _quarters(("2023-07-27", "10-Q", h1, 916.5e6), ("2023-11-02", "10-Q", nine, 916.5e6),
+                         ("2023-11-02", "10-Q", q3, 516.1e6), ("2024-02-26", "10-K", year, 2212.6e6),
+                         ("2024-07-30", "10-Q", h1, 916.5e6), ("2024-11-06", "10-Q", nine, 1874.8e6),
+                         ("2024-11-06", "10-Q", q3, 958.3e6), tag="NetIncomeLoss")
+    assert quarters["2023-09-30"]["net_income"] == pytest.approx(958.3e6)  # not 0
+
+
+def test_a_rung_repeated_as_then_stands_beside_a_neighbour_filed_before_its_restatement():
+    # the nine months filed as 300 in 2010, again in 2011 and in a 10-Q/A of 2012-01-15, restated (280) only on
+    # 2012-05-01; the year first filed on 2012-02-01, between the repeats and the restatement: the nine months as then
+    # in the third quarter and the fourth
+    h1, nine, year = (("2010-01-01", e) for e in ("2010-06-30", "2010-09-30", "2010-12-31"))
+    quarters = _quarters(("2010-08-01", "10-Q", h1, 190.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-08-01", "10-Q", h1, 190.0e6), ("2011-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-11-01", "10-Q", _Q3, 110.0e6), ("2012-01-15", "10-Q/A", nine, 300.0e6),
+                         ("2012-01-15", "10-Q/A", _Q3, 110.0e6), ("2012-02-01", "10-K", year, 400.0e6),
+                         ("2012-05-01", "10-Q", nine, 280.0e6), ("2012-05-01", "10-Q", _Q3, 90.0e6))
+    assert [quarters[e]["revenue"] for e in ("2010-09-30", "2010-12-31")] == \
+        [pytest.approx(110.0e6), pytest.approx(100.0e6)]
+
+
+def test_a_half_year_restated_with_the_nine_months_differences_as_last_filed():
+    # the half year restated (180) in a 10-K/A of 2012-02-01 that also gives the nine months (280): the half year as
+    # then (200) would put the third quarter on two vintages (280 less 200), so both difference as last filed
     q1, h1, nine = (("2010-01-01", e) for e in ("2010-03-31", "2010-06-30", "2010-09-30"))
     quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, 200.0e6),
-                         ("2010-11-01", "10-Q", nine, 300.0e6), ("2011-05-01", "10-Q", q1, 100.0e6),
+                         ("2010-08-01", "10-Q", _Q2, 100.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
+                         ("2010-11-01", "10-Q", _Q3, 100.0e6), ("2011-05-01", "10-Q", q1, 100.0e6),
                          ("2012-02-01", "10-K", h1, 180.0e6), ("2012-02-01", "10-K", nine, 280.0e6))
     assert [quarters[e]["revenue"] for e in ("2010-06-30", "2010-09-30")] == \
         [pytest.approx(80.0e6), pytest.approx(100.0e6)]
@@ -226,3 +281,148 @@ def test_a_zero_as_then_never_reads_even_where_the_quarter_stays_above_zero():
     filings = [("2010-11-01", "10-Q", nine, -50.0e6), ("2011-02-01", "10-K", year, 0.0),
                ("2011-11-01", "10-Q", nine, -50.0e6), ("2012-02-01", "10-K", year, -80.0e6)]
     assert _quarters(*filings, tag="NetIncomeLoss")["2010-12-31"]["net_income"] == pytest.approx(-30.0e6)
+
+
+# GE's 2009 revenue in $M: its 10-Qs of 2009 and 2010 give the first quarter, half year and nine months, and the
+# second quarter beside them; its 10-K of 2011 tags the first and second quarters' goods alone (14,278, 12,943) as
+# their revenue, after the half year's last filing (2010-08-02)
+_G1, _G2, _G9, _GY = (("2009-01-01", e) for e in ("2009-03-31", "2009-06-30", "2009-09-30", "2009-12-31"))
+_GQ2 = ("2009-04-01", "2009-06-30")
+_GE09 = [("2009-05-01", "10-Q", _G1, 38411.0e6), ("2009-08-03", "10-Q", _G2, 77493.0e6),
+         ("2009-08-03", "10-Q", _GQ2, 39082.0e6), ("2009-11-02", "10-Q", _G9, 115345.0e6),
+         ("2010-02-19", "10-K", _GY, 156783.0e6), ("2010-05-07", "10-Q", _G1, 38438.0e6),
+         ("2010-08-02", "10-Q", _G2, 77546.0e6), ("2010-08-02", "10-Q", _GQ2, 39108.0e6),
+         ("2010-11-03", "10-Q", _G9, 115345.0e6), ("2011-02-25", "10-K", _G1, 14278.0e6),
+         ("2011-02-25", "10-K", _GQ2, 12943.0e6)]
+
+
+def test_a_first_quarter_restated_after_the_half_year_is_read_as_then_in_both_quarters():
+    quarters = _quarters(*_GE09)
+    assert [quarters[e]["revenue"] for e in ("2009-03-31", "2009-06-30", "2009-09-30", "2009-12-31")] == \
+        [38438.0e6, pytest.approx(39108.0e6), pytest.approx(37799.0e6), pytest.approx(41438.0e6)]
+    # one figure for the first quarter in both its quarters: the four sum to the year the 10-K of 2010 gives
+    assert sum(quarters[e]["revenue"] for e in ("2009-03-31", "2009-06-30", "2009-09-30", "2009-12-31")) == \
+        pytest.approx(156783.0e6)
+
+
+def test_a_half_year_restated_alone_is_read_as_then_in_both_its_quarters():
+    # the half year amended to 190 (a 10-Q/A of 2011-09-15) after the first quarter's last filing, the nine months
+    # never restated: the half year as then (210) in the second quarter and the third
+    q1, h1, nine = (("2010-01-01", e) for e in ("2010-03-31", "2010-06-30", "2010-09-30"))
+    quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, 210.0e6),
+                         ("2010-08-01", "10-Q", _Q2, 110.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-05-01", "10-Q", q1, 100.0e6), ("2011-09-15", "10-Q/A", h1, 190.0e6),
+                         ("2011-09-15", "10-Q/A", _Q2, 90.0e6), ("2011-11-01", "10-Q", nine, 300.0e6))
+    assert [quarters[e]["revenue"] for e in ("2010-06-30", "2010-09-30")] == \
+        [pytest.approx(110.0e6), pytest.approx(90.0e6)]  # not 90 and 110
+
+
+# WY's 2015 cost of revenue in $M: the first quarter's 1,385 in its 10-Qs of 2015 and 2016; the half year (2,859 ->
+# 2,050), second quarter (1,474 -> 1,057), nine months (4,304 -> 3,123) and year (5,694 -> 4,121) restated for the
+# cellulose fibers it sold in 2016
+_W1, _W2, _W9, _WY = (("2015-01-01", e) for e in ("2015-03-31", "2015-06-30", "2015-09-30", "2015-12-31"))
+_WQ2 = ("2015-04-01", "2015-06-30")
+_WY15 = [("2015-05-01", "10-Q", _W1, 1385.0e6), ("2015-07-31", "10-Q", _W2, 2859.0e6),
+         ("2015-07-31", "10-Q", _WQ2, 1474.0e6), ("2015-10-30", "10-Q", _W9, 4304.0e6),
+         ("2016-02-17", "10-K", _WY, 5694.0e6), ("2016-05-06", "10-Q", _W1, 1385.0e6),
+         ("2016-08-05", "10-Q", _W2, 2050.0e6), ("2016-08-05", "10-Q", _WQ2, 1057.0e6),
+         ("2016-10-28", "10-Q", _W9, 3123.0e6), ("2017-02-24", "10-K", _WY, 4121.0e6)]
+
+
+def test_a_rung_read_as_then_that_puts_its_other_quarter_on_two_vintages_is_left_as_last_filed():
+    # the half year as then (2,859), the second quarter its 10-Q states, would leave the third quarter the restated
+    # nine months less it: as last filed
+    quarters = _quarters(*_WY15, tag="CostOfGoodsSold")
+    assert [quarters[e]["cost_of_revenue"] for e in ("2015-06-30", "2015-09-30", "2015-12-31")] == \
+        [pytest.approx(665.0e6), pytest.approx(1073.0e6), pytest.approx(998.0e6)]
+
+
+def test_nine_months_as_then_beside_a_year_restated_since_are_left_as_last_filed():
+    # OXY's 2019 revenue in $M: the nine months as filed in 2019 (12,397) beside the half year's 10-Q of 2020 would
+    # leave the fourth quarter the year as restated in 2021 (20,911) less them, where the year as then was 20,393
+    h1, nine, year = (("2019-01-01", e) for e in ("2019-06-30", "2019-09-30", "2019-12-31"))
+    q3 = ("2019-07-01", "2019-09-30")
+    filings = [("2019-07-31", "10-Q", h1, 8424.0e6), ("2019-11-04", "10-Q", nine, 12397.0e6),
+               ("2020-02-28", "10-K", year, 20393.0e6), ("2020-08-10", "10-Q", h1, 8424.0e6),
+               ("2020-11-09", "10-Q", nine, 14283.0e6), ("2020-11-09", "10-Q", q3, 5859.0e6)]
+    stated = ("2019-11-04", "10-Q", q3, 3973.0e6)  # as if the 10-Q of 2019 stated the quarter so
+    quarters = _quarters(*filings, stated, ("2021-02-26", "10-K", year, 20911.0e6))
+    assert quarters["2019-09-30"]["revenue"] == pytest.approx(5859.0e6)  # not 3,973
+    # with the year never restated, the nine months as then go in the third quarter and the fourth
+    quarters = _quarters(*filings, stated)
+    assert [quarters[e]["revenue"] for e in ("2019-09-30", "2019-12-31")] == \
+        [pytest.approx(3973.0e6), pytest.approx(7996.0e6)]
+    # but not as filed: the 10-Q of 2019 states a third quarter of 5,231 (it tags the two revenue lines the other way
+    # round), so no filing of that vintage states 3,973 under the rungs' tag
+    quarters = _quarters(*filings, ("2019-11-04", "10-Q", q3, {"Revenues": 5231.0e6, "SalesRevenueNet": 3973.0e6}))
+    assert quarters["2019-09-30"]["revenue"] == pytest.approx(5859.0e6)
+
+
+def test_a_rung_as_then_that_would_take_its_other_quarter_below_zero_is_left_as_last_filed():
+    # the half year as then (210, its second quarter stated) above the nine months (200): the third quarter below zero
+    q1, h1, nine = (("2010-01-01", e) for e in ("2010-03-31", "2010-06-30", "2010-09-30"))
+    quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, 210.0e6),
+                         ("2010-08-01", "10-Q", _Q2, 110.0e6), ("2010-11-01", "10-Q", nine, 200.0e6),
+                         ("2011-05-01", "10-Q", q1, 100.0e6), ("2011-09-15", "10-Q/A", h1, 190.0e6),
+                         ("2011-11-01", "10-Q", nine, 200.0e6))
+    assert [quarters[e]["revenue"] for e in ("2010-06-30", "2010-09-30")] == \
+        [pytest.approx(90.0e6), pytest.approx(10.0e6)]
+
+
+def test_an_outflow_as_then_is_weighed_by_its_size():
+    # capex, stored as a size: the first quarter last tagged -$250M (a 10-K), as then $100M, the half year -$210M and
+    # its second quarter -$110M: sizes $100M and $110M, though the half year less the first quarter as then is below
+    # zero as tagged
+    q1, h1 = ("2010-01-01", "2010-03-31"), ("2010-01-01", "2010-06-30")
+    quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-08-01", "10-Q", h1, -210.0e6),
+                         ("2011-05-01", "10-Q", q1, 100.0e6), ("2011-08-01", "10-Q", h1, -210.0e6),
+                         ("2011-08-01", "10-Q", _Q2, -110.0e6), ("2012-02-01", "10-K", q1, -250.0e6),
+                         tag="PaymentsToAcquirePropertyPlantAndEquipment")
+    assert [quarters[e]["capex"] for e in ("2010-03-31", "2010-06-30")] == [100.0e6, pytest.approx(110.0e6)]
+
+
+def test_a_step_of_two_quarters_reads_no_rung_as_then():
+    # the first quarter restated by a 10-K (80) beside nine months with no half year between (a filing stating the
+    # six months after the first quarter): no quarter is differenced from the two, so the first stays as last filed
+    q1, nine = ("2010-01-01", "2010-03-31"), ("2010-01-01", "2010-09-30")
+    quarters = _quarters(("2010-05-01", "10-Q", q1, 100.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-05-01", "10-Q", q1, 100.0e6), ("2011-11-01", "10-Q", nine, 300.0e6),
+                         ("2011-11-01", "10-Q", ("2010-04-01", "2010-09-30"), 200.0e6),
+                         ("2012-02-01", "10-K", q1, 80.0e6))
+    assert quarters["2010-03-31"]["revenue"] == 80.0e6
+
+
+@pytest.mark.parametrize("tag, key", [("EarningsPerShareDiluted", "eps_diluted"),
+                                      ("DepreciationDepletionAndAmortization", "depreciation_amortization")])
+def test_per_share_figures_and_d_and_a_difference_their_rungs_as_last_filed(tag, key):
+    # per-share figures and counts go onto their year's split basis, and D&A's rungs are read as the year's 10-K reads
+    # the line (BUG-338): neither reads a rung as then
+    q1, h1 = ("2010-01-01", "2010-03-31"), ("2010-01-01", "2010-06-30")
+    unit = 1.0 if key == "eps_diluted" else 1.0e6
+    filings = [(f, form, span, v * unit) for f, form, span, v in (
+        ("2010-05-01", "10-Q", q1, 100.0), ("2010-08-01", "10-Q", h1, 210.0), ("2010-08-01", "10-Q", _Q2, 110.0),
+        ("2011-05-01", "10-Q", q1, 100.0), ("2011-08-01", "10-Q", h1, 210.0), ("2011-08-01", "10-Q", _Q2, 110.0),
+        ("2012-02-01", "10-K", q1, 80.0))]
+    facts = _facts(*filings, tag=tag)
+    if key == "eps_diluted":
+        for entry in facts["facts"]["us-gaap"][tag]["units"].pop("USD"):
+            facts["facts"]["us-gaap"][tag]["units"].setdefault("USD/shares", []).append(entry)
+    quarters = XBRLParser().extract_quarterly_financials(facts)
+    assert [quarters[e][key] for e in ("2010-03-31", "2010-06-30")] == [80.0 * unit, pytest.approx(130.0 * unit)]
+
+
+def test_a_fourth_quarters_nine_months_as_then_stay_its_own():
+    # the nine months 300 (2010), 310 (2011), 280 (2012-05-01, after the year's last filing). The third quarter as
+    # its 10-Q's day read them (300) is a quarter no filing states (its 10-Q states 100), so it differences as last
+    # filed; the fourth pairs the year with the nine months its own day read (310, BUG-430), the 90 the 10-K states,
+    # and leaves the third alone
+    h1, nine, year, q4 = (("2010-01-01", "2010-06-30"), ("2010-01-01", "2010-09-30"), ("2010-01-01", "2010-12-31"),
+                          ("2010-10-01", "2010-12-31"))
+    quarters = _quarters(("2010-08-01", "10-Q", h1, 190.0e6), ("2010-11-01", "10-Q", nine, 300.0e6),
+                         ("2010-11-01", "10-Q", _Q3, 100.0e6), ("2011-02-01", "10-K", year, 400.0e6),
+                         ("2011-08-01", "10-Q", h1, 190.0e6), ("2011-11-01", "10-Q", nine, 310.0e6),
+                         ("2011-11-01", "10-Q", _Q3, 120.0e6), ("2012-02-01", "10-K", year, 400.0e6),
+                         ("2012-02-01", "10-K", q4, 90.0e6), ("2012-05-01", "10-Q", nine, 280.0e6),
+                         ("2012-05-01", "10-Q", _Q3, 90.0e6))
+    assert [quarters[e]["revenue"] for e in ("2010-09-30", "2010-12-31")] == \
+        [pytest.approx(90.0e6), pytest.approx(90.0e6)]

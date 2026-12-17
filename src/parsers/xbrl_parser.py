@@ -2764,9 +2764,10 @@ def _read_by(history: List[Tuple[int, str, Any]], day: str) -> Optional[Tuple[in
 
 def _on_one_vintage(history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]],
                     chosen: Dict[Tuple[str, str], Tuple[int, str, Any]],
-                    earlier: Tuple[str, str], later: Tuple[str, str]) -> Optional[Tuple[Tuple[str, str], float]]:
-    """The figure that puts a year and its nine months (*earlier*, *later*: ``(start, end)``) on one vintage
-    (BUG-430): ``(the rung, its figure)`` where the rung last filed after the other reads otherwise as of that one's
+                    earlier: Tuple[str, str], later: Tuple[str, str],
+                    ) -> Optional[Tuple[Tuple[str, str], float, str]]:
+    """The figure that puts two rungs of a year (*earlier*, *later*: ``(start, end)``) on one vintage
+    (BUG-430): ``(rung, figure, filed)`` where the rung last filed after the other reads otherwise as of that one's
     last filing day *T*, else None. A year's figure restated in a later 10-K, less the nine months as first filed, made
     a fourth quarter on two bases (HPQ's FY2014 revenue, $56.65B after its separation, less $83.05B: -$26.4B; CBRE's
     FY2016, $17.37B after ASC 606, less $9.25B). The rung is read as the ladder would read it from the filings by *T*
@@ -2804,7 +2805,24 @@ def _on_one_vintage(history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]],
     if read is None or read[0] != chosen[other][0] or not isinstance(read[2], (int, float)) or not read[2] \
             or _agree(read[2], chosen[rung][2]):
         return None
-    return rung, float(read[2])
+    return rung, float(read[2]), read[1]
+
+
+def _restated_on(history: List[Tuple[int, str, Any]], read: Tuple[int, str, float]) -> Optional[str]:
+    """The first filing day after a rung's figure *read* (``(rank, filed, value)``) on which the ladder reads the rung
+    otherwise (*history*: its figures, ``(rank, filed, value)``), or None."""
+    for day in sorted({filed for _, filed, _ in history if filed > read[1]}):
+        now = _read_by(history, day)
+        if now is None or now[0] != read[0] or not isinstance(now[2], (int, float)) or not _agree(now[2], read[2]):
+            return day
+    return None
+
+
+def _filed_before(history: List[Tuple[int, str, Any]], figure: Tuple[int, str, Any], day: str) -> bool:
+    """Whether the ladder read a rung's *figure* (``(rank, filed, value)``) from its filings before *day*."""
+    then = _read_by([fact for fact in history if fact[1] < day], day)
+    return then is not None and then[0] == figure[0] and isinstance(then[2], (int, float)) \
+        and isinstance(figure[2], (int, float)) and _agree(then[2], figure[2])
 
 
 def _same_period(end: Optional[str], year_end: Optional[str]) -> bool:
@@ -3677,7 +3695,9 @@ class XBRLParser:
         the year after one so spread, with no 10-K yet, carries its difference
         (``_da_carried``) (BUG-275). A fourth quarter whose year and nine months were last filed in two vintages
         (a year a later 10-K restated beside nine months filed before it) is differenced on one
-        (``_on_one_vintage``, BUG-430); the first three quarters difference their rungs as last filed.
+        (``_on_one_vintage``, BUG-430); a second or third quarter's rung is read so where a filing of that vintage
+        states the quarter and the rung's other neighbour stood beside it before it was restated
+        (``_rungs_on_one_vintage``, BUG-448).
         """
         oracle_rungs: Dict[str, Dict[Tuple[str, str], Any]] = {}  # net income's and EPS's, for the counts' scale
         # the years a 10-K closes, in any field (BUG-146): a 10-Q's span of a year is one only where a 10-K reports it
@@ -3764,6 +3784,12 @@ class XBRLParser:
             if shares:  # a count at or below zero (a filed zero) is no count, and no baseline
                 chosen = {key: rung for key, rung in chosen.items()
                           if not isinstance(rung[2], (int, float)) or rung[2] > 0}
+
+            # a second or third quarter's two rungs on one vintage, where a filing of it states the quarter and the
+            # rung read as then leaves its other quarter on one vintage too (BUG-448); the fourth quarter's are
+            # paired below (BUG-430)
+            if field.xbrl_unit not in _SPLIT_UNITS and field.key != "depreciation_amortization":
+                self._rungs_on_one_vintage(chosen, history, field.sign)
 
             # Group by fiscal-period start -> cumulative ladders.
             ladders: Dict[str, List[Tuple[str, Any]]] = defaultdict(list)
@@ -3861,9 +3887,9 @@ class XBRLParser:
                     elif isinstance(val, (int, float)) and inc_span is not None \
                             and _QUARTER_MIN_DAYS <= inc_span <= _QUARTER_MAX_DAYS:
                         prev = prev_val if isinstance(prev_val, (int, float)) else 0.0
-                        # only the fourth quarter, the year less the nine months: the first three difference their
-                        # rungs as last filed. Not D&A: its rungs are read as the year's latest 10-K reads the line
-                        # (BUG-338), and its years on two bases are spread (BUG-275)
+                        # the fourth quarter, the year less the nine months (the first three's rungs are read on
+                        # one vintage before, BUG-448). Not D&A: its rungs are read as the year's latest 10-K reads
+                        # the line (BUG-338), and its years on two bases are spread (BUG-275)
                         paired = None if (prev_end == start or field.xbrl_unit in _SPLIT_UNITS
                                           or field.key == "depreciation_amortization"
                                           or (self._span(start, end) or 0) < _FULL_YEAR_MIN_DAYS) \
@@ -3927,6 +3953,63 @@ class XBRLParser:
                     periods[end].setdefault("_source_tags", {})[field.key] = tag
                     if own_level is not None:
                         periods[end].setdefault("_split_levels", {})[field.key] = own_level
+
+    def _rungs_on_one_vintage(self, chosen: Dict[Tuple[str, str], Tuple[int, str, Any]],
+                              history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]], sign: str) -> None:
+        """Reads a rung of a second or third quarter's step as of the other rung's last filing (``_on_one_vintage``),
+        in *chosen*, where a filing of that vintage states the quarter so and the rung's other neighbour, as kept, was
+        filed before the rung was restated (BUG-448). A rung is one figure in both its steps, so both quarters it
+        bounds go on one vintage and a year's quarters still sum to a filing's view of it. GE's first quarter of 2009,
+        $14.3B in its 10-K of 2011 (its goods alone), beside the half year's $77.5B of its 10-Q of 2010, made a second
+        quarter of $63.3B: the first quarter as that 10-Q's year read it, $38.4B, gives the $39.1B the 10-Q states.
+        The quarter as then is the figure the re-read rung's filing or the other rung's tags for it, under their tag:
+        AEP's 10-Q of 2023-11-02 tags its nine months' net income as the half year's $916.5M, a third quarter of $0
+        no filing states. Not where the other neighbour was restated with the rung or first filed after: WY's half
+        year of 2015 as first filed, $2.86B, beside nine months restated with it for the cellulose fibers it sold
+        ($3.12B); OXY's nine months of 2019 as filed in 2019 beside its year as restated in 2021. Nor where the
+        rung's other quarter, at or above zero as last filed, would go below it."""
+        size: Callable[[float], float] = abs if sign == SIGN_ABS else (lambda x: x)
+        ladders: Dict[str, List[str]] = defaultdict(list)
+        for start, end in chosen:
+            ladders[start].append(end)
+        for start, ends in ladders.items():
+            keys = [(start, end) for end in sorted(ends)]
+
+            def step(rungs: Dict[Tuple[str, str], Tuple[int, str, Any]], to: int) -> Optional[float]:
+                top, bottom = rungs[keys[to]][2], rungs[keys[to - 1]][2] if to else 0.0
+                if not isinstance(top, (int, float)) or not isinstance(bottom, (int, float)):
+                    return None
+                return size(top) - size(bottom)
+            for i in range(1, len(keys)):
+                inc_span = self._span(keys[i - 1][1], keys[i][1])
+                if (self._span(start, keys[i][1]) or 0) >= _FULL_YEAR_MIN_DAYS or inc_span is None \
+                        or not _QUARTER_MIN_DAYS <= inc_span <= _QUARTER_MAX_DAYS:
+                    continue  # a fourth quarter's rungs are paired as it is differenced (BUG-430)
+                paired = _on_one_vintage(history, chosen, keys[i - 1], keys[i])
+                if paired is None:
+                    continue
+                rung, value, filed = paired
+                at = keys.index(rung)
+                other = chosen[keys[i - 1 if at == i else i]]
+                figure = (other[0], filed, value)
+                restated = _restated_on(history[rung], figure)
+                # the rung's other neighbour: the year's start (none), or a rung that must stand beside it as then
+                neighbour = at + 1 if at == i else at - 1
+                if restated is None or (0 <= neighbour < len(keys) and not _filed_before(
+                        history[keys[neighbour]], chosen[keys[neighbour]], restated)):
+                    continue
+                trial = dict(chosen)
+                trial[rung] = figure
+                quarter, stated = step(trial, i), (self._day_after(keys[i - 1][1]) or "", keys[i][1])
+                if quarter is None or not any(
+                        rank == figure[0] and day in (filed, other[1]) and isinstance(val, (int, float))
+                        and _agree(size(val), quarter) for rank, day, val in history.get(stated, [])):
+                    continue  # no filing of that vintage states the quarter so
+                # the rung's other quarter, which no filing need state: never below zero where it was at or above
+                beside = at + 1 if at == i else at
+                now, was = (step(trial, beside), step(chosen, beside)) if beside < len(keys) else (0.0, 0.0)
+                if now is not None and was is not None and not now < 0 <= was:
+                    chosen[rung] = figure
 
     def _apply_quarter_calendar(
         self, periods: Dict[str, Dict[str, Any]], frames: Dict[str, set],

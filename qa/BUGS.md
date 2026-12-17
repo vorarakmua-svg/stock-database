@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 5 · NEEDS-USER 0 · Decided: 11 · Verified: 446
+**Open:** P0 0 · P1 0 · P2 0 · P3 4 · NEEDS-USER 0 · Decided: 11 · Verified: 447
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3036,10 +3036,12 @@ Repro: r48_da_flip_earlier_filing_counts survives (no test has an earlier filing
 Expected: tests that kill both.   Actual: they survive (no wrong value on today's data).
 Fix (iteration 299, `qa/evidence/rev48fix-verify-mine.txt`): test-only: an earlier filing's positive D&A beside a later all-negative filing shows no flip; a 10-Q's real DebtCurrent equal to another filing's combined figure keeps its tag. Mutants b447 2/2 killed (review 48's r48_da_flip_earlier_filing_counts, r48_268_any_combined).
 ### BUG-448 [P3][VALID] Second and third quarters still difference rungs from two vintages (GE Q2 2009 revenue 63.268B)
-Status: OPEN
-Found: the bug430 worker (iteration 303; the Q4-only variant's residual) | Fixed: | Regression test:
+Status: VERIFIED (iteration 312; 33 restatement-boundary quarters stay as last filed)
+Found: the bug430 worker (iteration 303; the Q4-only variant's residual) | Fixed: (this commit) | Regression tests: tests/test_quarter_vintages.py; 7 failing first
 Repro: BUG-430's full version (same-vintage pairing on every quarter) cleared 67 more out-of-line Q2/Q3 quarters (GE Q2 2009 63.268 -> 39.108B, GE Q2 2011, BAX Q2/Q3 2023, BA 2009, RVTY, INTC Q2 2022) but created 12 (OXY Q3 2019, COP 2011, DD Q3 2024, MAS, PNR, WY) and dropped 94 data-quality scores; set in D:/stockdb-qa/bug430/out/v2_full.
 Expected: Q2/Q3 on one vintage without breaking the four-quarter sum check.   Actual: as last filed.
+USER 2026-12-17: apply as recommended (accepts DVN's label near -> above).
+Fix (iteration 312, `qa/evidence/bug448-investigation.txt`, `qa/evidence/b448-verify-mine.txt`): why the full version broke: it used a re-read rung in one step and the last-filed figure in the next, so the four quarters added to no filing's year (564 years flagged, 94 scores), and its 12 regressions each had the rung's other neighbour across a restatement. Rule (_rungs_on_one_vintage): on a Q2/Q3 step a rung is re-read as of the other rung's last filing and replaced once (one figure in both quarters it bounds) only where (R1) the rung's other neighbour, as kept, was filed before the day the rung was restated, (R2) a filing of that vintage states the quarter's own 3-month figure under the same tag, and (R3) the neighbouring quarter isn't taken below zero where it was at or above (BUG-430's guard moved to that quarter: INTC Q2/Q3 2022 losses now read). Per-share, counts and D&A excluded; Q4 stays BUG-430's. Census: 1,282 quarterly cells at 207 filers (409 Q1: where a later 10-K restated Q1 alone, Q1 and Q2 read the 10-Qs' basis to match the half year), 1,202 TTM; annual, vintage, snapshots 0; out-of-line revenue/cost quarters 1,101 -> 1,047 (56 cleared incl. GE Q2 2009 63.268 -> 39.108B, GE 2011, INTC 2022, BAX 2023, BA 2009, DD 2024; 2 made: IP Q3 2013, RVTY Q3 2021 cost); quarterly-sum check 0 new years. Measured: 0 medians, verdicts, OE, data-quality scores; label DVN near -> above (39.73 -> 37.35 at 42.43), 9 other historical values within labels; composites CI 66 -> 68, COP 62 -> 64, DVN 50 -> 48, SPGI 62 -> 60; 21 indicator rows (SPGI ps_value 586.87 -> 537.62). Look-ahead: 0 new cells (5 pre-existing JCI/ICE). Not built: carrying the older vintage to Q4 (moves Q4 off BUG-430's basis), reading a 10-K's restated quarterly note.
 ### BUG-449 [P3][DOC] Salesforce's FY2014 example says $0.57B, the annual record reads $0.54B (the FY2015 10-K tags the term loan LoansPayableToBankCurrent)
 Status: VERIFIED (iteration 308)
 Found: code review 49 (`qa/evidence/review49.txt`, Minor 1; BUG-415, 635ca92) | Fixed: (this commit) | Regression tests: tests/test_docs_derived_tags.py::test_the_readme_and_the_parser_say_what_crms_fy2014_record_reads (RED on HEAD's docs)
