@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 4 · NEEDS-USER 0 · Decided: 11 · Verified: 447
+**Open:** P0 0 · P1 0 · P2 1 · P3 6 · NEEDS-USER 0 · Decided: 11 · Verified: 447
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3077,6 +3077,21 @@ Status: OPEN
 Found: the bug448 worker (iteration 311) | Fixed: | Regression test:
 Repro: Southwest's 2011 10-Qs carry the 2010 quarters' figures in dollars where the rest of the filing is in millions-scaled units; the quarterly view reads them (HEAD and BUG-448's fix alike). `D:/stockdb-qa/bug448/out/bug448-investigation.txt`.
 Expected: the 2010 quarters at their scale, or the off-scale facts set aside.   Actual: Q3 2010 operating income $355.
+### BUG-455 [P2][VALID] BUG-448 moves 41 third quarters off the figure their 10-Qs state (HWM 2021 interest, LHX 2020 SG&A)
+Status: OPEN
+Found: code review 50 (`qa/evidence/review50.txt`, Important 1; regression from BUG-448, aad2478) | Fixed: | Regression test:
+Repro: xbrl_parser `_rungs_on_one_vintage` (~3957-4012): R1 (~3996) passes when the neighbour's figure didn't change across the restatement day, but the neighbour can already be on the new basis: HWM 2021 interest expense nine months 201M in both years' 10-Qs, Q3 stated 63M twice; the half year re-read as first filed (161M) gives Q3 40M, stated nowhere. LHX 2020 SG&A: Q1's 0.37% restatement is within `_AGREE` (~2803), so no change; Q2 907M (a two-vintage mix R2 accepts within 0.5% of 904M), Q3 765M where both 10-Qs state 817M. Census: of 735 moved Q2/Q3 quarters 690 move onto a stated figure, 41 at 36 filers move off one (10 by >5%; interest 12, SG&A 10, AWK revenue). README ~2449-2452 'one figure in both quarters it bounds' false for these. Probes: D:/stockdb-qa/review50/probes/test_review50.py (3 tests, fail on aad2478, pass on 02fbdc5). Suggested: where a filing states the rung's other quarter at its as-last-filed value, don't replace the rung unless the new value agrees with a stated figure.
+Expected: a quarter its 10-Qs state keeps that figure.   Actual: 41 quarters moved off it.
+### BUG-456 [P3][QA] Review 50's surviving mutants: four test gaps (r50_382_value_any_date, r50_448_r3_strict, r50_448_restated_any_rank, r50_448_rank_of_rung)
+Status: OPEN
+Found: code review 50 (N1; `D:/stockdb-qa/review50/mutants50.txt`, 63/71 killed, 4 equivalent) | Fixed: | Regression test:
+Repro: the four mutants survive the suite at aad2478; suggested tests in D:/stockdb-qa/review50/probes/test_review50_mutants.py kill the first two.
+Expected: each rule held by a test.   Actual: four survive.
+### BUG-457 [P3][VALID] A zero debt line beside a LongTermDebt total holding current maturities now reads the total (maturities counted twice; constructed)
+Status: OPEN
+Found: code review 50 (N3; BUG-452's rule uncovers BUG-141's existing limit) | Fixed: | Regression test:
+Repro: constructed: a filing tags a long-term debt line 0 beside a LongTermDebt total that includes current maturities and a positive noncurrent line; BUG-452 sets the zero aside and the total is read beside short-term debt. No real BUG-452 move shows it; not censused.
+Expected: census the shape; the total set aside or the maturities not added twice.   Actual: unknown at real filers.
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

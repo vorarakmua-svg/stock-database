@@ -4548,3 +4548,12 @@ Result: BUG-448 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5437 passed, 2 skipped
 Commit: (this commit) fix(parser): second and third quarters difference rungs from one vintage where the filings allow (BUG-448)
 Since review 49: 5 units (review 50 due).
+
+## Iteration 313: 2026-12-17: code review 50 (scope 02fbdc5..aad2478)
+Picked: review 50 (5 units since review 49).
+Did: an opus reviewer, `qa/evidence/review50.txt`: 0 Critical, 1 Important (BUG-448 moves 41 Q3s off stated figures), 0 Minor, 5 notes; mutants 63/71 killed (4 test gaps, 4 equivalent).
+- Filed BUG-455 (P2, I1), BUG-456 (test gaps), BUG-457 (latent zero-beside-total edge).
+- Checked clean: look-ahead (0 debt cells; only the 5 known JCI/ICE revenue cells); debt pipeline chain; BUG-375 paths and oracle independence; BUG-449..453, 382 against docs.
+Result: review 50 RECORDED.
+Commit: (this commit) qa: code review 50 (BUG-455..457)
+Since review 50: 0 units.
