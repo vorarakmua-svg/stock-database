@@ -4567,3 +4567,13 @@ Result: BUG-454 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5455 passed, 2 skipped
 Commit: (this commit) fix(parser): a filing that lost its dollar scale is set aside (BUG-454)
 Since review 50: 1 unit.
+
+## Iteration 315: 2026-12-17: fix (BUG-455..457, code review 50's findings)
+Picked: the rev50fix worker (opus, base 7d04918; sets b455, b456, b457 stacked on c2e53e2).
+Did: a rung beside a quarter that matches a stated figure is replaced only onto a stated figure; four tests kill review 50's survivors; the zero-beside-total shape censused (no real case) and pinned.
+- RED 3 failed on HEAD's src; GREEN. Mutants b455 6/6, b456 4/4, b457 2/2, requoted bug448/review50, bug430q4, b454.
+- Moves: 0 medians/verdicts/OE/labels/scores/composites; 41 quarters back on stated figures; 267 history rows. Look-ahead: only the 5 known cells.
+Result: BUG-455, 456, 457 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5466 passed, 2 skipped
+Commit: (this commit) fix(parser): a quarter its filings state keeps that figure; review 50's mutants held (BUG-455..457)
+Since review 50: 2 units.

@@ -2448,11 +2448,16 @@ numbers SEC filings report:
   add up to the year as it stood then, which the data-quality score's quarterly-sum check accepts. A second or third
   quarter's rung is read so too where a filing of that vintage (the re-read figure's or the other rung's) states the
   quarter that way, under the same tag, and the rung's other neighbour, as kept, was filed before the rung was
-  restated: the rung is then one figure in both quarters it bounds, so the year's quarters still add up to a filing's
+  restated. The rung is one figure in both quarters it bounds, so the year's quarters still add up to a filing's
   view of it (GE's first quarter of 2009, its goods alone in a 10-K of 2011, $14.3B, beside a half year of $77.5B,
-  made Q2 $63.3B; read as the 10-Qs gave it, $38.4B, Q2 is the $39.1B they state; BUG-448). Not where the neighbour
-  was restated with the rung (WY's half year and nine months of 2015, recast together for the fibers it sold), nor
-  where the rung's other quarter would go below zero; such quarters still difference as last filed. Not per-share
+  made Q2 $63.3B; read as the 10-Qs gave it, $38.4B, Q2 is the $39.1B they state; BUG-448). A neighbour filed before
+  the restatement can still be on the restated basis, so that doesn't put the other quarter on the older vintage:
+  where that quarter, as last filed, is a figure a filing states, the rung is read as then only if it keeps the
+  quarter on a figure a filing states (Howmet's 2021 interest expense: the half year as first filed, $161M, gives the
+  $89M Q2 its first 10-Q states, but beside nine months of $201M already on the restated basis Q3 would read $40M,
+  where both years' 10-Qs state $63M; BUG-455). Not where the neighbour was restated with the rung (WY's half year
+  and nine months of 2015, recast together for the fibers it sold), nor where the rung's other quarter would go below
+  zero; such quarters still difference as last filed. Not per-share
   figures or counts (their own split and scale rules), nor D&A (its rungs read as the year's latest 10-K reads its
   line, its years on two bases spread).
 - **One split basis per year.** A stock split restates only the filings made after it,
@@ -2593,7 +2598,11 @@ numbers SEC filings report:
   (CoStar's FY2018-19, Diamondback's FY2011, Netflix's FY2008, EQT's and Salesforce's quarters: lines
   under concepts the field doesn't read, some not debt at all), and a zero in another filing, which
   can restate the date (PG&E's FY2019 debt in liabilities subject to compromise) or be another
-  entity's (T-Mobile's FY2012 after the MetroPCS merger) (BUG-452).
+  entity's (T-Mobile's FY2012 after the MetroPCS merger) (BUG-452). A known limit: where the figure that stands is
+  a LongTermDebt total holding the current maturities and the noncurrent debt is tagged only under a concept the
+  field doesn't read (converts as ConvertibleDebtNoncurrent), the total is read beside the maturities, which then
+  count twice, because a total gives way only to a noncurrent figure the field reads (BUG-141). No filer in the
+  cached filings tags that; a test pins the case (BUG-457).
 - **Noncurrent lines side by side.** Two noncurrent debt lines a filing tags on a date are read
   together only where a total of its debt it tags there is those lines and the current debt that
   total can hold, to the rounding, and no fewer of them (Dominion's FY2020 10-K: 2019's $29.0B of

@@ -1016,7 +1016,12 @@ def _debt_zeros_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
     of maturities); so it does where no figure the field reads stands on the date (CoStar's FY2019 10-K tags its
     LongTermDebt 0 beside $133.7M of OtherLongTermDebtNoncurrent), and where its own filing tags nothing beside it,
     which may restate the date (PG&E's later filings move 2019's debt into the liabilities subject to compromise) or
-    be another entity's (T-Mobile's after the MetroPCS merger)."""
+    be another entity's (T-Mobile's after the MetroPCS merger). A known limit: where the figure that stands is a
+    LongTermDebt total holding the current maturities and the noncurrent debt is tagged only under a concept the field
+    doesn't read (converts as ConvertibleDebtNoncurrent), the total is read beside the maturities, which count twice,
+    as BUG-141 sets a total aside only beside a noncurrent figure the field reads (``_debt_totals_set_aside``). No
+    cached filer tags that: the records reading a total on a date with such a zero are the zero itself, Biogen's notes
+    and Ventas's FY2009 total beside no current debt (BUG-457)."""
     long_term = _FIELDS["long_term_debt"].tags
     forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
     zeros: Dict[str, Set[Tuple[str, str]]] = defaultdict(set)
@@ -3757,7 +3762,8 @@ class XBRLParser:
         (a year a later 10-K restated beside nine months filed before it) is differenced on one
         (``_on_one_vintage``, BUG-430); a second or third quarter's rung is read so where a filing of that vintage
         states the quarter and the rung's other neighbour stood beside it before it was restated
-        (``_rungs_on_one_vintage``, BUG-448).
+        (``_rungs_on_one_vintage``, BUG-448), unless that moves the rung's other quarter off a figure a filing states
+        onto one none states (BUG-455).
         """
         oracle_rungs: Dict[str, Dict[Tuple[str, str], Any]] = {}  # net income's and EPS's, for the counts' scale
         # the years a 10-K closes, in any field (BUG-146): a 10-Q's span of a year is one only where a 10-K reports it
@@ -4018,16 +4024,21 @@ class XBRLParser:
                               history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]], sign: str) -> None:
         """Reads a rung of a second or third quarter's step as of the other rung's last filing (``_on_one_vintage``),
         in *chosen*, where a filing of that vintage states the quarter so and the rung's other neighbour, as kept, was
-        filed before the rung was restated (BUG-448). A rung is one figure in both its steps, so both quarters it
-        bounds go on one vintage and a year's quarters still sum to a filing's view of it. GE's first quarter of 2009,
-        $14.3B in its 10-K of 2011 (its goods alone), beside the half year's $77.5B of its 10-Q of 2010, made a second
+        filed before the rung was restated (BUG-448). A rung is one figure in both its steps, so a year's quarters
+        still sum to a filing's view of it. GE's first quarter of 2009, $14.3B in its 10-K of 2011 (its goods alone),
+        beside the half year's $77.5B of its 10-Q of 2010, made a second
         quarter of $63.3B: the first quarter as that 10-Q's year read it, $38.4B, gives the $39.1B the 10-Q states.
         The quarter as then is the figure the re-read rung's filing or the other rung's tags for it, under their tag:
         AEP's 10-Q of 2023-11-02 tags its nine months' net income as the half year's $916.5M, a third quarter of $0
         no filing states. Not where the other neighbour was restated with the rung or first filed after: WY's half
         year of 2015 as first filed, $2.86B, beside nine months restated with it for the cellulose fibers it sold
         ($3.12B); OXY's nine months of 2019 as filed in 2019 beside its year as restated in 2021. Nor where the
-        rung's other quarter, at or above zero as last filed, would go below it."""
+        rung's other quarter, at or above zero as last filed, would go below it; nor where that quarter, as last filed,
+        is a figure a filing states for it (under any of the field's tags) and the rung as then would make it one no
+        filing states: a neighbour filed before the rung was restated can be on the restated basis already. HWM's
+        nine months of 2021 interest expense, $201M in both years' 10-Qs, which state the third quarter as $63M both
+        times, beside a half year of $161M restated to $138M: the half year as then gave the $89M second quarter its
+        first 10-Q states, and a third quarter of $40M (BUG-455)."""
         size: Callable[[float], float] = abs if sign == SIGN_ABS else (lambda x: x)
         ladders: Dict[str, List[str]] = defaultdict(list)
         for start, end in chosen:
@@ -4065,10 +4076,18 @@ class XBRLParser:
                         rank == figure[0] and day in (filed, other[1]) and isinstance(val, (int, float))
                         and _agree(size(val), quarter) for rank, day, val in history.get(stated, [])):
                     continue  # no filing of that vintage states the quarter so
-                # the rung's other quarter, which no filing need state: never below zero where it was at or above
+                # the rung's other quarter, which no filing need state: never below zero where it was at or above,
+                # nor off a figure a filing states for it as last filed onto one no filing states (BUG-455)
                 beside = at + 1 if at == i else at
                 now, was = (step(trial, beside), step(chosen, beside)) if beside < len(keys) else (0.0, 0.0)
-                if now is not None and was is not None and not now < 0 <= was:
+                if now is None or was is None or now < 0 <= was:
+                    continue
+                # (a first quarter as then is a figure its own filings state)
+                beside_stated = (self._day_after(keys[beside - 1][1]) or "", keys[beside][1]) \
+                    if 0 < beside < len(keys) else None
+                told = [size(val) for _, _, val in history.get(beside_stated, [])
+                        if isinstance(val, (int, float))] if beside_stated else []
+                if not any(_agree(val, was) for val in told) or any(_agree(val, now) for val in told):
                     chosen[rung] = figure
 
     def _apply_quarter_calendar(

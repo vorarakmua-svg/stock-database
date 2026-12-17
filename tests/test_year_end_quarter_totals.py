@@ -125,3 +125,15 @@ def test_a_later_10ks_copy_of_a_total_its_filing_made_up_is_set_aside_in_the_ann
     year = XBRLParser().extract_annual_financials(facts)["2021"]
     assert _read(year, "long_term_debt") == (6.4344e9, "LongTermDebtAndCapitalLeaseObligations")
     assert _read(year, "short_term_debt") == (0.150e9, "DebtCurrent")
+
+
+def test_the_same_total_on_another_date_is_not_set_aside():
+    # the 10-K's set-aside 2019-12-31 total, repeated as the next quarter's own figure (the debt unchanged), stays that
+    # quarter's long-term debt: the total goes with its date, not its value (BUG-456)
+    facts = _filings(
+        ("10-K", "2020-02-20", "2019-12-31", {**_BS, "LongTermDebt": 7.8224e9,
+                                              "LongTermDebtAndCapitalLeaseObligations": 7.4402e9,
+                                              "DebtCurrent": 0.370e9}),
+        ("10-Q", "2020-05-07", "2020-03-31", {**_BS, "LongTermDebt": 7.8224e9}))
+    quarter = XBRLParser().extract_quarterly_financials(facts)["2020-03-31"]
+    assert _read(quarter, "long_term_debt") == (7.8224e9, "LongTermDebt")

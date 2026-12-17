@@ -186,3 +186,19 @@ def test_a_zero_and_a_figure_on_other_dates_are_apart():
         ("10-Q", "2019-05-09", "2019-03-31", {**_BS, "ConvertibleDebtNoncurrent": 441.0e6}))
     quarter = XBRLParser().extract_quarterly_financials(facts)["2018-12-31"]
     assert _read(quarter, "long_term_debt") == (0.0, "LongTermNotesPayable")
+
+
+# ---------------- a zero beside a total that holds the maturities, its noncurrent line unread (BUG-457) ---------------
+
+def test_a_zero_beside_a_total_holding_the_maturities_leaves_the_total_beside_them():
+    # constructed (no cached filer tags it): a 10-K tags LongTermDebtNoncurrent 0 beside its $500M of converts as
+    # ConvertibleDebtNoncurrent (a concept long-term debt doesn't read), a LongTermDebt total of $600M and $100M of
+    # LongTermDebtCurrent within it. The zero gives way (BUG-452), and BUG-141 sets a total aside only beside a
+    # noncurrent figure the field reads, so the total is read beside the maturities, which count twice: the known
+    # limit the README documents. A change that reads the converts instead updates it.
+    facts = _filings(("10-K", "2014-02-26", "2013-12-31", {
+        **_BS, "LongTermDebtNoncurrent": 0.0, "ConvertibleDebtNoncurrent": 500.0e6, "LongTermDebt": 600.0e6,
+        "LongTermDebtCurrent": 100.0e6}))
+    year = XBRLParser().extract_annual_financials(facts)["2013"]
+    assert _read(year, "long_term_debt") == (600.0e6, "LongTermDebt")
+    assert _read(year, "short_term_debt") == (100.0e6, "LongTermDebtCurrent")
