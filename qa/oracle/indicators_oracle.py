@@ -112,7 +112,8 @@ FA = ("revenue", "operating_income", "pretax_income", "interest_expense", "incom
       "inventory", "current_assets", "total_liabilities", "total_equity", "goodwill", "intangible_assets",
       "shares_outstanding", "weighted_avg_shares_diluted", "debt_issued", "debt_repaid")
 #: Interest at or below this share of revenue, with no debt issued or repaid and no long-term debt the year before,
-#: proves no debt (BUG-431's R1).
+#: proves no debt (BUG-431's R1). Long-term debt issued in the year (debt_issued above 0) with no debt tag above 0
+#: proves a debt this data doesn't hold, outside banks and insurers; debt repaid alone proves nothing (BUG-375, B1).
 INTEREST_PROOF_SHARE = 0.002
 SNAP = ("collected_at", "current_price", "market_cap", "beta", "risk_free_rate", "shares_outstanding")
 
@@ -407,6 +408,8 @@ def debt(d: Data, t: str, fy: int, f: Dict[str, Num], sector: str) -> Tuple[Num,
         return None, "unknown"
     if sector in FINANCIALS:
         return filed, "as filed"
+    if (f.get("debt_issued") or 0.0) > 0:
+        return None, "unknown"
     return 0.0, "none"
 
 
@@ -465,7 +468,7 @@ def epv(d: Data, t: str) -> Dict[str, Any]:
                                "debt_reading": reading, "total_debt": owed}
     if reading == "unknown":
         return na(f"debt unknown in FY{fy}: no positive debt tag, interest expense "
-                  f"{fmt(cur.get('interest_expense'))}", figures)
+                  f"{fmt(cur.get('interest_expense'))}, debt issued {fmt(cur.get('debt_issued'))}", figures)
     if len(margins) < EPV_MIN_YEARS:
         return na(f"an EBIT margin in {len(margins)} of FY{fy - EPV_YEARS + 1}-FY{fy}", figures)
     revenue = cur.get("revenue")

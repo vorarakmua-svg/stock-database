@@ -33,7 +33,8 @@ the build's documented decision, BUG-191 / BUG-374, restated here, not read from
 - EV is the latest market cap (from the latest snapshot that has a price) plus net debt. Net debt is the year's total
   debt (long-term debt, short-term debt and commercial paper, each when tagged) less cash and equivalents and
   short-term investments. A year with no debt tag above 0 and no interest paid has no debt (net debt is minus the
-  cash); one with interest paid and no debt tag above 0 has debt this data doesn't hold, so no earnings yield. EV of
+  cash); one with interest paid, or long-term debt issued in the year (BUG-375), and no debt tag above 0 has debt this
+  data doesn't hold, so no earnings yield (debt repaid alone proves nothing). EV of
   0 or less gives none, and so does no market cap or no EBIT.
 - Capital is net working capital without cash and short-term debt, plus net PP&E:
   (current assets - cash) - (current liabilities - short-term debt), and where that is below 0 it counts as 0 (a
@@ -79,7 +80,7 @@ FA = ("operating_income", "pretax_income", "interest_expense", "current_assets",
       "cash_and_equivalents", "short_term_investments", "ppe_net", "long_term_debt", "short_term_debt",
       "commercial_paper", "revenue", "debt_issued", "debt_repaid")
 #: Interest at or below this share of revenue, with no debt issued or repaid and no long-term debt the year before,
-#: proves no debt (BUG-431's R1).
+#: proves no debt (BUG-431's R1). Long-term debt issued in the year with no debt tag above 0 proves a debt (BUG-375).
 INTEREST_PROOF_SHARE = 0.002
 
 #: Every gate run, for the summary line.
@@ -140,7 +141,8 @@ def debt_figures(f: Dict[str, Num], prior_long_term_debt: Num = None) -> Tuple[O
     """(net debt, "") for a year whose debt is known, (None, why) for one whose debt is unknown (interest paid and no
     debt tag above 0). Total debt is the tagged long-term debt, short-term debt and commercial paper; the cash
     taken out is cash and equivalents plus short-term investments. Interest of at most INTEREST_PROOF_SHARE of
-    revenue, with no debt issued or repaid and no long-term debt the year before, proves no debt."""
+    revenue, with no debt issued or repaid and no long-term debt the year before, proves no debt; long-term debt issued
+    in the year, with no interest, proves one (BUG-375)."""
     tags = [f["long_term_debt"], f["short_term_debt"], f["commercial_paper"]]
     cash = present(f["cash_and_equivalents"]) + present(f["short_term_investments"])
     if not any(v is not None and v > 0 for v in tags):
@@ -150,6 +152,8 @@ def debt_figures(f: Dict[str, Num], prior_long_term_debt: Num = None) -> Tuple[O
                  and present(prior_long_term_debt) <= 0)
         if interest > 0 and not small:
             return None, "debt unknown: interest paid on debt no tag holds"
+        if present(f.get("debt_issued")) > 0:
+            return None, "debt unknown: long-term debt issued that no tag holds"
         return -cash, ""
     return sum(present(v) for v in tags) - cash, ""
 
