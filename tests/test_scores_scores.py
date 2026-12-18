@@ -270,7 +270,9 @@ def test_negative_working_capital_counts_as_none():
 
 
 def test_the_magic_formula_says_why_a_company_has_no_rank():
-    assert _magic(operating_income=None, ebit=None).na_reasons["magic_formula"] == "no operating income (EBIT)"
+    # BUG-374: without operating income EBIT is pretax income plus interest expense; with neither, no EBIT.
+    assert _magic(operating_income=None, ebit=None, pretax_income=None).na_reasons["magic_formula"] == (
+        "no operating income or pretax income (EBIT)")
     assert _magic(ppe_net=None).na_reasons["magic_formula"] == "no net PP&E figure"
     assert _magic(current_assets=None).na_reasons["magic_formula"] == "no current assets or liabilities"
     s = _magic(ppe_net=0.0, current_assets=100.0, current_liabilities=600.0)

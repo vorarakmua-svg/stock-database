@@ -39,7 +39,10 @@ the existing models, median and verdicts are untouched. The package is `src/scor
   - with interest expense: the debt is in a tag the mapping doesn't read (PGR's
     `DebtLongtermAndShorttermCombinedAmount`), so total debt, net debt and ROIC are None and the row is
     `debt_unknown`: no WACC or earnings yield, no cash/debt or debt/revenue;
-  - without, outside banks and insurers: no debt (ISRG, ANET, PANW, PLTR, VRTX): total debt 0, net debt
+  - without interest but with long-term debt issued in the year (`debt_issued` above 0), outside banks and
+    insurers: unknown too, its N/A reasons saying so (BUG-375: PCAR, whose debt is tagged only with segment
+    dimensions); debt repaid alone proves nothing (FFIV's FY2023 repaid its term loan);
+  - without either, outside banks and insurers: no debt (ISRG, ANET, PANW, PLTR, VRTX): total debt 0, net debt
     = -(cash + short-term investments), and ROIC by `CalculatedMetrics` on zero debt;
   - a bank or an insurer keeps its debt as filed (KKR tags neither debt nor interest).
   A missing interest figure alone decides nothing: many filers with debt tag their interest under an

@@ -175,3 +175,47 @@ def test_another_tags_equal_figure_is_no_repeat():
             PAID: [(0.315, N, "2011-01-31", "10-Q", "2011-03-11")]}
     quarterly = XBRLParser().extract_quarterly_financials(_facts(rows))
     assert quarterly["2011-01-31"]["dividends_per_share"] == pytest.approx(0.315)
+
+
+
+# BUG-451 (review 49, N3): a 10-K/A that repeats its original's counts after the split is no later old-basis filing,
+# so the window BUG-184 reads a split's factor in still holds the split's day.
+_AMENDED = {
+    DILUTED: [(100.0e6, "2022-01-01", "2022-12-31", "10-K", "2023-02-15"),
+              (100.0e6, "2022-01-01", "2022-12-31", "10-K/A", "2023-07-15"),
+              (200.0e6, "2022-01-01", "2022-12-31", "10-K", "2024-02-20"),
+              (25.0e6, "2023-01-01", "2023-03-31", "10-Q", "2023-05-01"),
+              (50.0e6, "2023-01-01", "2023-03-31", "10-Q", "2024-05-01")],
+}
+
+
+def test_an_amendment_repeating_its_originals_counts_after_a_split_is_not_its_old_basis():
+    # the 2:1 split of 2023-06-01: the FY2022 10-K/A of 2023-07-15 repeats the old counts
+    assert _split_restatements(_facts(_AMENDED)["facts"]["us-gaap"]) == [("2023-05-01", "2024-02-20", 2.0)]
+
+
+def test_the_split_window_holds_yahoos_split_beside_an_amendment():
+    # Yahoo's 2:1 of 2023-06-01 and a spin-off's 0.95 factor of 2023-09-01: the filings' split is Yahoo's own, so the
+    # factor stays a factor (a window from the 10-K/A would miss the split's day and split the factor again)
+    from src.valuation.inputs import _with_filing_splits
+    events = [("2023-06-01", 2.0), ("2023-09-01", 0.95)]
+    assert _with_filing_splits(events, _split_restatements(_facts(_AMENDED)["facts"]["us-gaap"])) == events
+
+
+def test_an_amendment_restating_its_original_still_counts():
+    # a 10-K/A whose counts differ from its original's is a filing of its own: its restated counts show the split
+    rows = {DILUTED: [(100.0e6, "2022-01-01", "2022-12-31", "10-K", "2023-02-15"),
+                      (200.0e6, "2022-01-01", "2022-12-31", "10-K/A", "2023-07-15"),
+                      (25.0e6, "2023-01-01", "2023-03-31", "10-Q", "2023-05-01"),
+                      (50.0e6, "2023-01-01", "2023-03-31", "10-Q/A", "2023-07-15")]}
+    assert _split_restatements(_facts(rows)["facts"]["us-gaap"]) == [("2023-05-01", "2023-07-15", 2.0)]
+
+
+def test_a_non_amendment_repeating_its_figure_is_still_the_old_basis():
+    # a 10-Q that repeats the year's count before the split is on the old basis (GOOGL's 10-Q of 2022-04-27)
+    rows = {DILUTED: [(100.0e6, "2022-01-01", "2022-12-31", "10-K", "2023-02-15"),
+                      (100.0e6, "2022-01-01", "2022-12-31", "10-Q", "2023-05-01"),
+                      (200.0e6, "2022-01-01", "2022-12-31", "10-K", "2024-02-20"),
+                      (25.0e6, "2023-01-01", "2023-03-31", "10-Q", "2023-04-28"),
+                      (50.0e6, "2023-01-01", "2023-03-31", "10-Q", "2024-05-01")]}
+    assert _split_restatements(_facts(rows)["facts"]["us-gaap"]) == [("2023-05-01", "2024-02-20", 2.0)]

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..scores.fundamentals import AnnualRow, Fundamentals, load_fundamentals
-from ..scores.scores import DEBT_UNKNOWN, DEFAULT_TAX, TAX_CAP, Market, _total_debt, wacc
+from ..scores.scores import DEFAULT_TAX, TAX_CAP, Market, _total_debt, wacc
 from .inputs import ValuationInputs, load_inputs
 from .models import dcf_per_share, stale_basis_reason, value_dcf, value_graham
 
@@ -211,7 +211,7 @@ def epv(inputs: IndicatorInputs) -> IndicatorResult:
     cur = rows[-1]
     basis = cur.fiscal_year
     if cur.debt_unknown:
-        return _na(name, DEBT_UNKNOWN, basis_fy=basis)
+        return _na(name, cur.debt_unknown_reason, basis_fy=basis)
     margins: List[Tuple[int, float]] = []
     pretax_years: List[int] = []
     no_interest_years: List[int] = []

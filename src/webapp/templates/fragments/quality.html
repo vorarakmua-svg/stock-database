@@ -8,6 +8,7 @@
     <span class="pill verdict-none">Composite {{ composite }} / 100</span>
     {% else %}
     <span class="pill verdict-none">No composite</span>
+    {% if composite_na %}<span class="text-muted">Not ranked: {{ composite_na }}</span>{% endif %}
     {% endif %}
     {% if industry.composite %}
     <span class="pill verdict-none">Industry composite {{ industry.composite }} / 100</span>

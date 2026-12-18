@@ -188,11 +188,16 @@ def check_quarterly_sums(
     annual: Dict[str, Dict[str, Any]],
     quarterly: Dict[str, Dict[str, Any]],
     scored_years: Iterable[str],
+    vintages: Optional[Dict[str, Dict[str, Dict[str, Any]]]] = None,
 ) -> List[Finding]:
     """Flag a flow field whose four discrete quarters don't sum to the annual figure.
 
     Validates the cumulative-ladder differencing. Only runs for a fiscal year that
-    has all four discrete quarters and is in the scored window.
+    has all four discrete quarters and is in the scored window. Quarters that sum to the
+    year as some filing stated it (*vintages*: ``{fiscal_year: {accn: period}}``, the
+    filings' views) pass too: a year a later 10-K restated has its quarters on the
+    vintage of its nine months (BUG-430), so they sum to the year as it stood then
+    (HPQ's FY2014 revenue, $111.45B, beside the restated $56.65B the record keeps).
     """
     scored = set(scored_years)
     by_fy: Dict[int, Dict[int, Dict[str, Any]]] = {}
@@ -221,7 +226,9 @@ def check_quarterly_sums(
             if any(v is None for v in q_vals):
                 continue
             sum_q = sum(v for v in q_vals if v is not None)
-            if abs(sum_q - ann_val) / abs(ann_val) > _QUARTERLY_TOL:
+            stated = [ann_val] + [v for v in (_num(view, key) for view in (vintages or {}).get(year, {}).values())
+                                  if v is not None and abs(v) >= _MATERIALITY]
+            if all(abs(sum_q - figure) / abs(figure) > _QUARTERLY_TOL for figure in stated):
                 mismatched.append(key)
         if mismatched:
             preview = ", ".join(mismatched[:5])

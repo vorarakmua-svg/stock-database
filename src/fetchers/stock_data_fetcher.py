@@ -24,6 +24,7 @@ from ..parsers.share_scale import normalize_share_scale
 from ..parsers.ttm import compute_ttm
 from ..parsers.unmapped import detect_unmapped
 from ..parsers.xbrl_parser import XBRLParser, explain_no_annual_financials, explain_stale_annual_financials
+from ..universe.tickers import CIK_PATTERN
 from ..validation.integrity import (
     check_cashflow_reconciliation,
     check_dividend_completeness,
@@ -242,6 +243,16 @@ class StockDataFetcher:
         if include_sec:
             try:
                 sec_data = self.sec_handler.fetch_all(ticker)
+                # A ticker the SEC's map no longer lists (KVUE, acquired) is read under the CIK stored for it: else
+                # its SEC rows stay as an earlier build parsed them (BUG-429).
+                map_failed = bool(sec_data.get("cik_map_unavailable"))
+                stored_cik = self._stored_cik(ticker) if sec_data.get("cik_not_found") else None
+                if stored_cik:
+                    sec_data = self.sec_handler.fetch_all(ticker, cik=stored_cik)
+                    why = (f"{ticker}: the SEC's ticker map couldn't be loaded" if map_failed
+                           else f"{ticker} isn't in the SEC's ticker map")
+                    stock.add_warning(f"SEC EDGAR: {why}: read under the CIK stored "
+                                      f"for it ({sec_data.get('cik', stored_cik)})")
                 stock.merge_sec_data(sec_data)
                 # A finance SIC is a bank only if the companyfacts tag deposits (Q9). Without the facts (a failed
                 # request) the SIC alone says bank, and the last good collection's sector stands (BUG-309).
@@ -276,9 +287,14 @@ class StockDataFetcher:
                     for warning in record.warnings[:record.repairs]:
                         stock.add_warning(warning)
                     annual_warnings = record.warnings[record.repairs:]
+                    found: List[Tuple[str, str, float]] = []
                     quarterly = self.xbrl_parser.extract_quarterly_financials(
-                        facts, quarters_back=(years_back * 4 if years_back else None), sector=sector
+                        facts, quarters_back=(years_back * 4 if years_back else None), sector=sector,
+                        splits_found=found
                     )
+                    # The splits the filings restated, for the split history (BUG-184).
+                    stock.filing_splits = [{"old_basis_filed": before, "new_basis_filed": after, "ratio": ratio}
+                                           for before, after, ratio in found]
                     split_levels = {end: period.pop("_split_levels") for end, period in quarterly.items()
                                     if "_split_levels" in period}
                     # The record as known on each filing day (the as-of snapshots) and each filing's views (its
@@ -405,6 +421,22 @@ class StockDataFetcher:
         )
 
         return stock
+
+    def _stored_cik(self, ticker: str) -> Optional[str]:
+        """The CIK the database stores for *ticker*, read-only; None without a database, a row or a CIK of digits."""
+        path = Path(self.sqlite_store.db_path)
+        if not path.exists():
+            return None
+        try:
+            conn = sqlite3.connect(read_only_uri(path), uri=True)
+            try:
+                row = conn.execute("SELECT cik FROM companies WHERE ticker = ?", (ticker,)).fetchone()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return None
+        cik = str(row[0]).strip() if row and row[0] is not None else ""
+        return cik if CIK_PATTERN.fullmatch(cik) else None
 
     def _stored_sector(self, ticker: str) -> Optional[str]:
         """The sector already stored for *ticker*: the database's, else the JSON export's (read-only)."""
@@ -567,7 +599,8 @@ class StockDataFetcher:
             # no_financials finding net out to 75.
             report.findings.extend(check_field_outliers(annual, scored))
             report.findings.extend(check_cashflow_reconciliation(annual, scored))
-            report.findings.extend(check_quarterly_sums(annual, quarterly, scored))
+            report.findings.extend(check_quarterly_sums(annual, quarterly, scored,
+                                                        stock.financials_annual_vintages or {}))
             report.findings.extend(check_ratio_bounds(historical, annual, scored))
             report.findings.extend(check_dividend_completeness(
                 annual, (stock.dividend_history or {}).get("dividend_payments") or [],

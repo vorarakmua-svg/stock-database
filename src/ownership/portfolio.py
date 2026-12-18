@@ -36,10 +36,11 @@ value over the quarter's total.
 **Changes** compare a quarter with the one before it only (``previous_period``), when both are complete (an
 incomplete quarter leaves a filer's positions out, which would read sold out, or new): per key of either, new, sold out,
 added, reduced or unchanged by the shares, the shares before times the share splits of the security's ticker dated
-after the earlier period's end and on or before the later one (``split_factor``). A security without split data (no
-ticker, or one outside our companies: ``split_events`` covers those) has its split inferred from every guru's holding
-of it (``implied_splits``, BUG-213): a forward split of SPLIT_RATIOS when the shares and the price per share the
-filings imply both moved by it, and no holder's count stayed put.
+after the earlier period's end and on or before the later one (``split_factor``; the split history the valuation
+reads, ``load_splits``, so a split inside one of Yahoo's combined factors counts, BUG-184). A security without split
+data (no ticker, or one outside our companies: ``split_events`` covers those) has its split inferred from every guru's
+holding of it (``implied_splits``, BUG-213): a forward split of SPLIT_RATIOS when the shares and the price per share
+the filings imply both moved by it, and no holder's count stayed put.
 
 **Share classes**: each class keeps its own ticker, and a company's other class is the ticker of our universe whose
 CUSIP has the same issuer, its first six characters (``share_classes``: GOOGL with GOOG, BRK-B with BRK-A).
@@ -54,7 +55,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import AbstractSet, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ..valuation.inputs import _simple_ratio
+from ..valuation.inputs import _simple_ratio, split_history
 from .cusips import UNIVERSE_CUSIPS
 
 #: A position's key: its security (the CUSIP's ticker, else the CUSIP) and put/call (None for shares and principal).
@@ -329,10 +330,10 @@ def build_quarters(filings: Iterable[Filing], entries: Iterable[Entry],
 
 
 def split_factor(splits: Iterable[Tuple[str, Optional[float]]], after: str, through: str) -> float:
-    """The product of the share splits (``split_events``' ratios, new shares per old) dated after *after* and on or
-    before *through*. Only share splits count, a reverse one too: a simple ratio (``valuation.inputs._simple_ratio``),
-    not the stock dividends (SCCO's 1.01) and spin-off price factors (HON's 1.061 for Solstice) Yahoo's split
-    history also holds, which don't change a holder's count as their ratio says."""
+    """The product of the share splits (a split history's ratios, as ``load_splits`` gives them: new shares per old)
+    dated after *after* and on or before *through*. Only share splits count, a reverse one too: a simple ratio
+    (``valuation.inputs._simple_ratio``), not the stock dividends (SCCO's 1.01) and spin-off price factors (HON's
+    1.061 for Solstice) Yahoo's split history also holds, which don't change a holder's count as their ratio says."""
     factor = 1.0
     for day, ratio in splits:
         if ratio and ratio > 0 and _simple_ratio(ratio) and after < str(day)[:10] <= through:
@@ -445,14 +446,19 @@ def load_tickers(conn: sqlite3.Connection) -> Dict[str, str]:
 
 
 def load_splits(conn: sqlite3.Connection, tickers: Iterable[str]) -> Dict[str, List[Tuple[str, Optional[float]]]]:
-    """The split events (date, ratio) of each of *tickers* that has some (``split_events``)."""
+    """The split history (date, ratio) of each of *tickers* that has split events (``split_events``), as the
+    valuation reads it (``valuation.inputs.split_history``): a split the filings record inside one of Yahoo's combined
+    factors counts as one, so HON's 1:2 of 2026-06-29, inside Yahoo's 0.9535, doesn't read as a 50% sale (BUG-184)."""
     wanted = set(tickers)
     if not wanted or "split_events" not in _tables(conn):
         return {}
+    having = {ticker for (ticker,) in conn.execute("SELECT DISTINCT ticker FROM split_events")}
     splits: Dict[str, List[Tuple[str, Optional[float]]]] = {}
-    for ticker, day, ratio in conn.execute("SELECT ticker, date, ratio FROM split_events ORDER BY ticker, date"):
-        if ticker in wanted:
-            splits.setdefault(ticker, []).append((str(day)[:10], ratio))
+    for ticker in sorted(wanted & having):
+        events: List[Tuple[str, Optional[float]]] = [(str(day)[:10], ratio)
+                                                     for day, ratio in split_history(conn, ticker)]
+        if events:
+            splits[ticker] = events
     return splits
 
 
@@ -481,8 +487,10 @@ def _guru_quarters(conn: sqlite3.Connection, guru_cik: str, tickers: Mapping[str
 def load_gurus(conn: sqlite3.Connection, guru_ciks: Iterable[str]) -> Dict[str, GuruQuarters]:
     """Each of *guru_ciks*' quarters and their changes, from its stored filings and entries (a read-only connection
     will do), keyed by the ``cusip_map`` tickers, complete by the store's clock (``CLOCK_SQL``), and adjusted by the
-    ``split_events`` of our companies' tickers and, for a security without split data, by the split every stored
-    guru's holdings of it imply (``implied_splits``). Empty for a database without the gurus' tables."""
+    split history of our companies' tickers (``load_splits``: ``valuation.inputs.split_history``, Yahoo's
+    ``split_events`` with the splits the filings record put in or taken out of its combined factors) and, for a
+    security without split data, by the split every stored guru's holdings of it imply (``implied_splits``). Empty
+    for a database without the gurus' tables."""
     wanted = list(dict.fromkeys(guru_ciks))
     if not {"guru_filings", "guru_holdings"} <= _tables(conn):
         return {cik: GuruQuarters(cik) for cik in wanted}

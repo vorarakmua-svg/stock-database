@@ -71,8 +71,9 @@ def build_annual_record(parser: XBRLParser, facts: Dict[str, Any], *, ticker: st
     """*ticker*'s annual record from its companyfacts *facts*: the parser's fiscal years that have ended by the latest
     filing the facts hold (the latest *years_back* of them, or all), cleaned (``clean_annual``). A fiscal year whose
     period ends after that day isn't in the record: a 10-K tagging a figure of the year ahead (BAC's FY2010 10-K, filed
-    2011-02-25, a dividend for 2011) opens no year that figure alone holds (BUG-113); a flow figure filed before
-    its period ends is never read at all (BUG-370), so the gate holds back balances dated ahead (LLY's). A cleaning
+    2011-02-25, a dividend for 2011) opens no year that figure alone holds (BUG-113); a figure filed before its date,
+    a flow (BUG-370) or a balance (LLY's FY2013 10-K's borrowings at 2014-03-31, BUG-113), is never read at all, so
+    the gate holds back only a fact without a filing day (which no as-of snapshot reads). A cleaning
     that fails keeps the periods as it left them and says why ("Data cleaning: ..."), as the run always has.
     *sector* is the filer's sector class, which leaves a bank's securities book unread as short-term investments
     (``XBRLParser``).

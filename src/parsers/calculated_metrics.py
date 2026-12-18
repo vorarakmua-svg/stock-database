@@ -13,10 +13,66 @@ Provides automatic calculation of derived metrics from SEC/Yahoo data:
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from ..mappings.sectors import BANK, INSURANCE
 from .metric_utils import field_value
 from .sector_metrics import apply_sector
+
+#: ``ebit_basis`` where a year states no operating income and EBIT is derived (BUG-374); NULL (None) where EBIT is the
+#: filed operating income, or there is none.
+EBIT_FROM_PRETAX = "pretax income + interest expense"
+EBIT_FROM_PRETAX_NO_INTEREST = "pretax income; no interest expense tagged, counted as 0"
+#: Sectors whose EBIT is never derived: a bank's interest is its cost of funding loans, an insurer's investment income
+#: its operations, so pretax income plus interest expense isn't their operating profit.
+EBIT_AS_FILED = (BANK, INSURANCE)
+#: ``ebitda_basis`` where a year states neither operating nor pretax income, so there is no EBIT, and EBITDA falls back
+#: to net income + interest + taxes + D&A (BUG-433's variant); NULL (None) where EBITDA is EBIT + D&A on the basis
+#: ``ebit_basis`` names, or there is none, and beside Yahoo's trailing EBITDA where it fills the latest year's
+#: (``ebitda_source`` "yahoo"; not stored in metrics_annual).
+EBITDA_FROM_NET_INCOME = "net income + interest + taxes + D&A; no operating or pretax income"
+
+
+def ebit_and_basis(financials: Dict[str, Any], sector: Optional[str] = None) -> Tuple[Optional[float], Optional[str]]:
+    """A year's EBIT and how it was had (BUG-374): its operating income (basis None); where it states none, outside
+    banks and insurers, pretax income plus interest expense (GuruFocus's EBIT), an untagged interest counting as 0 as
+    the EPV's EBIT takes it; else (None, None). The rule is per year, as every metric here reads one year's figures:
+    JNJ tags operating income to FY2014 and none since, XOM in no year."""
+    operating_income = field_value(financials, ["operating_income"])
+    if operating_income is not None:
+        return operating_income, None
+    pretax = field_value(financials, ["pretax_income"])
+    if pretax is None or sector in EBIT_AS_FILED:
+        return None, None
+    interest = field_value(financials, ["interest_expense"])
+    if interest is None:
+        return pretax, EBIT_FROM_PRETAX_NO_INTEREST
+    return pretax + interest, EBIT_FROM_PRETAX
+
+
+def ebitda_and_basis(financials: Dict[str, Any], sector: Optional[str] = None) -> Tuple[Optional[float], Optional[str]]:
+    """A year's EBITDA and how it was had (BUG-433): EBIT + D&A, the EBIT ``ebit_and_basis`` gives (basis None; the
+    EBIT's own basis is ``ebit_basis``): operating income where filed, else, outside banks and insurers, consolidated
+    pretax income plus interest expense. One basis with ``ebit``, so a year's EBIT exceeds its EBITDA only by a
+    negative D&A; the former fallback started from net income to the parent, after discontinued operations (BX FY2025
+    EBIT 7,680M, EBITDA 4,787M). Only where a year states neither operating nor pretax income (no EBIT on any basis:
+    CASY, NVR, PHM, PSX, several REITs' years) does it keep that fallback, net income + interest + taxes + D&A, marked
+    ``EBITDA_FROM_NET_INCOME``; in any sector, as before (a bank's or insurer's EBITDA is suppressed anyway, BUG-134).
+    (None, None) without D&A, and for a bank or insurer with pretax income but no operating income (no EBIT)."""
+    da = field_value(financials, ["depreciation_amortization"])
+    if da is None:
+        return None, None
+    ebit, _ = ebit_and_basis(financials, sector)
+    if ebit is not None:
+        return ebit + da, None
+    if any(field_value(financials, [k]) is not None for k in ("operating_income", "pretax_income")):
+        return None, None
+    net_income = field_value(financials, ["net_income"])
+    if net_income is None:
+        return None, None
+    interest = field_value(financials, ["interest_expense"]) or 0.0
+    taxes = field_value(financials, ["income_tax_expense"]) or 0.0
+    return net_income + interest + taxes + da, EBITDA_FROM_NET_INCOME
 
 
 class CalculatedMetrics:
@@ -61,7 +117,7 @@ class CalculatedMetrics:
         }
 
         # Core profitability metrics
-        metrics["ebitda"] = self._calculate_ebitda(financials)
+        metrics["ebitda"], metrics["ebitda_basis"] = ebitda_and_basis(financials, sector)
 
         # Use Yahoo EBITDA as fallback if SEC calculation failed
         if metrics["ebitda"] is None and valuation:
@@ -69,7 +125,7 @@ class CalculatedMetrics:
             if yahoo_ebitda:
                 metrics["ebitda"] = yahoo_ebitda
                 metrics["ebitda_source"] = "yahoo"
-        metrics["ebit"] = self._calculate_ebit(financials)
+        metrics["ebit"], metrics["ebit_basis"] = ebit_and_basis(financials, sector)
         metrics["nopat"] = self._calculate_nopat(financials)
 
         # Cash flow metrics
@@ -128,6 +184,8 @@ class CalculatedMetrics:
         # Sector overlay: merge bank/insurer/REIT ratios and null the generic
         # ratios that don't apply. A None/general sector is a no-op.
         apply_sector(metrics, financials, sector)
+        if metrics.get("ebitda") is None:
+            metrics["ebitda_basis"] = None  # no basis beside a suppressed EBITDA
 
         return metrics
 
@@ -161,36 +219,9 @@ class CalculatedMetrics:
 
     # ========== Core Profitability Metrics ==========
 
-    def _calculate_ebitda(self, financials: Dict[str, Any]) -> Optional[float]:
-        """
-        Calculate EBITDA = Operating Income + Depreciation & Amortization.
-
-        Falls back to: Net Income + Interest + Taxes + D&A
-        """
-        operating_income = self._get_value(financials, ["operating_income"])
-        da = self._get_value(financials, ["depreciation_amortization"])
-
-        if operating_income is not None and da is not None:
-            return operating_income + da
-
-        # Fallback calculation
-        net_income = self._get_value(financials, ["net_income"])
-        interest = self._get_value(financials, ["interest_expense"])
-        taxes = self._get_value(financials, ["income_tax_expense"])
-
-        if all(v is not None for v in [net_income, da]):
-            result = net_income + (da or 0)
-            if interest is not None:
-                result += interest
-            if taxes is not None:
-                result += taxes
-            return result
-
-        return None
-
-    def _calculate_ebit(self, financials: Dict[str, Any]) -> Optional[float]:
-        """Calculate EBIT (Operating Income)."""
-        return self._get_value(financials, ["operating_income"])
+    def _calculate_ebitda(self, financials: Dict[str, Any], sector: Optional[str] = None) -> Optional[float]:
+        """The year's EBITDA as ``ebitda_and_basis`` gives it."""
+        return ebitda_and_basis(financials, sector)[0]
 
     def _calculate_nopat(self, financials: Dict[str, Any]) -> Optional[float]:
         """
