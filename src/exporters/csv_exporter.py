@@ -3,6 +3,7 @@
 import csv
 import logging
 import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -182,14 +183,18 @@ class CSVExporter:
             return [], []
 
     def _write_atomically(self, filepath: Path, columns: List[str], rows: List[Dict[str, Any]]) -> None:
-        """Write to a temporary file and swap it in, so a failure mid-write leaves the old file whole."""
-        tmp = filepath.with_name(filepath.name + ".tmp")
+        """Write to a temporary file of its own beside *filepath*, flushed to disk, and swap it in, so a failure
+        mid-write, a crash or another writer of the same file leaves a whole file, never a cut or mixed one."""
+        fd, name = tempfile.mkstemp(dir=filepath.parent, prefix=filepath.name + ".", suffix=".tmp")
+        tmp = Path(name)
         try:
-            with open(tmp, 'w', newline='', encoding='utf-8') as f:
+            with os.fdopen(fd, 'w', newline='', encoding='utf-8') as f:
                 writer = csv.DictWriter(f, fieldnames=columns, extrasaction='ignore')
                 writer.writeheader()
                 for row in rows:
                     writer.writerow(row)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, filepath)
         finally:
             tmp.unlink(missing_ok=True)
