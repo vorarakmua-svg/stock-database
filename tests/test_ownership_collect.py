@@ -16,6 +16,7 @@ from src.ownership.collect import (
     FilingRef,
     Form4Source,
     ThirteenFSource,
+    _same_issuer,
     collect_gurus,
     collect_insiders,
     form4_refs,
@@ -1064,6 +1065,28 @@ def test_a_code_retired_by_a_cusip_change_keeps_its_ticker_without_an_openfigi_t
     map_cusips(db, figi, universe={AON: "AON"})
     assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map ORDER BY cusip") == [
         (AON, "AON", "universe"), (AON_OLD, "AON", "openfigi")]
+
+
+def test_a_ticker_reused_by_another_company_doesnt_keep_the_old_companys_holdings(tmp_path):
+    # Code review (Dec 18): a delisted company's ticker handed to a new company in the universe kept the old company's
+    # 'universe' row (BUG-427 checked only the ticker), so the gurus' old holdings read as positions in the new one.
+    db = _holdings_db(tmp_path, [("111111111", "OLD WIDGET CORP"), ("222222222", "NEWCO HOLDINGS INC")])
+    map_cusips(db, None, universe={"111111111": "XYZ"})
+    for answer in (None, Listing(None, "OLD WIDGET CORP", "Common Stock", "LN", "F5")):
+        map_cusips(db, _FIGI({"111111111": answer}), universe={"222222222": "XYZ"})
+        assert _rows(db, "SELECT cusip, ticker, name FROM cusip_map ORDER BY cusip")[0][:2] == ("111111111", None)
+    assert _rows(db, "SELECT cusip, ticker, source FROM cusip_map WHERE cusip = '222222222'") == [
+        ("222222222", "XYZ", "universe")]
+
+
+def test_issuer_names_match_through_their_generic_words():
+    assert _same_issuer("AON PLC", ["Aon plc SHS CL A"])
+    assert _same_issuer("BERKSHIRE HATHAWAY INC DEL", ["BERKSHIRE HATHAWAY CL B ORD"])
+    assert _same_issuer("ALPHABET INC", ["ALPHABET INC CAP STK CL C"])
+    assert not _same_issuer("OLD WIDGET CORP", ["NEWCO HOLDINGS INC"])
+    assert not _same_issuer(None, ["AON PLC"])
+    assert not _same_issuer("AON PLC", [None])
+    assert not _same_issuer("INC", ["INC"])
 
 
 def test_a_code_whose_ticker_left_the_universe_is_none_without_an_openfigi_ticker(tmp_path):

@@ -52,6 +52,11 @@ _FEED_COLUMNS = ("accessionNumber", "form", "filingDate", "reportDate", "primary
 #: OpenFIGI is taken to be down after this many failed requests in a row (each retried once by the client): the
 #: CUSIPs not asked yet are left for the next run, which reads the answers so far from the cache.
 OPENFIGI_FAILURES_IN_A_ROW = 3
+#: The words of a 13F issuer name that say what kind of entity or security it is, not which company.
+_GENERIC_NAME_WORDS = frozenset({
+    "A", "ADR", "AG", "B", "C", "CL", "CLASS", "CO", "COM", "COMMON", "COMPANY", "CORP", "CORPORATION", "GROUP",
+    "GRP", "HLDGS", "HOLDING", "HOLDINGS", "INC", "INCORPORATED", "LIMITED", "LP", "LTD", "N", "NEW", "NV", "ORD",
+    "PLC", "SA", "SE", "SHS", "STK", "THE"})
 _Parsed = TypeVar("_Parsed")
 
 
@@ -332,6 +337,25 @@ def _issuers(conn: sqlite3.Connection) -> Dict[str, Optional[str]]:
             for cusip, counts in sorted(names.items())}
 
 
+def _name_words(name: Optional[str]) -> Tuple[str, ...]:
+    """*name*'s words that name the company: upper case, without punctuation or ``_GENERIC_NAME_WORDS``."""
+    words = re.sub(r"[^A-Z0-9]+", " ", (name or "").upper()).split()
+    return tuple(word for word in words if word not in _GENERIC_NAME_WORDS)
+
+
+def _same_issuer(name: Optional[str], others: Iterable[Optional[str]]) -> bool:
+    """Whether *name* and one of *others* name the same company: their ``_name_words`` agree, one's words starting
+    the other's ("AON" and "AON SHS CL A"). An unknown or empty name matches nothing."""
+    words = _name_words(name)
+    if not words:
+        return False
+    for other in others:
+        theirs = _name_words(other)
+        if theirs and (words[:len(theirs)] == theirs or theirs[:len(words)] == words):
+            return True
+    return False
+
+
 def _figi_row(cusip: str, listing: Optional[Listing], issuers: Mapping[str, Optional[str]],
               mapped_at: str) -> Dict[str, Any]:
     """The ``cusip_map`` row of OpenFIGI's answer for *cusip*: 'openfigi' with its listing (no ticker without a US
@@ -382,14 +406,23 @@ def _ask_openfigi(client: OpenFIGI, cusips: Sequence[str], issuers: Mapping[str,
     return rows, errors
 
 
+def _kept_by_a_cusip_change(cusip: str, mapped: Mapping[str, Tuple[Optional[str], str]],
+                             names: Mapping[str, List[Optional[str]]], issuers: Mapping[str, Optional[str]]) -> bool:
+    """Whether *cusip*'s former 'universe' row stays (BUG-427): its ticker is still one of the universe's (*names*,
+    ticker -> the issuer names of its codes there) and the holdings name the same company under both codes."""
+    ticker, source = mapped.get(cusip, (None, ""))
+    return source == "universe" and ticker in names and _same_issuer(issuers.get(cusip), names[ticker])
+
+
 def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str, str] = UNIVERSE_CUSIPS,
                log: Callable[[str], None] = lambda line: None) -> Dict[str, Any]:
     """Map the CUSIPs the gurus hold to tickers (``cusip_map``), in one transaction. Those of our universe
     (*universe*, CUSIP -> ticker) are written every time as 'universe', overriding an earlier row; every other CUSIP
     without a row, or with a 'universe' row from when it was ours (taken out of *universe* since: BUG-205), is asked
     of OpenFIGI (*client*; None asks nothing): a match is written as 'openfigi', no match as 'none' (no ticker). A
-    former 'universe' row whose ticker is still one of *universe*'s (the company's CUSIP changed) is replaced only by
-    an answer with a ticker: without one it stays, and is asked again (from the cache) on the next run (BUG-427). A
+    former 'universe' row whose ticker is still one of *universe*'s, for a code the holdings name as the same company
+    (the company's CUSIP changed, not a ticker reused by another company), is replaced only by an answer with a
+    ticker: without one it stays, and is asked again (from the cache) on the next run (BUG-427). A
     'universe' or 'none' row is named by the holdings' issuer (``_issuers``), an 'openfigi' one by OpenFIGI. A
     request that fails is reported and its CUSIPs are left for the next run, never stored as no match (a former
     'universe' row stays until OpenFIGI answers).
@@ -414,12 +447,16 @@ def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str,
                 rows.append(row)
         unmapped = [c for c in issuers if c not in universe and (c not in mapped or mapped[c][1] == "universe")]
         found, errors = _ask_openfigi(client, unmapped, issuers, mapped_at, log)
-        # A code retired from the universe while its ticker is still ours under another code (a CUSIP change: Aon's
-        # re-domicile, G0408V102 -> G0403H108) keeps its row unless OpenFIGI gives it a ticker: no match for an old code
-        # says only that it was retired, and the older quarters reporting it would lose the ticker (BUG-427).
-        ours = set(universe.values())
-        rows += [row for row in found if row["ticker"] is not None or mapped.get(row["cusip"], (None, ""))[1]
-                 != "universe" or mapped[row["cusip"]][0] not in ours]
+        # A code retired from the universe while its ticker is still ours under another code of the same company (a
+        # CUSIP change: Aon's re-domicile, G0408V102 -> G0403H108) keeps its row unless OpenFIGI gives it a ticker: no
+        # match for an old code says only that it was retired, and the older quarters reporting it would lose the
+        # ticker (BUG-427). The holdings' issuer names must agree: a ticker handed to another company (a delisted
+        # company's symbol reused) doesn't carry the old company's holdings to the new one.
+        names: Dict[str, List[Optional[str]]] = {}
+        for code, ticker in universe.items():
+            names.setdefault(ticker, []).append(issuers.get(code))
+        rows += [row for row in found if row["ticker"] is not None or not _kept_by_a_cusip_change(
+            row["cusip"], mapped, names, issuers)]
     SQLiteStore(db_path=db_path).export_cusip_map(rows)
     summary: Dict[str, Any] = {source: sum(row["source"] == source for row in rows)
                                for source in ("universe", "openfigi", "none")}
