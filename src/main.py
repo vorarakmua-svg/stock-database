@@ -113,6 +113,17 @@ def _store_failures(summary: Dict[str, Any], logger: logging.Logger) -> bool:
     return bool(errors or not_stored)
 
 
+def _every_ticker_failed(summary: Dict[str, Any], logger: logging.Logger) -> bool:
+    """True, with an error logged, when tickers were asked for and none was fetched without errors (CLI-01, lead
+    L18): the run's exit 1, so a scheduler sees a collection that got nothing. A partial failure stays exit 0; each
+    failed ticker is named in the log and counted in the summary's ``With errors``."""
+    requested = summary.get("tickers_requested") or 0
+    if requested and not summary.get("successful"):
+        logger.error(f"Every ticker failed: 0 of {requested} fetched without errors")
+        return True
+    return False
+
+
 def _batch_size(value: str) -> int:
     """``--batch-size``: a whole number, 1 or more."""
     try:
@@ -360,7 +371,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(f"  [{format_type.upper()}] {path}")
         print("=" * 60)
 
-        return 1 if _store_failures(summary, logger) else 0
+        store_failed = _store_failures(summary, logger)
+        return 1 if _every_ticker_failed(summary, logger) or store_failed else 0
 
     except CollectionInterrupted as interrupted:
         done = interrupted.summary

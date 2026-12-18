@@ -1009,8 +1009,8 @@ class YahooHandler:
 
             splits = splits.sort_index()
             records = []
-            for date, ratio in splits.items():
-                date_key = date.strftime("%Y-%m-%d") if hasattr(date, "strftime") else str(date)
+            for day, ratio in splits.items():
+                date_key = day.strftime("%Y-%m-%d") if hasattr(day, "strftime") else str(day)
                 records.append({"date": date_key, "ratio": float(ratio)})
             return records, None
         except Exception as e:

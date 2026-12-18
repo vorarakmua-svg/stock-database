@@ -284,3 +284,38 @@ def test_stored_ciks_opens_the_database_read_only(tmp_path, monkeypatch):
     monkeypatch.setattr(src.main.sqlite3, "connect", recording)
     assert stored_ciks(db) == {"0000000001": "AAPL"}
     assert len(opened) == 1 and opened[0][0].endswith("?mode=ro") and opened[0][1] is True
+
+
+def _fetcher_returning(monkeypatch, successful, with_errors):
+    """A fake fetcher whose run reports *successful* tickers fetched without errors and *with_errors* with them."""
+    class FakeFetcher:
+        def __init__(self, config, logger):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def fetch_and_export(self, tickers, include_yahoo, include_sec, years_back, formats):
+            return {"tickers_requested": len(tickers), "tickers_fetched": len(tickers), "successful": successful,
+                    "with_warnings": 0, "with_errors": with_errors, "duration_seconds": 0.0, "export_paths": {},
+                    "stored": 0, "not_stored": {}, "sqlite_errors": []}
+
+    monkeypatch.setattr(src.main, "StockDataFetcher", FakeFetcher)
+
+
+def test_a_run_where_every_ticker_failed_exits_1(monkeypatch, tmp_path, caplog):
+    # CLI-01 / lead L18: "Successfully fetched: 0" used to exit 0, so a scheduler saw success.
+    _fetcher_returning(monkeypatch, successful=0, with_errors=2)
+    with caplog.at_level(logging.ERROR):
+        assert main(["AAPL", "MSFT", "--output-dir", str(tmp_path), "--formats", "json"]) == 1
+    assert "Every ticker failed: 0 of 2 fetched without errors" in caplog.text
+
+
+def test_a_partly_failed_run_still_exits_0(monkeypatch, tmp_path, caplog):
+    _fetcher_returning(monkeypatch, successful=1, with_errors=1)
+    with caplog.at_level(logging.ERROR):
+        assert main(["AAPL", "ZZZZ", "--output-dir", str(tmp_path), "--formats", "json"]) == 0
+    assert "Every ticker failed" not in caplog.text
