@@ -166,6 +166,7 @@ def test_fetch_and_export_triggers_valuations(monkeypatch):
         ticker = "AAA"
         errors = []
         warnings = []
+        data_sources = ["yahoo_finance"]
 
     fetcher.logger = _logging.getLogger("test")
     fetcher.sqlite_store = _FakeStore()
