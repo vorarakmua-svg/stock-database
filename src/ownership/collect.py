@@ -411,7 +411,8 @@ def _kept_by_a_cusip_change(cusip: str, mapped: Mapping[str, Tuple[Optional[str]
     """Whether *cusip*'s former 'universe' row stays (BUG-427): its ticker is still one of the universe's (*names*,
     ticker -> the issuer names of its codes there) and the holdings name the same company under both codes."""
     ticker, source = mapped.get(cusip, (None, ""))
-    return source == "universe" and ticker in names and _same_issuer(issuers.get(cusip), names[ticker])
+    return (source == "universe" and ticker is not None and ticker in names
+            and _same_issuer(issuers.get(cusip), names[ticker]))
 
 
 def map_cusips(db_path: Path, client: Optional[OpenFIGI], universe: Mapping[str, str] = UNIVERSE_CUSIPS,
