@@ -42,6 +42,7 @@
     { label: 'Home', code: '', href: '/' },
     { label: 'Companies', code: '', href: '/companies' },
     { label: 'Screener', code: 'SCR', href: '/screener' },
+    { label: 'My portfolio', code: 'PORT', href: '/portfolio' },
     { label: 'As-Of explorer', code: 'ASOF', href: '/asof' },
     { label: 'Quality monitor', code: 'QM', href: '/quality' },
     { label: 'Collect', code: 'COL', href: '/collect' },

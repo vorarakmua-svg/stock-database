@@ -20,6 +20,7 @@ from .routes import (
     market,
     market_api,
     pages,
+    portfolio,
     quality_api,
     screener_api,
     stocks_api,
@@ -79,6 +80,7 @@ def create_app(
     app.include_router(gurus_api.router)
     app.include_router(market.router)
     app.include_router(market_api.router)
+    app.include_router(portfolio.router)
     app.include_router(asof_api.router)
     app.include_router(stocks_api.router)
     app.include_router(screener_api.router)

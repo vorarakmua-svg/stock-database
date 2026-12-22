@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Portfolio — Stock DB{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">My portfolio</h1>
+    <p class="page-subtitle">What you hold, beside companies of the same group that look cheaper and at least as good.</p>
+  </div>
+</div>
+
+<form id="portfolio-form" class="form-row mb-3" autocomplete="off">
+  <input id="portfolio-ticker" class="form-control" type="text" placeholder="Ticker, e.g. KO" aria-label="Ticker" />
+  <input id="portfolio-amount" class="form-control" type="text" inputmode="decimal"
+         placeholder="Amount (money or %)" aria-label="Amount" />
+  <button class="btn btn-primary" type="submit">Add</button>
+  <span id="portfolio-error" class="down text-sm" role="alert"></span>
+</form>
+
+<div id="portfolio-table"></div>
+<div id="portfolio-sectors"></div>
+
+<p class="text-muted text-sm mt-4">Give every amount in the same unit: all in one currency, or all in percent. Weights
+  follow from the amounts, not from today's prices. Your holdings are kept in this browser only; clearing its data
+  removes them.</p>
+<p class="text-muted text-sm">An alternative is in the same sector and the same kind of company, scores at least as
+  well on quality, has more upside to its fair value (the median of at least 3 models), and has no severe warning sign.
+  Fair values are model estimates and can be wrong; a stock can be cheap for a reason. This is a starting point for your
+  own research, not advice to buy or sell, and it doesn't know your taxes, costs or goals.</p>
+<script src="/static/portfolio.js"></script>
+{% endblock %}

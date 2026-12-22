@@ -3350,11 +3350,22 @@ Then open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
 The server binds to `127.0.0.1` by default (localhost only).
 
+**From a desktop icon (Windows):** run this once in the repository, and again after moving it or changing its Python:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\create_desktop_icon.ps1
+```
+
+It puts a *Stock DB* icon on the desktop. A double-click starts the server in a minimised window and opens the browser
+when it answers; if the app is already running, it only opens the browser. Closing that window stops the app. Without
+the icon, `python -m src.webapp.launch` does the same.
+
 ### Features
 
 - **Terminal command bar** — a Bloomberg-style `TICKER CODE` command line (focus with `` ` `` or `/`) that jumps straight to any workstation tab or global tool. See [Terminal command bar](#terminal-command-bar) below.
 - **Company workstation** — a single per-ticker page (`/stocks/{ticker}`) with 10 tabs: description/overview (with the SEC's industry), price chart with indicators, financial statements, earnings, key stats (with the quality scores, and their ranks within the industry), historical prices, dividends, holders (the gurus' 13F positions above Yahoo's holders), insider activity (the SEC's Form 4 trades with their aggregates), and valuation (with the other valuation indicators).
 - **Gurus** — `/gurus` lists the 34 gurus at their latest 13F quarter, `/gurus/{cik}` shows a guru's holdings with weights, the changes from the quarter before and its filings, and `/gurus/portfolio` what they hold together. See [SEC ownership](#sec-ownership-insiders-and-gurus).
+- **Portfolio** — `/portfolio` sets the stocks you hold (a ticker and an amount each, in one currency or in percent) beside better-placed companies of the same sector and kind (`sector_class`): cheaper against their fair value (the median of at least 3 models), a quality composite at least as high, no severe warning sign, not held already; the three with the most upside. It also shows the weight of each sector. A holding outside the database still counts in the weights. The holdings stay in the browser's localStorage; the server is sent the tickers only. A starting point for research, not advice to buy or sell.
 - **Market** — `/market` charts the Buffett indicator against its long-run trend, Shiller's CAPE against its history and the Treasury yield curve against a year earlier with its 10-year spreads and their inversions, from the series `python -m src.market.collect` stores. Without them it says how to collect. See [Market data](#market-data).
 - **Dashboard** — data quality score, field coverage bar chart, freshness summary, unmapped-fact tracker.
 - **Companies browser** — filterable list of all tracked companies with sector drill-down.
@@ -3388,6 +3399,7 @@ Global codes (no ticker needed):
 | Code | Destination |
 |---|---|
 | `SCR` | Cross-company screener (`/screener`) |
+| `PORT` | Portfolio comparison (`/portfolio`) |
 | `ASOF` | Point-in-time as-of explorer (`/asof`) |
 | `QM` | Data-quality dashboard (`/quality`) |
 | `COL` | Collection page (`/collect`) |
@@ -3419,6 +3431,7 @@ Key endpoints:
 | `GET /api/gurus` | Each guru at its latest quarter: the total value, the positions, the new and sold-out ones |
 | `GET /api/gurus/portfolio` | The gurus' aggregated portfolio: per security the gurus holding it, their summed shares and value, the buyers and sellers (`limit`, default 200) |
 | `GET /api/gurus/{cik}` | One guru's quarter (`period` for an earlier one): holdings with weights and changes, the changes grouped, the filings; 404 if not stored |
+| `GET /api/portfolio?tickers=KO,JPM` | Each ticker held (at most 200): price, fair value, upside, quality composite, severe warning signs, and up to three better-placed companies of its group, or a `note` saying why there are none; a ticker not in the database has `known` false |
 | `GET /api/market` | The market page's data: the Buffett indicator against its long-run trend (ratio, trend, z, zone), Shiller's CAPE against its history, the yield curve against a year earlier with the 10-year spreads and their inversions, and each section's sources; 200 with a section unavailable (and the command that collects it) before the data is collected |
 | `GET /api/screen` | Cross-company screener (supports `verdict=cheap\|fair\|expensive` and `industry=<2- or 3-digit SIC prefix>`, e.g. `industry=367`) |
 | `GET /api/export/company/{ticker}/annual.csv` | Annual financials as CSV |

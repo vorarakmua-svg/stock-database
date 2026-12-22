@@ -71,7 +71,8 @@ def test_ticker_code_opens_every_workstation_tab(code: str, key: str) -> None:
 
 
 # The global codes (README / HELP sheet) and where each one must take you.
-GLOBAL_CODES = [("SCR", "/screener"), ("ASOF", "/asof"), ("QM", "/quality"), ("COL", "/collect"), ("HELP", "#help")]
+GLOBAL_CODES = [("SCR", "/screener"), ("PORT", "/portfolio"),
+                ("ASOF", "/asof"), ("QM", "/quality"), ("COL", "/collect"), ("HELP", "#help")]
 GLOBAL_IDS = [code for code, _ in GLOBAL_CODES]
 
 
