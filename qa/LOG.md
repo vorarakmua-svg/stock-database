@@ -4589,3 +4589,12 @@ Result: BUG-458, BUG-459 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest passed (4 shards, all exit 0)
 Commit: (this commit) fix(valuation): DDM leaves out an early special and holds a full year of payments (BUG-458, BUG-459)
 Since review 50: 3 units.
+
+## Iteration 317: 2026-12-22: fix (BUG-460, the oracle's spin-off factor)
+Picked: the user asked which side of RTX's Lynch mismatch was right: the code.
+Did: the valuation oracle no longer applies a spin-off's or merger's price factor (not a simple ratio) to share counts and EPS.
+- RED 1 failed on HEAD's oracle; GREEN. Oracle over the 502: level 1 0 beyond, level 2 0 beyond (1 before). No src change, no valuation moves.
+Result: BUG-460 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest passed (4 shards, all exit 0)
+Commit: (this commit) fix(qa): the oracle leaves EPS off a spin-off's price factor (BUG-460)
+Since review 50: 4 units.

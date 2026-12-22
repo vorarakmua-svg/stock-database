@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 3 · NEEDS-USER 0 · Decided: 11 · Verified: 453
+**Open:** P0 0 · P1 0 · P2 0 · P3 3 · NEEDS-USER 0 · Decided: 11 · Verified: 454
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3110,6 +3110,14 @@ Found: the live re-collection of 2026-12-22 | Fixed: 2026-12-22 | Regression tes
 Repro: as of 2026-12-22 PKG's year held 3 payments (4.25 for 5.50), LUV's 5 (0.90 for 0.72); also APH, SKYD, VST, FDX, CINF, SCCO (3) and FERG (5).
 Expected: a year of the schedule.   Actual: the DDM a quarter low or high for days or weeks.
 Fix: `trailing_dividend_slip`: the payment just before the window counts while its successor is due, the one just inside it leaves once its successor is paid, for a steady schedule only (UDR's change to monthly payments isn't touched). Weekly over two years for every payer: jumps over 15% in the trailing dividend 1,311 -> 177. The oracle's own version agrees on 41,195 company-days. Residual: a large annual variable dividend (PGR's each January) that comes later than the year before still leaves the year for those days.
+
+### BUG-460 [P3][QA] The valuation oracle puts EPS on a spin-off's price factor (RTX's 1.589)
+Status: VERIFIED (iteration 317; oracle only, no src change)
+Found: the oracle's one level-2 mismatch, RTX Lynch (seen since iteration 144's run) | Fixed: 2026-12-22 | Regression test: tests/test_valuation_oracle_seam.py::test_a_spin_off_price_factor_leaves_the_years_before_it_as_filed
+Repro: RTX's FY2016 EPS read 3.85 (6.12 / 1.589) for its 9-year CAGR: +2.85% against the code's -2.31%; Lynch bull 29.02 against 24.80 (base 24.80 in both).
+Expected: 6.12: the 1.589 of 2020-04-03 is Yahoo's price factor for Carrier and Otis. The 10-Ks of 2021 and 2022 repeat FY2019's 6.41, and the count rose 1.73x in that quarter for the Raytheon merger.   Actual: as above.
+Root cause: `to_current_basis` applied a factor that isn't a simple ratio when it brought the count nearer today's, which a merger's new shares did; BUG-185 took the same rule out of the code.
+Fix: only simple ratios move a count. Over the 502: level 2 has 0 beyond 0.5% (1 before), nothing else in the report changed.
 
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)

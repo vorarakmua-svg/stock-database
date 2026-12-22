@@ -490,7 +490,9 @@ class Inputs:
     def to_current_basis(self, shares: Optional[float], period_end: str,
                          filed: Optional[str] = None) -> Optional[float]:
         """Shares in today's split basis (declared splits after period_end, only if not yet restated).
-        *filed* is when the figure was last filed, if known."""
+        *filed* is when the figure was last filed, if known. A factor that isn't a simple ratio is a spin-off's or a
+        merger's price factor, which moves no share count and so no per-share figure (BUG-460: RTX's 1.589 of
+        2020-04-03, Carrier's and Otis's; its later 10-Ks repeat FY2019's $6.41)."""
         if not shares:
             return None
         factor, unrestated = 1.0, 1.0
@@ -500,8 +502,8 @@ class Inputs:
             # Share splits are at least 3-for-2 (or a reverse down to 2-for-3). Smaller ratios in Yahoo's split
             # history are spin-off price factors or stock dividends (HON 0.9535, SPGI 1.057; lead L12),
             # which don't change the share count.
-            if date > period_end and ratio and (ratio >= 1.5 or ratio <= 1 / 1.5):
-                if filed and simple_ratio(ratio):
+            if date > period_end and ratio and (ratio >= 1.5 or ratio <= 1 / 1.5) and simple_ratio(ratio):
+                if filed:
                     # A filing restates its figures for every share split made before it, so the figure's own
                     # filing says whether this split is in it. Today's count can't: a stock-paid merger or an IPO
                     # moves it too (BUG-059).
@@ -510,8 +512,8 @@ class Inputs:
                     continue
                 # A simple ratio dated after the latest filing is a share split no filing has restated yet
                 # (KLAC's 10:1): it applies whatever today's count says, since that count can lag a split
-                # (BUG-036). Spin-off and merger factors aren't simple (ABT 2.0842, DELL 1.806, RTX 1.589).
-                if self.last_filed and date[:10] > self.last_filed[:10] and simple_ratio(ratio):
+                # (BUG-036).
+                if self.last_filed and date[:10] > self.last_filed[:10]:
                     unrestated *= ratio
                 else:
                     factor *= ratio

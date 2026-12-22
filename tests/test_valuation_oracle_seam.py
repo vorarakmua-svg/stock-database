@@ -144,6 +144,22 @@ def test_only_the_years_a_valuation_reads_are_searched_for_a_seam():
     assert [row[0] for row in oracle.Inputs(_db({}, counts), "EXE").annual][0] == 2018
 
 
+# ---- BUG-460: a spin-off's price factor moves no share count, so no EPS either ----
+
+@pytest.mark.parametrize("ratio, first_eps", [(1.589, 6.12), (2.0, 3.06)])
+def test_a_spin_off_price_factor_leaves_the_years_before_it_as_filed(ratio, first_eps):
+    # RTX: Yahoo's 1.589 of 2020-04-03 is Carrier's and Otis's spin-off, and the 1.57x count beside it the Raytheon
+    # merger's new shares; the 10-Ks filed after it repeat the EPS as before. A 2:1 split of that day is restated.
+    db = _db({}, {2019: 863.9e6, 2020: 1357.8e6, 2025: 1356.4e6}, splits=[("2020-04-03", ratio)])
+    db.execute("update financials_annual set eps_diluted = 6.12, filed_date = '2020-02-06' where fiscal_year = 2019")
+    db.execute("update market_snapshots set shares_outstanding = 1345e6")
+    db.execute("create table financials_annual_vintages (ticker, fiscal_year, accn, filed_date, period_end, form,"
+               " weighted_avg_shares_diluted, eps_diluted, shares_outstanding)")
+    db.execute("insert into financials_annual_vintages select ticker, fiscal_year, 'a' || fiscal_year, filed_date,"
+               " period_end, form, weighted_avg_shares_diluted, eps_diluted, shares_outstanding from financials_annual")
+    assert oracle.Inputs(db, "EXE").eps_series()[0] == (2019, pytest.approx(first_eps))
+
+
 # ---- BUG-366: the oracle's one-payment gate counts regular payments only, as dividend_history does ----
 
 def _annual(extra=()):
