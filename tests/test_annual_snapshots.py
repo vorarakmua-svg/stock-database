@@ -92,14 +92,26 @@ def test_the_latest_snapshot_equals_the_record():
     assert [row["weighted_avg_shares_diluted"] for row in _rows(snapshots, 2020)] == [10.0e6, 10.0e6]
 
 
-def test_a_year_that_leaves_the_record_gets_a_tombstone():
-    # FY2019's only figure is its balance sheet at 2019-06-30. A 10-K/A of 2019-09-03 tags assets at 2019-12-31
-    # (a figure of the year ahead, LLY's shape in BUG-113): the year now holds that period, which hasn't ended, so the
-    # 2019-06-30 figure is set aside and the year leaves the record until a filing after its end.
+def _leaving(monkeypatch, fiscal_year: str, day: str) -> None:
+    """The record built on the facts known on *day* without *fiscal_year*, as a later filing that leaves a year no
+    figure of its own makes it (a figure dated ahead of its filing did, until BUG-113: none is read now)."""
+    real = annual_snapshots.build_annual_record
+
+    def leaving(parser, known, **kwargs):
+        record = real(parser, known, **kwargs)
+        if max(e["filed"] for node in known["facts"]["us-gaap"].values() for entries in node["units"].values()
+               for e in entries) == day:
+            record.periods.pop(fiscal_year, None)
+        return record
+    monkeypatch.setattr(annual_snapshots, "build_annual_record", leaving)
+
+
+def test_a_year_that_leaves_the_record_gets_a_tombstone(monkeypatch):
+    # FY2019's only figure is its balance sheet at 2019-06-30; a 10-K/A of 2019-09-03 leaves the year the record.
     facts = _facts(
-        Revenues=[_year(50.0, 2018, "2019-08-15", "b1")],
-        Assets=[_fact(500.0, "2019-06-30", "2019-08-15", "b1"), _fact(520.0, "2019-12-31", "2019-09-03", "b2",
-                                                                       form="10-K/A")])
+        Revenues=[_year(50.0, 2018, "2019-08-15", "b1"), _year(50.0, 2018, "2019-09-03", "b2", form="10-K/A")],
+        Assets=[_fact(500.0, "2019-06-30", "2019-08-15", "b1")])
+    _leaving(monkeypatch, "2019", "2019-09-03")
     snapshots = build_snapshots(XBRLParser(), facts, ticker="X", years_back=None)
     rows = _rows(snapshots, 2019)
     assert [(row["known_from"], row["present"]) for row in rows] == [("2019-08-15", True), ("2019-09-03", False)]
@@ -107,14 +119,14 @@ def test_a_year_that_leaves_the_record_gets_a_tombstone():
     assert rows[1] == {"fiscal_year": 2019, "known_from": "2019-09-03", "known_accn": "b2", "present": False}
 
 
-def test_a_year_that_leaves_the_record_and_comes_back_gets_a_row_each_time():
+def test_a_year_that_leaves_the_record_and_comes_back_gets_a_row_each_time(monkeypatch):
     # The tombstone's year again: it leaves the record with the 10-K/A of 2019-09-03 and comes back with the FY2019
     # 10-K filed after its end, which reads the year's own figures.
     facts = _facts(
-        Revenues=[_year(50.0, 2018, "2019-08-15", "b1"), _year(60.0, 2019, "2020-02-14", "b3")],
-        Assets=[_fact(500.0, "2019-06-30", "2019-08-15", "b1"),
-                _fact(520.0, "2019-12-31", "2019-09-03", "b2", form="10-K/A"),
-                _fact(530.0, "2019-12-31", "2020-02-14", "b3")])
+        Revenues=[_year(50.0, 2018, "2019-08-15", "b1"), _year(50.0, 2018, "2019-09-03", "b2", form="10-K/A"),
+                  _year(60.0, 2019, "2020-02-14", "b3")],
+        Assets=[_fact(500.0, "2019-06-30", "2019-08-15", "b1"), _fact(530.0, "2019-12-31", "2020-02-14", "b3")])
+    _leaving(monkeypatch, "2019", "2019-09-03")
     snapshots = build_snapshots(XBRLParser(), facts, ticker="X", years_back=None)
     rows = _rows(snapshots, 2019)
     assert [(row["known_from"], row["present"]) for row in rows] == [
@@ -189,6 +201,23 @@ def test_a_vintage_of_a_year_not_yet_ended_is_dropped():
     assert [row["known_from"] for row in _rows(snapshots, 2011)] == ["2012-02-23"]
 
 
+def test_a_balance_filed_ahead_of_its_day_opens_its_year_on_no_day():
+    # BUG-113: LLY's FY2013 10-K (filed 2014-02-19) tags short-term borrowings at 2014-03-31; FY2014 opened with that
+    # figure alone on 2014-04-28, the first filing day after it (a 10-Q). It opens with the FY2014 10-K, which alone
+    # views it.
+    facts = _facts(
+        Revenues=[_year(23.1e9, 2013, "2014-02-19", "l13"),
+                  _fact(5.7e9, "2014-03-31", "2014-04-28", "q14", start="2014-01-01", form="10-Q"),
+                  _year(19.6e9, 2014, "2015-02-19", "l14")],
+        ShortTermBorrowings=[_fact(0.4e9, "2013-12-31", "2014-02-19", "l13"),
+                             _fact(1.0e9, "2014-03-31", "2014-02-19", "l13"),
+                             _fact(0.1e9, "2014-12-31", "2015-02-19", "l14")])
+    snapshots = build_snapshots(XBRLParser(), facts, ticker="X", years_back=None)
+    assert [(row["known_from"], row["short_term_debt"]) for row in _rows(snapshots, 2014)] == [("2015-02-19", 0.1e9)]
+    assert sorted(snapshots.vintages["2014"]) == ["l14"]
+    assert snapshots.vintages["2013"]["l13"]["short_term_debt"] == 0.4e9
+
+
 def test_a_vintage_is_normalised_as_the_fetcher_does():
     # FY2020's count is filed in thousands; its EPS puts it in units in the vintage too, and derivations run.
     snapshots = build_snapshots(XBRLParser(), _three_10ks(), ticker="X", years_back=None)
@@ -238,9 +267,9 @@ K19, DEI1, Q1, K20, DEI2, SRT, ENDED, DEI3 = ("2020-02-14", "2020-03-01", "2020-
 
 
 def _unread_days() -> Dict[str, Any]:
-    # The FY2020 10-K also tags a balance dated 2021-12-31, a year not over on its day (BUG-113; a flow filed so is
-    # never read, BUG-370): FY2021 opens the first filing day after 2021-12-31, here a day with only a dei share count
-    # (ENDED).
+    # The FY2020 10-K also tags a balance dated 2021-12-31, a day that hadn't come: never read, as a flow filed so
+    # isn't (BUG-113, BUG-370), so FY2021 opens on no day, not even the first filing day after 2021-12-31, here a day
+    # with only a dei share count (ENDED).
     facts = _facts(
         Revenues=[_year(100.0, 2019, K19, "a1"), _fact(30.0, "2020-03-31", Q1, "q1", start="2020-01-01", form="10-Q"),
                   _year(110.0, 2020, K20, "a2"), _year(100.0, 2019, K20, "a2")],
@@ -278,9 +307,8 @@ def test_the_cached_builder_gives_the_uncached_rows(monkeypatch):
     cached = build_snapshots(XBRLParser(), facts, ticker="X", years_back=None)
     monkeypatch.setattr(annual_snapshots, "_SKIP_UNCHANGED_DAYS", False)
     uncached = build_snapshots(XBRLParser(), facts, ticker="X", years_back=None)
-    # the fixture holds the cases: FY2021 opens on a day with a dei fact alone, its year now over
-    assert [(row["known_from"], row["present"]) for row in _rows(uncached, 2021)] == [(ENDED, True)]
-    assert _rows(uncached, 2021)[0]["total_assets"] == 0.5
+    # the fixture holds the cases: FY2021's balance filed ahead of its day opens it on no day, its end passed or not
+    assert _rows(uncached, 2021) == []
     assert sorted(uncached.vintages) == ["2019", "2020"]
     assert cached == uncached
     # with years_back, and with an undated fact (its warning)
@@ -295,9 +323,10 @@ def test_the_cached_builder_gives_the_uncached_rows(monkeypatch):
 
 
 def test_a_day_whose_facts_the_record_cant_read_isnt_built(monkeypatch):
-    # Built: the first day, each day the parse's taxonomy filed on (the 10-Q's too) and the day FY2021's end has
-    # passed; not built: the dei-only days (the 10-K-form one too) and the srt/ifrs-full day.
-    assert _built_days(monkeypatch, _unread_days()) == [K19, Q1, K20, ENDED]
+    # Built: the first day and each day the parse's taxonomy filed on (the 10-Q's too); not built: the dei-only days
+    # (the 10-K-form one too, and the one after 2021-12-31, which opens no year: its balance was filed ahead of its
+    # day, BUG-113) and the srt/ifrs-full day.
+    assert _built_days(monkeypatch, _unread_days()) == [K19, Q1, K20]
 
 
 def test_the_uncached_builder_builds_every_day(monkeypatch):

@@ -61,15 +61,18 @@ def _sign_order(sign: Dict[str, Any]) -> Tuple[int, int]:
 def industry_view(row: Dict[str, Any], sic: Any, codes: Optional[Dict[str, Optional[str]]] = None,
                   ticker: Optional[str] = None) -> Dict[str, Any]:
     """The industry block: the company's SIC industry group, its label and size, and the five ranks and the composite
-    within it, from its ``quality_scores`` *row*; or why there are none: no code stored (*sic*), a row the rank pass
-    hasn't ranked by industry yet (a table from before the industry columns, or not ranked), or an industry with
-    fewer than MIN_INDUSTRY_SIZE companies. A row ranked before its code was filled has no group either: with the
-    *codes* of the ranked companies (ticker to code) and the company's *ticker*, a code that now gives it a group
-    means the codes came after the rank pass, which says so (BUG-236)."""
+    within it, from its ``quality_scores`` *row*; or why there are none: a delisted company's reason (BUG-437), no
+    code stored (*sic*), a row the rank pass hasn't ranked by industry yet (a table from before the industry columns,
+    or not ranked), or an industry with fewer than MIN_INDUSTRY_SIZE companies. A row ranked before its code was
+    filled has no group either: with the *codes* of the ranked companies (ticker to code) and the company's *ticker*,
+    a code that now gives it a group means the codes came after the rank pass, which says so (BUG-236)."""
     code = normalize_sic(sic)
     group = row.get("industry_group")
+    delisted = _json(row.get("na_reasons")).get("ranks")
     if group is not None:
         reason = None
+    elif delisted:
+        reason = delisted
     elif code is None:
         reason = "no SIC code stored"
     elif "industry_group" not in row or row.get("ranked_at") is None:
@@ -92,9 +95,12 @@ def quality_view(r: Reader, ticker: str) -> Dict[str, Any]:
     tests = _json(row.get("piotroski_tests"))
     m = row.get("beneish_m")
     company = r.get_company(ticker) or {}
-    # The sector rule for a sector the rank leaves out, whatever reason its row stores: a REIT's or a utility's run
-    # stored a missing input's before BUG-353, and a filed figure wouldn't rank it.
-    magic_reason = (MAGIC_EXCLUDED_REASON if company.get("sector_class") in MAGIC_EXCLUDED
+    # A delisted company is in no rank (BUG-437). The sector rule for a sector the rank leaves out, whatever reason its
+    # row stores: a REIT's or a utility's run stored a missing input's before BUG-353, and a filed figure wouldn't
+    # rank it.
+    delisted = na.get("ranks")
+    magic_reason = (delisted if delisted
+                    else MAGIC_EXCLUDED_REASON if company.get("sector_class") in MAGIC_EXCLUDED
                     else na.get("magic_formula"))
     return {
         "ticker": ticker,
@@ -104,7 +110,7 @@ def quality_view(r: Reader, ticker: str) -> Dict[str, Any]:
         "computed_at": row.get("computed_at"),
         "ranked_at": row.get("ranked_at"),
         "composite": {"score": row.get("composite_score"), "weights": "equal",
-                      "ranks": {k: row.get(f"rank_{k}") for k in RANKS}},
+                      "ranks": {k: row.get(f"rank_{k}") for k in RANKS}, "na_reason": delisted},
         "industry": industry_view(row, company.get("sic"),
                                   r.ranked_sic_codes() if row.get("industry_group") is None else None, ticker),
         "piotroski": {"f": row.get("piotroski_f"), "tested": row.get("piotroski_tested"),
@@ -121,7 +127,8 @@ def quality_view(r: Reader, ticker: str) -> Dict[str, Any]:
         "predictability": {"stars": row.get("predictability_stars"), "r2": _json(row.get("predictability_r2")),
                            "na_reason": na.get("predictability"), "note": na.get("predictability_note")},
         "magic_formula": {"rank": row.get("magic_formula_rank"), "earnings_yield": row.get("earnings_yield"),
-                          "return_on_capital": row.get("return_on_capital"), "na_reason": magic_reason},
+                          "return_on_capital": row.get("return_on_capital"), "na_reason": magic_reason,
+                          "note": na.get("magic_formula_note")},
         "ncav_per_share": row.get("ncav_per_share"),
         "ncav_na_reason": na.get("ncav") if row.get("ncav_per_share") is None else None,
         "momentum": row.get("momentum"),

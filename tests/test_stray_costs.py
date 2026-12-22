@@ -5,7 +5,7 @@ beside their cost of revenues of $180.5-279.5M, and its gross margin read about 
 import pytest
 
 from src.parsers.annual_snapshots import build_snapshots
-from src.parsers.xbrl_parser import XBRLParser
+from src.parsers.xbrl_parser import XBRLParser, _stray_costs
 from tests.conftest import usd
 
 _YEAR = ("2011-01-01", "2011-12-31")
@@ -100,3 +100,43 @@ def test_a_part_of_a_cost_filed_in_parts_is_left_to_the_tag_order(part):
 def test_without_a_year_to_date_it_is_under_beside_one_that_isnt_the_tag_order_reads(facts):
     # The 10-Q's two disagreeing figures show no nine months; a 10-K's two both below them, none it holds.
     assert _cost(*facts) == 0.187e6
+
+
+# CBRE: its 10-Qs of 2016 give its first quarter's cost of services, 2,013.613M, and six months' 4,267.846M; its 10-Qs
+# of 2017 give them again beside `CostOfRevenue` of 12.403M and 39.579M (BUG-408).
+_Q1, _H1 = ("2016-01-01", "2016-03-31"), ("2016-01-01", "2016-06-30")
+_CBRE = (("CostOfServices", 2013.613e6, _Q1, "10-Q", "2016-05-10"),
+         ("CostOfServices", 4267.846e6, _H1, "10-Q", "2016-08-09"),
+         ("CostOfRevenue", 12.403e6, _Q1, "10-Q", "2017-05-10"),
+         ("CostOfServices", 2013.613e6, _Q1, "10-Q", "2017-05-10"),
+         ("CostOfRevenue", 39.579e6, _H1, "10-Q", "2017-08-09"),
+         ("CostOfServices", 4267.846e6, _H1, "10-Q", "2017-08-09"))
+
+
+def test_a_stray_under_the_cost_an_earlier_filing_gave_its_period_isnt_read():
+    quarters = XBRLParser().extract_quarterly_financials(_facts(*_CBRE))
+    assert quarters["2016-03-31"]["cost_of_revenue"] == 2013.613e6           # not 12.403M
+    assert quarters["2016-06-30"]["cost_of_revenue"] == pytest.approx(2254.233e6)  # not 4,267.846M less 12.403M
+
+
+def test_a_years_stray_under_an_earlier_reports_cost_of_it_isnt_read():
+    # A 10-K gives the year's 202.922M alone; a later one again beside the stray, with no 10-Q to compare.
+    earlier = ("CostOfGoodsAndServicesSold", 202.922e6, _YEAR, "10-K", "2012-01-30")
+    assert _cost(earlier, *_TEN_K) == 202.922e6
+
+
+@pytest.mark.parametrize("facts", [
+    (("CostOfGoodsAndServicesSold", 202.922e6, _YEAR, "10-K", "2012-03-30"),) + _TEN_K,     # a report filed after it
+    (("CostOfGoodsAndServicesSold", 250.0e6, _YEAR, "10-K", "2012-01-30"),) + _TEN_K,       # its other figure below
+    (("CostOfGoodsAndServicesSold", 202.922e6, _YEAR, "10-K", "2012-01-30"),                # two figures: no cost
+     ("CostOfRevenue", 3.0e6, _YEAR, "10-K", "2012-01-30")) + _TEN_K,
+])
+def test_without_an_earlier_cost_of_its_period_it_is_under_the_tag_order_reads(facts):
+    assert _cost(*facts) == 0.187e6
+
+
+def test_a_filings_own_figure_is_no_other_report_of_its_period():
+    # BALL's 10-Q of 2011 tags its first quarter of 2010's cost of goods sold below zero (-1,318.2M), alone: it is no
+    # stray under a tenth of itself.
+    ball = _facts(("CostOfGoodsSold", -1318.2e6, ("2010-01-01", "2010-03-28"), "10-Q", "2011-05-10"))
+    assert _stray_costs(ball["facts"]["us-gaap"]) == frozenset()

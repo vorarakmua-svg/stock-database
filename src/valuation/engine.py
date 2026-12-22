@@ -18,10 +18,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from ..exporters.sqlite_store import SQLiteStore
 from ..scores import engine as scores_engine
 from ..scores.engine import rank_all
-from .history import compute_history
+from .history import compute_history, set_aside
 from .history_inputs import load_history_inputs
-from .indicators import compute_indicators, load_indicator_inputs
+from .indicators import INDICATORS, IndicatorResult, compute_indicators, load_indicator_inputs
 from .inputs import ValuationInputs, load_inputs
+from .listing import delisted_reasons
 from .models import (
     ValuationResult,
     stale_basis_reason,
@@ -93,6 +94,11 @@ def run_valuations(inputs: ValuationInputs,
             results.append(ValuationResult(
                 model=name, applicable=False, na_reason=f"internal error: {e}"))
     return results
+
+
+def delisted_results(reason: str) -> List[ValuationResult]:
+    """A delisted company's six rows (``listing``, BUG-437): every model N/A for *reason*."""
+    return [ValuationResult(model=name, applicable=False, na_reason=reason) for name, _ in _MODEL_FNS]
 
 
 def intrinsic_summary(results: List[ValuationResult]) -> Dict[str, Any]:
@@ -174,7 +180,9 @@ def compute_and_store(db_path: Union[str, Path],
     *failures* is given, each ticker whose valuations weren't stored (their
     computation or their write failed) is put in it with why, for a caller
     that must report it rather than count it valued (BUG-163); the history,
-    scores and indicators after them are isolated and aren't counted.
+    scores and indicators after them are isolated and aren't counted. A delisted
+    company (``listing``) is set aside, whether in *tickers* or not, and counted
+    only when in them.
     """
     log = logger or logging.getLogger(__name__)
     store = SQLiteStore(db_path=Path(db_path), logger=log)
@@ -190,29 +198,37 @@ def compute_and_store(db_path: Union[str, Path],
                 return 0
         computed_at = datetime.now(timezone.utc).isoformat()
         stored = 0
-        for ticker in tickers:
+        # A delisted company is set aside (``listing``, BUG-437), in this run's tickers or not: a run over a tickers
+        # file that dropped it would leave its valuations standing beside ranks that leave it out. One outside them
+        # isn't counted among the run's.
+        delisted = delisted_reasons(conn)
+        requested = set(tickers)
+        for ticker in list(tickers) + [t for t in delisted if t not in requested]:
+            reason = delisted.get(ticker)
             try:
-                inputs = load_inputs(conn, ticker)
-                results = run_valuations(inputs, logger=log)
+                results = (delisted_results(reason) if reason is not None
+                           else run_valuations(load_inputs(conn, ticker), logger=log))
                 summary = intrinsic_summary(results)
                 store.export_valuations(ticker, results, summary, computed_at)
-                stored += 1
+                if ticker in requested:
+                    stored += 1
             except Exception as e:
                 log.warning(f"Valuation failed for {ticker}: {e}")
-                if failures is not None:
+                if failures is not None and ticker in requested:
                     failures[ticker] = str(e)
             # The valuation history is a separate indicator: its failure never blocks the valuations
             # above, and it touches none of their rows (docs/superpowers/specs/2026-10-21-valuation-
             # history-design.md).
             try:
                 history = compute_history(load_history_inputs(conn, ticker))
-                store.export_valuation_history(ticker, history, computed_at)
+                store.export_valuation_history(ticker, history if reason is None else set_aside(history, reason),
+                                               computed_at)
             except Exception as e:
                 log.warning(f"Valuation history failed for {ticker}: {e}")
             # The quality scores, after the history they read; likewise isolated
             # (docs/superpowers/specs/2026-10-21-quality-scores-design.md).
             try:
-                scores_engine.store_ticker(conn, store, ticker, computed_at)
+                scores_engine.store_ticker(conn, store, ticker, computed_at, delisted=reason)
             except Exception as e:
                 log.warning(f"Quality scores failed for {ticker}: {e}")
                 # The failure replaces the previous run's scores, so they aren't read as this run's (BUG-202); when
@@ -226,8 +242,10 @@ def compute_and_store(db_path: Union[str, Path],
             # or the upside), after the scores whose figures they read; likewise isolated
             # (docs/superpowers/specs/2026-10-24-valuation-tools-market-design.md).
             try:
-                store.export_valuation_indicators(ticker, compute_indicators(load_indicator_inputs(conn, ticker)),
-                                                  computed_at)
+                indicators = (compute_indicators(load_indicator_inputs(conn, ticker)) if reason is None
+                              else [IndicatorResult(indicator=name, applicable=False, na_reason=reason)
+                                    for name in INDICATORS])
+                store.export_valuation_indicators(ticker, indicators, computed_at)
             except Exception as e:
                 log.warning(f"Valuation indicators failed for {ticker}: {e}")
         # The ranks are percentiles across every stored company, so any run re-ranks them all.

@@ -271,6 +271,8 @@ class SECHandler:
         self._cik_mapping: Optional[Dict[str, str]] = None
         # Whether this handler asked the SEC for the map: a map from the cache that lacks a ticker is asked for once.
         self._cik_map_asked = False
+        # True while the last attempt to load the map failed with nothing cached to stand on (BUG-434).
+        self._cik_map_failed = False
 
         # Fallback mappings for tickers missing from SEC's company_tickers.json
         # These are common stocks where only preferred tickers are listed
@@ -342,12 +344,16 @@ class SECHandler:
         except Exception as e:
             self.logger.debug(f"Cache write failed for {path}: {e}")
 
-    def fetch_all(self, ticker: str) -> Dict[str, Any]:
+    def fetch_all(self, ticker: str, cik: Optional[str] = None) -> Dict[str, Any]:
         """
         Fetch all available SEC data for a ticker.
 
         Args:
             ticker: Stock ticker symbol (e.g., 'AAPL')
+            cik: The CIK to read, the ticker map left unread; None: the map's for *ticker*. Without one there, the
+                data is an ``error`` with ``cik_not_found``, and ``cik_map_unavailable`` when the map itself couldn't be
+                loaded (BUG-434) (the collection then tries the CIK stored for the
+                ticker, BUG-429)
 
         Returns:
             Dictionary containing all fetched SEC data, with ``missing_report`` when the companyfacts carry no fact of
@@ -361,22 +367,26 @@ class SECHandler:
         self._reading.cached = []
         asked = datetime.now()
         try:
-            data = self._fetch_all(ticker)
+            data = self._fetch_all(ticker, cik)
         finally:
             cached, self._reading.cached = self._reading.cached, None
         data["sec_read_at"] = min([asked] + [datetime.fromtimestamp(at) for at in cached]).isoformat()
         return data
 
-    def _fetch_all(self, ticker: str) -> Dict[str, Any]:
+    def _fetch_all(self, ticker: str, cik: Optional[str] = None) -> Dict[str, Any]:
         """``fetch_all``'s data but ``sec_read_at``."""
         self.logger.info(f"Fetching SEC EDGAR data for {ticker}")
 
         # Get CIK for ticker
-        cik = self.ticker_to_cik(ticker)
+        cik = str(cik).zfill(10) if cik else self.ticker_to_cik(ticker)
         if not cik:
-            self.logger.warning(f"Could not find CIK for ticker {ticker}")
+            map_failed = self._cik_mapping is None and self._cik_map_failed
+            self.logger.warning(f"Could not find CIK for ticker {ticker}"
+                                + (" (the SEC's ticker map couldn't be loaded)" if map_failed else ""))
             return {
                 "error": f"CIK not found for ticker {ticker}",
+                "cik_not_found": True,
+                "cik_map_unavailable": map_failed,
                 "fetched_at": datetime.now().isoformat(),
                 "source": "sec_edgar",
             }
@@ -605,6 +615,7 @@ class SECHandler:
 
             data = response.json()
             self._cik_mapping = self._parse_tickers_json(data)
+            self._cik_map_failed = False
 
             # Cache the mapping
             self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -619,6 +630,7 @@ class SECHandler:
                 return
             # Leave the mapping as None (not {}) so a later ticker can retry the
             # fetch within the same run instead of being permanently disabled.
+            self._cik_map_failed = True
             self.logger.error(f"Error fetching CIK mapping: {e}")
 
     def _parse_tickers_json(self, data: Dict) -> Dict[str, str]:

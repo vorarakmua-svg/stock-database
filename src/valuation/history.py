@@ -108,8 +108,8 @@ def enterprise_value(market_cap: float, point: TTMPoint) -> Optional[float]:
     """The market cap plus net debt, an unknown net debt as 0 (as ``calculated_metrics`` defines EV).
 
     None when the quarter lacks the long-term debt its company's 10-Ks report (BUG-171; by the 10-K before
-    it, Q22: ``TTMPoint.debt_missing``). The month stores the value EV/EBITDA divides, so the two agree
-    (BUG-183).
+    it, Q22), or the debt its 10-K before it reads as unknown (BUG-375): ``TTMPoint.debt_missing``. The month
+    stores the value EV/EBITDA divides, so the two agree (BUG-183).
     """
     if point.debt_missing:
         return None
@@ -338,6 +338,13 @@ def compute_history(inputs: HistoryInputs) -> HistoryResult:
     # A month before the first market cap and before the latest window holds nothing the history uses.
     first_cap = next((i for i, r in enumerate(rows) if r.market_cap is not None), len(rows))
     result.rows = rows[min(first_cap, latest_left):]
+    return result
+
+
+def set_aside(result: HistoryResult, reason: str) -> HistoryResult:
+    """A delisted company's history (``listing``, BUG-437): its months kept, and every range N/A for *reason*, so no
+    historical value, percentile or implied value is set against its last price."""
+    result.ranges = [MetricRange(metric=m, na_reason=reason) for m in METRICS + ("fair_value",)]
     return result
 
 

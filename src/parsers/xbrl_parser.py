@@ -187,8 +187,11 @@ def _stray_costs(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
     a figure is a stray or a part of the cost, the other is the cost within a tenth of what the year had by its 10-Q.
     A larger figure below the part is a part of a cost its filing tags in parts (SLB's cost of sales beside its cost
     of services), and stays with the tag order, as one cost figure alone does: a restatement may make a year's cost
-    less than the nine months first reported. A part is read from a filing whose figures for it agree, and none from
-    after the period's own filing, so no record reads a later filing's evidence."""
+    less than the nine months first reported. A first quarter has no part, so an earlier report of the period itself
+    stands in the same way (BUG-408): CBRE's 10-Q of 2017 tags `CostOfRevenue` of $12.4M for the first quarter of
+    2016 beside the cost of services of $2,013.6M its 10-Q of 2016 gave it alone, which made the second quarter its
+    six months less the stray ($4.255B). A part is read from a filing whose figures for it agree, and none from after
+    the period's own filing, so no record reads a later filing's evidence."""
     figures: Dict[Tuple[Any, Any, Any], Dict[str, float]] = defaultdict(dict)
     filed: Dict[Tuple[Any, Any, Any], str] = {}
     for tag in _FIELDS["cost_of_revenue"].tags:
@@ -196,21 +199,23 @@ def _stray_costs(us_gaap: Dict[str, Any]) -> FrozenSet[Tuple[str, str, Any]]:
             if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
                 figures[_fact_key(entry)].setdefault(tag, float(entry["val"]))
                 filed[_fact_key(entry)] = entry.get("filed") or ""
-    parts: Dict[Any, List[Tuple[str, str, float]]] = defaultdict(list)  # start -> [(end, filed, the one figure)]
+    parts: Dict[Any, List[Tuple[str, str, str, float]]] = defaultdict(list)  # start -> [(end, filed, accn, figure)]
     for (accn, start, end), by_tag in figures.items():
         values = list(by_tag.values())
         if all(_agree(value, values[0]) for value in values):
-            parts[start].append((end, filed[(accn, start, end)], values[0]))
+            parts[start].append((end, filed[(accn, start, end)], accn, values[0]))
     strays: Set[Tuple[str, str, Any]] = set()
     for key, by_tag in figures.items():
-        _, start, end = key
-        part = max((value for part_end, part_filed, value in parts.get(start, ())
-                    if part_end < end and part_filed <= filed[key]), default=None)
-        if part is None:
-            continue
-        stray = {tag for tag, value in by_tag.items() if value < _STRAY_COST_SHARE * part}
-        if stray and any(value >= part or _agree(value, part) for value in by_tag.values()):
-            strays.update(("cost_of_revenue", tag, key) for tag in stray)
+        own, start, end = key
+        for shorter in (True, False):  # a part of the period, then another report of the period itself (BUG-408)
+            part = max((value for part_end, part_filed, accn, value in parts.get(start, ())
+                        if (part_end < end if shorter else part_end == end and accn != own)
+                        and part_filed <= filed[key]), default=None)
+            if part is None:
+                continue
+            stray = {tag for tag, value in by_tag.items() if value < _STRAY_COST_SHARE * part}
+            if stray and any(value >= part or _agree(value, part) for value in by_tag.values()):
+                strays.update(("cost_of_revenue", tag, key) for tag in stray)
     return frozenset(strays)
 
 
@@ -288,16 +293,76 @@ def _foreign_filings(us_gaap: Dict[str, Any]) -> Dict[str, str]:
     return foreign
 
 
+#: The factors a filing's dollar figures are off by where it lost their scale: figures in thousands or in millions
+#: tagged as dollars (``_off_scale_filings``, BUG-454).
+_LOST_SCALES = (1.0e3, 1.0e6)
+#: The fewest dollar figures a filing shares with other filings that decide whether it lost their scale.
+_LOST_SCALE_MIN_SHARED = 10
+#: The tags whose figures decide it: the canonical fields' (the figures the records read).
+_LOST_SCALE_TAGS = tuple(dict.fromkeys(tag for field in CANONICAL_FIELDS for tag in field.tags))
+
+
+def _off_scale_filings(us_gaap: Dict[str, Any]) -> FrozenSet[str]:
+    """The filings (accessions) whose dollar figures lost their scale: of the dollar figures above or below zero they
+    give under a canonical field's tag for a period another filing gives too (at least ``_LOST_SCALE_MIN_SHARED``),
+    more than half are another filing's figure over 10^3 or 10^6 and agree with none, two other filings or more so
+    giving them (BUG-454). Southwest's 10-Qs of 2011-08-05 and 2011-10-25 tag every dollar figure in millions as
+    dollars (the 2010 comparatives too: the half year's operating income 417 for $417M), Kimberly-Clark's of
+    2010-05-07 likewise, Atmos Energy's of 2011-02-09 in thousands. One filing alone doesn't say which side lost the
+    scale: a filing whose figures were 10^3 too large would make the ones it repeats look so."""
+    figures: Dict[Tuple[str, Any, Any], List[Tuple[str, float]]] = defaultdict(list)
+    for name in _LOST_SCALE_TAGS:
+        for entry in us_gaap.get(name, {}).get("units", {}).get("USD", []):
+            val = entry.get("val")
+            if isinstance(val, (int, float)) and val != 0:
+                figures[(name, entry.get("start"), entry.get("end"))].append((entry.get("accn") or "", val))
+    shared: Counter = Counter()
+    off: Counter = Counter()
+    against: Dict[str, Set[str]] = defaultdict(set)
+    least = min(_LOST_SCALES) * (1 - 2 * _AGREE)  # the smallest gap a lost scale makes
+    for given in figures.values():
+        if len(given) < 2:
+            continue
+        sizes = [abs(val) for _, val in given]
+        if max(sizes) < least * min(sizes):  # no figure is another's over 10^3: none lost its scale
+            first = given[0][0]
+            if any(accn != first for accn, _ in given):
+                shared.update([accn for accn, _ in given])
+            continue
+        for accn, val in given:
+            others = [(filing, other) for filing, other in given if filing != accn]
+            if not others:
+                continue
+            shared[accn] += 1
+            if any(_agree(other, val) for _, other in others):
+                continue
+            larger = {filing for filing, other in others if any(_agree(other, val * k) for k in _LOST_SCALES)}
+            if larger:
+                off[accn] += 1
+                against[accn] |= larger
+    return frozenset(accn for accn, n in off.items()
+                     if shared[accn] >= _LOST_SCALE_MIN_SHARED and 2 * n > shared[accn] and len(against[accn]) >= 2)
+
+
 def _dollar_filings(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     """The filer's facts less those of its filings in another currency (see
     ``_foreign_filings``): a filer that switched to dollars keeps its filings since,
-    and one that left dollars its filings before."""
+    and one that left dollars its filings before; and less the dollar figures of the filings that lost their scale
+    (``_off_scale_filings``)."""
     foreign = _foreign_filings(us_gaap)
-    if not foreign:
-        return us_gaap
+    if foreign:
+        us_gaap = _without_filings(us_gaap, lambda accn, unit: accn in foreign)
+    off_scale = _off_scale_filings(us_gaap)
+    if off_scale:
+        us_gaap = _without_filings(us_gaap, lambda accn, unit: unit == "USD" and accn in off_scale)
+    return us_gaap
+
+
+def _without_filings(us_gaap: Dict[str, Any], dropped: Callable[[str, str], bool]) -> Dict[str, Any]:
+    """*us_gaap* less the facts whose filing (accession) and unit *dropped* names."""
     kept: Dict[str, Any] = {}
     for name, tag in us_gaap.items():
-        units = {unit: [e for e in entries if (e.get("accn") or "") not in foreign]
+        units = {unit: [e for e in entries if not dropped(e.get("accn") or "", unit)]
                  for unit, entries in tag.get("units", {}).items()}
         units = {unit: entries for unit, entries in units.items() if entries}
         if units:
@@ -393,6 +458,179 @@ def _noncontrolling_interest_derived(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     body = us_gaap.get(_NCI, {})
     units = body.get("units", {})
     return {**us_gaap, _NCI: {**body, "units": {**units, "USD": units.get("USD", []) + list(derived.values())}}}
+
+
+#: A cost of revenue filed in two parts, the cost of goods and the cost of services (``_cost_parts_summed``), and the
+#: revenue parts whose costs they are.
+_COST_PARTS = ("CostOfGoodsSold", "CostOfServices")
+#: The mark on a cost fact made the sum of the two parts, and the source tag of the figure read from one (BUG-435): the
+#: codebase's "derived:" family, as a year-to-date difference's ("derived:ytd_diff") and a D&A spread's.
+_SUMMED = "_summed"
+_SUMMED_TAG = "derived:cost_parts_summed"
+_REVENUE_PARTS = ("SalesRevenueGoodsNet", "SalesRevenueServicesNet")
+#: The cost of revenue's whole, which a filing that tags it beside the parts gives as filed.
+_COST_WHOLES = ("CostOfRevenue", "CostOfGoodsAndServicesSold")
+
+
+def _cost_parts_summed(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+    """*us_gaap* with the cost of goods and the cost of services a filing tags for a period, beside no whole cost of
+    revenue (``_COST_WHOLES``), each made their sum where the filing's income statement shows them as its cost of
+    revenue: a revenue figure it tags for the period less its gross profit is the sum (within ``_AGREE``), or, where it
+    tags no gross profit, its goods and its services revenue make a revenue figure it tags (BUG-407). Read by the tag
+    order, the cost of goods alone was the cost of revenue: INTU's 10-K of 2015 tags a product cost of $139M beside a
+    service cost of $556M, its product and service revenue making its $4.192B (a gross margin of 96.7% for 83.4%); WM,
+    SLB, VZ, HAL, NOC, RTX and others likewise, until their filings of 2018 tag the whole. A gross profit that is
+    revenue less another figure leaves them as filed (AXON's 10-K of 2013: its cost of products sold, $47.0M, holds its
+    $3.9M of services). Parts beside revenue they don't make (DE's net sales and services beside its finance income),
+    whose costs needn't be the cost of revenue, and parts a filing's statement can't judge (no gross profit or revenue
+    parts beside a revenue figure: a 10-K's quarterly note, a later report's comparative column) are summed where a
+    filing of that day or before proves the same period's two lines, and their sum is that filing's (BUG-432: FISV's
+    10-Ks repeat each first quarter's costs without the proof, and its second quarters were the summed half-year less a
+    goods-only first quarter; NOC's 10-Qs of 2012 split 2011's same sum anew between the two). A period no filing of
+    that day or before proved is summed where one proved another period of its year, a rung of its ladder (the same
+    start): RTX's 10-Qs of 2010 give the half year and nine months of 2009 beside revenue with other income, its 10-Q
+    of 2010-04-26 proved the first quarter, and its second quarter differenced a goods-only half year less a summed
+    first quarter (BUG-438). Parts of zero prove nothing (BKR's 10-Q of 2017-07-28). Else they stay as filed.
+    No filing reads a later filing's evidence, so each view reads each filing's figure as of its day."""
+    filed: Dict[Tuple[Any, Any, Any], str] = {}
+
+    def tagged(tags: Iterable[str]) -> Dict[Tuple[Any, Any, Any], List[float]]:
+        figures: Dict[Tuple[Any, Any, Any], List[float]] = defaultdict(list)
+        for tag in tags:
+            for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+                if isinstance(entry.get("val"), (int, float)) and entry.get("start") and entry.get("accn"):
+                    figures[_fact_key(entry)].append(float(entry["val"]))
+                    filed.setdefault(_fact_key(entry), entry.get("filed") or "")
+        return figures
+
+    goods, services = (tagged((tag,)) for tag in _COST_PARTS)
+    wholes, gross = tagged(_COST_WHOLES), tagged(_FIELDS["gross_profit"].tags)
+    revenues = tagged(tag for tag in _FIELDS["revenue"].tags if tag not in _REVENUE_PARTS)
+    goods_revenue, services_revenue = (tagged((tag,)) for tag in _REVENUE_PARTS)
+    sums: Dict[Tuple[Any, Any, Any], float] = {}
+    unjudged: List[Tuple[Any, Any, Any]] = []
+    proofs: Dict[Tuple[Any, Any], List[Tuple[str, float]]] = defaultdict(list)
+    for key in (goods.keys() & services.keys()) - wholes.keys():
+        total = goods[key][0] + services[key][0]
+        if key in gross and key in revenues:
+            shown = any(_agree(revenue - profit, total) for revenue in revenues[key] for profit in gross[key])
+            if not shown:
+                continue  # its gross profit shows them otherwise
+        else:
+            shown = any(_agree(part + other, revenue) for part in goods_revenue.get(key, ())
+                        for other in services_revenue.get(key, ()) for revenue in revenues.get(key, ()))
+        if shown:
+            sums[key] = total
+            proofs[key[1:]].append((filed[key], total))
+        else:
+            unjudged.append(key)
+    years: Dict[Any, List[str]] = defaultdict(list)  # the days a filing proved a period of a year (its start)
+    for (start, _end), proved in proofs.items():
+        years[start].extend(day for day, total in proved if total)
+    for key in unjudged:
+        total = goods[key][0] + services[key][0]
+        same = [proven for day, proven in proofs.get(key[1:], ()) if day <= filed[key] and proven]
+        if any(_agree(total, proven) for proven in same) or (
+                not same and any(day <= filed[key] for day in years.get(key[1], ()))):
+            sums[key] = total
+    if not sums:
+        return us_gaap
+    summed = dict(us_gaap)
+    for tag in _COST_PARTS:
+        units = us_gaap[tag]["units"]
+        summed[tag] = {**us_gaap[tag], "units": {**units, "USD": [
+            {**entry, "val": sums[_fact_key(entry)], _SUMMED: True} if _fact_key(entry) in sums else entry
+            for entry in units["USD"]]}}
+    return summed
+
+
+def _mark_summed_costs(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
+    """Name a cost of revenue ``_cost_parts_summed`` made the sum of two parts, in the period's ``_source_tags``
+    (``_SUMMED_TAG``), where its figure is the one such a fact gives for the period's end (and the filing its
+    ``_source_filings`` names, where it names one): the tag alone said the cost of goods (BUG-435), in the annual
+    record, each filing's view and the quarters (a year's first quarter read from its own 3-month fact, BUG-440).
+    Last, after every step that reads the tag (a repair, ``_read_together``)."""
+    for period in periods:
+        tags, value = period.get("_source_tags") or {}, period.get("cost_of_revenue")
+        tag = tags.get("cost_of_revenue")
+        if tag not in _COST_PARTS or not isinstance(value, (int, float)):
+            continue
+        accn = (period.get("_source_filings", {}).get("cost_of_revenue") or {}).get("accn")
+        for entry in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            if (entry.get(_SUMMED) and entry.get("end") == period.get("period_end")
+                    and (not accn or entry.get("accn") == accn)
+                    and isinstance(entry.get("val"), (int, float)) and abs(entry["val"]) == abs(value)):
+                tags["cost_of_revenue"] = _SUMMED_TAG
+                break
+
+
+#: The mark on a DebtCurrent fact ``_current_debt_combined`` made of a filing's borrowings and current maturities, and
+#: the source tag of a short-term debt read from one (BUG-268): no filing tagged that figure DebtCurrent.
+_COMBINED = "_combined"
+_COMBINED_TAG = "derived:debt_combined"
+#: The mark on a CommercialPaper fact a view stated for a filing from an earlier annual report's paper
+#: (``_current_debt_set_aside``, BUG-256): the filing that report is, as ``_filing_of`` names it.
+_PAPER_FROM = "_paper_from"
+#: The mark on a fact ``_current_debt_lines`` placed under a concept short-term debt reads, and the
+#: source tag a short-term debt read from it names (BUG-450): the concept the filing tagged the line under (XYZ's
+#: OtherLongTermDebtCurrent), or ``_LINES_SUMMED_TAG`` for converts placed with the maturities beside them summed
+#: (CRM's FY2014 10-K), a figure no filing tagged.
+_PLACED_FROM = "_placed_from"
+_LINES_SUMMED_TAG = "derived:current_debt_summed"
+
+
+def _facts_read(us_gaap: Dict[str, Any], tag: str, period: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
+    """The facts of *tag* the period's figure of *key* can be read from: on the period's end, in the filing its
+    ``_source_filings`` names (any, naming none), of the figure's size."""
+    value, end = period.get(key), period.get("period_end")
+    accn = ((period.get("_source_filings") or {}).get(key) or {}).get("accn")
+    return [e for e in us_gaap.get(tag, {}).get("units", {}).get("USD", [])
+            if e.get("end") == end and (not accn or e.get("accn") == accn)
+            and isinstance(e.get("val"), (int, float)) and isinstance(value, (int, float))
+            and abs(e["val"]) == abs(value)]
+
+
+def _mark_combined_debt(us_gaap: Dict[str, Any], periods: Iterable[Dict[str, Any]]) -> None:
+    """Say in the periods' provenance how two figures were made (BUG-268), where the figure read is the one such a
+    fact gives for the period's end: a short-term debt that is a combined DebtCurrent fact (``_current_debt_combined``)
+    names ``_COMBINED_TAG`` in ``_source_tags``, not DebtCurrent, which no filing tagged; one that is a line
+    ``_current_debt_lines`` placed names what its mark says (``_PLACED_FROM``: the concept the filing tagged, or
+    ``_LINES_SUMMED_TAG``), not the concept it was placed as (BUG-450); and a commercial paper
+    that is a stated fact (``_PAPER_FROM``) names in ``_source_filings`` the earlier annual report whose paper it is,
+    not the later filing that shows no paper of its own, so the as-of view's ``carried_from`` names it. Values are
+    untouched. Last, after every step that reads the tag, as ``_mark_summed_costs`` (``_short_term_debt_lines`` reads
+    the annual record's tag by its own name: ``_real_tag``)."""
+    for period in periods:
+        tags, filings, end = period.get("_source_tags") or {}, period.get("_source_filings") or {}, period.get(
+            "period_end")
+        value = period.get("short_term_debt")
+        if tags.get("short_term_debt") == "DebtCurrent" and isinstance(value, (int, float)):
+            same = _facts_read(us_gaap, "DebtCurrent", period, "short_term_debt")
+            if same and all(e.get(_COMBINED) for e in same):
+                tags["short_term_debt"] = _COMBINED_TAG
+        if tags.get("short_term_debt") and isinstance(value, (int, float)):  # only placed facts carry the mark
+            marks = {e.get(_PLACED_FROM) for e in _facts_read(us_gaap, tags["short_term_debt"], period,
+                                                                "short_term_debt")}
+            if len(marks) == 1 and None not in marks:  # every such fact placed, from one line
+                tags["short_term_debt"] = marks.pop()
+        value = period.get("commercial_paper")
+        source = filings.get("commercial_paper")
+        if source and isinstance(value, (int, float)):
+            for e in us_gaap.get("CommercialPaper", {}).get("units", {}).get("USD", []):
+                if (e.get(_PAPER_FROM) and e.get("end") == end and e.get("accn") == source.get("accn")
+                        and isinstance(e.get("val"), (int, float)) and e["val"] == value):
+                    filings["commercial_paper"] = dict(e[_PAPER_FROM])
+                    break
+
+
+def _real_tag(tag: str) -> str:
+    """The us-gaap tag a short-term debt's source tag reads from: ``_COMBINED_TAG``'s facts are DebtCurrent's, and a
+    line ``_current_debt_lines`` placed (``_PLACED_FROM``) is read as the concept it was placed as (BUG-450)."""
+    if tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,):
+        return "ShortTermBorrowings"
+    if tag in _MATURITY_LINES + (_LINES_SUMMED_TAG,):
+        return "LongTermDebtCurrent"
+    return "DebtCurrent" if tag == _COMBINED_TAG else tag
 
 
 #: The direct cost lines an income statement can show beside its cost of revenue, each the cost of a part of its
@@ -550,6 +788,9 @@ def _on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
 #: The figures that date a filing's balance sheet for long-term debt: its total, else its total assets (a filing that
 #: tags the total tags it on its balance sheet alone; its total assets can stand in a note at an earlier year end).
 _BALANCE_SHEET_DATES = (_BALANCE_SHEET_TOTAL, "Assets")
+#: The debt figures read on their filing's balance-sheet dates alone: long-term and short-term debt's (BUG-319,
+#: BUG-416).
+_DATED_DEBT = _FIELDS["long_term_debt"].tags + _FIELDS["short_term_debt"].tags
 
 
 def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
@@ -565,7 +806,9 @@ def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     $1.611B its own balance sheet shows (BUG-273); so a filing that tags its total is dated by it, and by its total
     assets only days from it (``_SAME_PERIOD_DAYS``: an adoption day's opening balance sheet, CVS's 2019-01-01).
     A filing that tags neither keeps its figures (REG's and MAA's 10-Ks for FY2010-17, whose balance sheets the
-    company facts don't carry)."""
+    company facts don't carry). Short-term debt's facts likewise (``_DATED_DEBT``): GE's 10-Q for 2015-09-30 tags
+    LongTermDebtAndCapitalLeaseObligationsCurrent $2.0B at 2015-10-09 in a note, which made a quarter of its own
+    (BUG-416)."""
     found: List[Dict[str, Set[str]]] = []
     for tag in _BALANCE_SHEET_DATES:
         found.append({})
@@ -578,7 +821,7 @@ def _debt_on_balance_sheet_dates(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     for accn, ends in totals.items():
         dates.setdefault(accn, ends)
     kept = dict(us_gaap)
-    for tag in _FIELDS["long_term_debt"].tags:
+    for tag in _DATED_DEBT:
         if tag in us_gaap:
             units = us_gaap[tag].get("units", {})
             kept[tag] = {**us_gaap[tag], "units": {
@@ -692,6 +935,11 @@ def _noncurrent_debt(us_gaap: Dict[str, Any], tags: Tuple[str, ...] = _DEBT_NONC
 _DEBT_KINDS = (("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT,
                (_DEBT_TOTAL, "NotesPayable", "DebtAndCapitalLeaseObligations"))
 _PART = 0.5
+#: Notes payable are a part of the debt and lease obligations beside them where they fall short of them by more than
+#: a lease line: HST's FY2014-15 10-Ks tag NotesPayable on their senior notes ($2.376B for FY2015) beside the balance
+#: sheet's debt with the credit facility and the mortgages ($4.017B), over half of it; AFL's notes are its $7.402B
+#: line of notes payable and lease obligations (FY2024) less $96M of leases, the same debt (BUG-409).
+_PARTS_OF = {("NotesPayable", "DebtAndCapitalLeaseObligations"): 0.95}
 
 
 def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
@@ -706,7 +954,8 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     (AXON's FY2024 10-K/A moved its $680M of notes to current debt: noncurrent $0). A noncurrent figure below a total
     is the total less its current maturities, which BUG-141 weighs (``_debt_totals_set_aside``): those stay. HST's
     10-Ks tag LongTermDebt on their credit facility's loans ($0.896B for FY2024) beside the balance sheet's debt,
-    DebtAndCapitalLeaseObligations $5.083B: the facility is a part of it (BUG-331)."""
+    DebtAndCapitalLeaseObligations $5.083B: the facility is a part of it (BUG-331); their notes payable, 95% or less of
+    it, too (``_PARTS_OF``; BUG-409)."""
     aside: Dict[str, Set[Tuple[str, str]]] = defaultdict(set)
     for kind in _DEBT_KINDS:
         tags = [tag for tag in _FIELDS["long_term_debt"].tags if tag in kind]
@@ -716,7 +965,8 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         parts: Dict[Tuple[str, str, float], str] = {}  # (tag, end, figure): the first filing that shows it a part
         for i, tag in enumerate(tags):
             for (accn, end), value in figures[tag].items():
-                if any((accn, end) in figures[later] and figures[later][(accn, end)] * _PART > value
+                if any((accn, end) in figures[later]
+                       and figures[later][(accn, end)] * _PARTS_OF.get((tag, later), _PART) > value
                        for later in tags[i + 1:]):
                     part = (tag, end, value)
                     parts[part] = min(parts.get(part, filed[accn]), filed[accn])
@@ -732,6 +982,87 @@ def _debt_parts_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         units = us_gaap[tag].get("units", {})
         out[tag] = {**us_gaap[tag], "units": {**units, "USD": [
             e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in keys]}}
+    return out
+
+
+def _debt_beside_zero(tag: str) -> bool:
+    """Whether a figure under *tag* above zero says a filing's long-term debt isn't nil (``_debt_zeros_set_aside``):
+    long-term debt's own tags but the totals with current debt, and a noncurrent debt line under a concept long-term
+    debt doesn't read (``_line_concept``, ``_noncurrent_concept``); not a lease's."""
+    if tag in _FIELDS["long_term_debt"].tags:
+        return tag not in (_OWN_TOTAL, _OWN_DEBT_AND_LEASES, _WITH_MATURITIES)
+    return _line_concept(tag) and _noncurrent_concept(tag) and "Lease" not in tag
+
+
+def _current_debt_concept(tag: str) -> bool:
+    """Whether *tag* carries a current debt figure: short-term debt's own tags, or a debt line ending "Current"."""
+    return tag in _FIELDS["short_term_debt"].tags or (
+        tag.endswith("Current") and bool(_DEBT_CONCEPT.search(tag)) and not _NOT_A_LINE.search(tag))
+
+
+def _debt_zeros_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
+    """*us_gaap* less the zero a filing tags under one of long-term debt's tags on a date where it tags a noncurrent
+    debt figure above zero there (``_debt_beside_zero``) that is none of its current debt figures on the date
+    (``_current_debt_concept``, within ``_AGREE``), and a figure above zero under one of long-term debt's tags (not a
+    total with current debt) that is none of its filing's current debt figures stands on the date: in a filing of
+    the view's records' forms, or in a vintage the zero's own filing. The zero is a line with nothing on it beside the
+    debt, or a table's, which ranks ahead of that figure only by its tag. Tesla's FY2013 10-K tags
+    LongTermDebtNoncurrent 0 beside its $586.1M of convertible notes (ConvertibleDebtNoncurrent), which its FY2014
+    10-K tags as ConvertibleLongTermNotesPayable; Biogen's FY2015 10-K tags 2014's capital leases, none, as
+    LongTermDebtAndCapitalLeaseObligations beside its $580.3M of notes (LongTermDebt), which BUG-141 then set aside
+    beside the zero; Twilio's 2019 10-Qs tag 2018's LongTermNotesPayable 0 beside its $434.5M of converts, which its
+    FY2018 10-K tags as ConvertibleLongTermNotesPayable (BUG-452). Where the figure beside the zero is the filing's
+    current debt, the debt is all current and the zero stands (Western Digital's FY2026 LongTermDebt is its $1.052B
+    of maturities); so it does where no figure the field reads stands on the date (CoStar's FY2019 10-K tags its
+    LongTermDebt 0 beside $133.7M of OtherLongTermDebtNoncurrent), and where its own filing tags nothing beside it,
+    which may restate the date (PG&E's later filings move 2019's debt into the liabilities subject to compromise) or
+    be another entity's (T-Mobile's after the MetroPCS merger). A known limit: where the figure that stands is a
+    LongTermDebt total holding the current maturities and the noncurrent debt is tagged only under a concept the field
+    doesn't read (converts as ConvertibleDebtNoncurrent), the total is read beside the maturities, which count twice,
+    as BUG-141 sets a total aside only beside a noncurrent figure the field reads (``_debt_totals_set_aside``). No
+    cached filer tags that: the records reading a total on a date with such a zero are the zero itself, Biogen's notes
+    and Ventas's FY2009 total beside no current debt (BUG-457)."""
+    long_term = _FIELDS["long_term_debt"].tags
+    forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
+    zeros: Dict[str, Set[Tuple[str, str]]] = defaultdict(set)
+    beside: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    read: Dict[Tuple[str, str], List[float]] = defaultdict(list)  # the figures above zero the field reads
+    current: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    form: Dict[str, str] = {}
+    for tag, body in us_gaap.items():
+        for e in body.get("units", {}).get("USD", []) if isinstance(body, dict) else ():
+            value, key = e.get("val"), (e.get("accn"), e.get("end"))
+            if e.get("start") or not isinstance(value, (int, float)) or not all(key):
+                continue
+            form[key[0]] = e.get("form") or ""
+            if value == 0 and tag in long_term:
+                zeros[tag].add(key)
+            elif value > 0 and _debt_beside_zero(tag):
+                beside[key].append(value)
+                if tag in long_term:
+                    read[key].append(value)
+            elif value > 0 and _current_debt_concept(tag):
+                current[key].append(value)
+
+    def not_current(key: Tuple[str, str], value: float) -> bool:  # the debt isn't all current
+        return not any(_agree(value, debt) for debt in current[key] + [sum(current[key])])
+    standing = {key for key, values in read.items() if any(not_current(key, value) for value in values)}
+    dates = {end for accn, end in standing if form[accn] in forms}
+
+    def gives_way(key: Tuple[str, str]) -> bool:
+        if not any(not_current(key, value) for value in beside.get(key, ())):
+            return False
+        return key in standing if view == _VINTAGE_VIEW else key[1] in dates
+    aside = {tag: {key for key in keys if gives_way(key)} for tag, keys in zeros.items()}
+    aside = {tag: keys for tag, keys in aside.items() if keys}
+    if not aside:
+        return us_gaap
+    out = dict(us_gaap)
+    for tag, keys in aside.items():
+        units = us_gaap[tag].get("units", {})
+        out[tag] = {**us_gaap[tag], "units": {**units, "USD": [
+            e for e in units.get("USD", []) if not ((e.get("accn"), e.get("end")) in keys and e.get("val") == 0
+                                                    and not e.get("start"))]}}
     return out
 
 
@@ -792,7 +1123,7 @@ def _debt_current_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
         e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in aside]}}}
 
 
-def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+def _debt_totals_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
     """*us_gaap* less the LongTermDebt a filing tags beside a noncurrent figure, where its current
     debt holds the current maturities, so the total would count them twice (BA's FY2025 $53.85B
     beside $8.46B of current debt, where its balance sheet has $45.64B), or where it is below the
@@ -806,7 +1137,15 @@ def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     A filing that tags no such figure there, nor LongTermDebtNoncurrent, weighs its noncurrent line under a concept
     long-term debt doesn't read (``_debt_lines``), which stands in the total's place as the date's
     LongTermDebtNoncurrent where the total gives way to it (Corpay's FY2021-25: $4.723B at FY2022, not its $7.037B
-    total, which counted the $2.314B of current maturities twice; BUG-290)."""
+    total, which counted the $2.314B of current maturities twice; BUG-290). Outside a vintage the same figure on the
+    date in any other filing goes with a total a filing of the view's records' forms sets aside as holding the
+    maturities, where its noncurrent figure and current debt make it up (``_AGREE``): TRGP's 2020 10-Qs repeat its
+    FY2019 10-K's $7.822B total at 2019-12-31 ($7.440B and $0.370B) without the current debt, which the year-end quarter
+    read beside them, and its FY2022 10-K FY2021's $6.597B, which the year read beside $0.150B (BUG-382). Not a total
+    the figures beside it don't make up, which a later filing can show to be the balance sheet's line: BIIB's FY2014
+    10-K repeats FY2013's $0.592B of notes payable, its FY2013 10-K tagged them beside a $0.568B note and $3.5M of
+    current debt; nor one below the noncurrent figure (its FY2016 10-K repeats FY2015's $6.522B without the $6.560B of
+    notes). A vintage is its own filing's view, and an as-of snapshot reads the facts known on its day."""
     if _DEBT_TOTAL not in us_gaap:
         return us_gaap
     noncurrent = _noncurrent_debt(us_gaap)
@@ -831,6 +1170,12 @@ def _debt_totals_set_aside(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
              if key in noncurrent and (total < noncurrent[key] or holds_maturities(key))}
     if not aside:
         return us_gaap
+    if view != _VINTAGE_VIEW:  # the same total on the date in another filing holds them too (BUG-382)
+        forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
+        form = {e.get("accn"): e.get("form") or "" for e in us_gaap[_DEBT_TOTAL].get("units", {}).get("USD", [])}
+        figures = {(end, totals[key]) for key in aside for accn, end in (key,) if form.get(accn) in forms and _agree(
+            totals[key], noncurrent[key] + max(current.get(key, 0), either.get(key, 0), borrowings.get(key, 0)))}
+        aside |= {(accn, end) for (accn, end), value in totals.items() if (end, value) in figures}
     units = us_gaap[_DEBT_TOTAL].get("units", {})
     kept = [e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in aside]
     out = {**us_gaap, _DEBT_TOTAL: {**us_gaap[_DEBT_TOTAL], "units": {**units, "USD": kept}}}
@@ -855,6 +1200,104 @@ def _maturities(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
     for tag in _MATURITIES:
         for key, value in _by_filing(us_gaap, tag).items():
             out[key] = max(out.get(key, value), value)
+    return out
+
+
+#: Current debt lines under concepts short-term debt doesn't read: notes and loans payable, a balance sheet's
+#: borrowings (CL's, ORCL's FY2009-10, KO's FY2017-19 with its paper); the current part of other or of convertible
+#: debt, its current maturities (XYZ's, PNW's, AKAM's and CDNS's converts). KO's 10-Ks since FY2023 tag their
+#: borrowings line NotesAndLoansPayable, its paper and other borrowings summed (BUG-415). CME's 10-Ks tag their
+#: short-term notes as non-bank loans and notes payable, ADI's 10-Ks their current notes as the current part of
+#: unsecured debt, whose noncurrent part long-term debt reads (UnsecuredLongTermDebt; BUG-453).
+_BORROWING_LINES = ("NotesAndLoansPayableCurrent", "ShortTermNonBankLoansAndNotesPayable")
+_BORROWINGS_SUMMED = "NotesAndLoansPayable"
+_MATURITY_LINES = ("OtherLongTermDebtCurrent", "ConvertibleNotesPayableCurrent", "UnsecuredDebtCurrent")
+_CONVERTIBLES = ("ConvertibleNotesPayableCurrent", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayable")
+
+
+def _current_debt_lines(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
+    """*us_gaap* with the current debt lines a filing tags only under concepts short-term debt doesn't read placed as
+    the figures it reads, on a balance sheet's date (one the filing tags LiabilitiesCurrent on) where the filing tags
+    no DebtCurrent, and each above zero (BUG-415):
+
+    - notes and loans payable (``_BORROWING_LINES``) as ShortTermBorrowings where it tags none, nor a larger
+      NotesAndLoansPayable whose current part they are (Corpay's $1.027B for FY2022 of $5.750B, beside the $4.723B of
+      long-term notes and loans, inside its $2.314B of current maturities; Equinix's loans), nor larger maturities
+      that may hold them, its own or those a filing filed by then tags on the date (Corpay's FY2011 $140M beside
+      $420M; its 10-Q's 2010 year end, $12M beside its 10-K's $156M): CL's FY2023 $310M
+      beside its $20M of maturities; ORCL's FY2009-10 notes payable and other borrowings; KO's FY2017-19 $13.2B line,
+      which holds its paper; and KO's NotesAndLoansPayable since FY2023 where the borrowing parts it tags there
+      (``_BORROWING_PARTS``) make it up within rounding (``_SUMS_TO``): FY2024 $1.499B = $1.139B of paper and $0.360B
+      of other borrowings;
+    - the current part of other or of convertible debt (``_MATURITY_LINES``, the first tagged) as LongTermDebtCurrent
+      where it tags no maturities above zero: XYZ's FY2024 $0.999B, AKAM's FY2024 converts of $1.149B. Convertible
+      notes beside smaller maturities are a line of their own where they and the noncurrent converts make up the
+      converts' total: CRM's FY2014 10-K, $0.542B beside its term loan's $0.030B ($1.589B = $0.542B + $1.047B),
+      placed as the two summed, $0.572B in that 10-K's vintage. The annual record reads $0.542B for FY2014, the FY2015
+      10-K's column, which tags the converts with no maturities beside them: it tags the $30M term loan as
+      LoansPayableToBankCurrent, which isn't read (BUG-449).
+
+    A filing's other ``_MATURITY_LINES`` beside its maturities are often the same line or a part of it (ETN's, STZ's):
+    those stay unread. Each placed fact is marked with the source tag a figure read from it names (``_PLACED_FROM``:
+    the concept the filing tagged, or ``_LINES_SUMMED_TAG`` for the converts summed; BUG-450). Not a line that is a
+    noncurrent figure the filing tags on the date (``_AGREE``): the noncurrent debt tagged as current too (CME's 10-Q
+    for 2014-03-31 tags 2013's $2.107B of notes as UnsecuredLongTermDebt and UnsecuredDebtCurrent; BUG-453)."""
+    current = _by_filing(us_gaap, "LiabilitiesCurrent")
+    if not current or not any(tag in us_gaap for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,) + _MATURITY_LINES):
+        return us_gaap
+    total, borrowings = _by_filing(us_gaap, "DebtCurrent"), _by_filing(us_gaap, "ShortTermBorrowings")
+    maturities, with_leases = _maturities(us_gaap), _by_filing(us_gaap, _MATURITIES[1])
+    parts, summed = [_by_filing(us_gaap, tag) for tag in _BORROWING_PARTS], _by_filing(us_gaap, _BORROWINGS_SUMMED)
+    converts = [_by_filing(us_gaap, tag) for tag in _CONVERTIBLES[1:]]
+    filed = {e["accn"]: e.get("filed") or "" for tag in _MATURITIES + _BORROWING_LINES
+             for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []) if e.get("accn")}
+    by_end: Dict[str, List[Tuple[str, float]]] = defaultdict(list)
+    for (accn, end), value in maturities.items():
+        by_end[end].append((filed[accn], value))
+
+    def known_maturities(key: Tuple[str, str]) -> float:
+        # the largest maturities a filing filed by this one tags on its date (a 10-Q's column beside its 10-K's)
+        return max([value for day, value in by_end[key[1]] if day <= filed[key[0]]], default=0.0)
+    placed: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {"ShortTermBorrowings": {}, "LongTermDebtCurrent": {}}
+
+    noncurrent: Dict[Tuple[str, str], List[float]] = defaultdict(list)
+    for tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT:
+        for key, value in _by_filing(us_gaap, tag).items():
+            noncurrent[key].append(value)
+
+    def facts(tag: str) -> Iterable[Tuple[Tuple[str, str], Dict[str, Any]]]:
+        for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            key = (e.get("accn"), e.get("end"))
+            if (key in current and key not in total and not e.get("start") and isinstance(e.get("val"), (int, float))
+                    and e["val"] > 0 and not any(_agree(e["val"], figure) for figure in noncurrent.get(key, ()))):
+                yield key, e
+
+    for tag in _BORROWING_LINES + (_BORROWINGS_SUMMED,):
+        for key, e in facts(tag):
+            if key in borrowings or key in placed["ShortTermBorrowings"] or (
+                    tag != _BORROWINGS_SUMMED and max(summed.get(key, 0), known_maturities(key)) > e["val"]):
+                continue  # the current part of a notes-and-loans total, or within larger maturities (CPAY's)
+            if tag != _BORROWINGS_SUMMED or abs(sum(figures.get(key, 0) for figures in parts)
+                                                - e["val"]) <= _SUMS_TO * e["val"]:
+                placed["ShortTermBorrowings"][key] = {**e, _PLACED_FROM: tag}
+    for tag in _MATURITY_LINES:
+        for key, e in facts(tag):
+            if key not in placed["LongTermDebtCurrent"] and maturities.get(key, 0) <= 0:
+                placed["LongTermDebtCurrent"][key] = {**e, _PLACED_FROM: tag}
+    for key, e in facts(_CONVERTIBLES[0]):
+        if (key not in placed["LongTermDebtCurrent"] and key not in with_leases and maturities.get(key, 0) < e["val"]
+                and abs(e["val"] + converts[0].get(key, 0) - converts[1].get(key, 0)) <= _SUMS_TO * e["val"]):
+            placed["LongTermDebtCurrent"][key] = {**e, "val": maturities[key] + e["val"]}
+            placed["LongTermDebtCurrent"][key][_PLACED_FROM] = _LINES_SUMMED_TAG  # a sum no filing tagged
+    out = dict(us_gaap)
+    for tag, lines in placed.items():
+        if not lines:
+            continue
+        body = us_gaap.get(tag, {"units": {}})
+        units = body.get("units", {})
+        out[tag] = {**body, "units": {**units, "USD": [
+            e for e in units.get("USD", []) if (e.get("accn"), e.get("end")) not in lines] + [
+            dict(e) for _key, e in sorted(lines.items())]}}
     return out
 
 
@@ -897,7 +1340,13 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
     borrowings and $0.808B of maturities at 2011-12-31, after the 10-Qs whose DebtCurrent holds the
     paper, so the year end reads the paper beside that combination (BUG-267). Paper the total is
     smaller than (``_PAPER_ROUNDING``) is still added: a line of its own (AAPL's, beside its term
-    debt), above the borrowings (HON's FY2013) or alone (WMB's)."""
+    debt), above the borrowings (HON's FY2013) or alone (WMB's). Where the record reads no DebtCurrent or borrowings
+    on the date, the current maturities of the paper's filing hold it where they are its size or more and the current
+    liabilities can't hold the paper beside them and the filing's other lines (``_beside_current_debt``, with its
+    other accrued liabilities too: ``_OTHER_ACCRUALS``), but hold the maturities: CAH's FY2017 line of current
+    maturities and other borrowings, $1.327B, holds its $855M of paper; PH's 10-Qs' notes payable and long-term debt
+    payable within one year, UNP's debt due within one year (BUG-414). WMB's and HD's paper beside their
+    maturities stays a line of its own."""
     if _REFINANCED not in us_gaap and "CommercialPaper" not in us_gaap:
         return us_gaap
     current, borrowings = _by_filing(us_gaap, "DebtCurrent"), _by_filing(us_gaap, "ShortTermBorrowings")
@@ -919,8 +1368,20 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
             return current[key] if current[key] >= maturities.get(key, 0) * (1 - _AGREE) else None
         return borrowings.get(key)
 
+    besides = [_beside_current_debt(us_gaap), _beside_current_debt(us_gaap, (_OTHER_ACCRUALS,))]
+
+    def in_maturities(key: Tuple[str, str], paper: float) -> bool:
+        # the maturities alone, beside which the current liabilities hold no paper but hold the maturities (BUG-414)
+        held = paper > 0 and maturities.get(key, 0) >= paper * (1 - _PAPER_ROUNDING)
+        return held and any(key in beside and maturities[key] + paper + beside[key][1] > beside[key][0] * (1 + _AGREE)
+                            >= maturities[key] + beside[key][1] for beside in besides)
+
     def holds(key: Optional[Tuple[str, str]], paper: float) -> bool:
-        return key is not None and paper > 0 and (holder(key) or 0) >= paper * (1 - _PAPER_ROUNDING)
+        if key is None or paper <= 0:
+            return False
+        if key not in current and key not in borrowings:
+            return in_maturities(key, paper)
+        return (holder(key) or 0) >= paper * (1 - _PAPER_ROUNDING)
 
     def latest(end: str, forms: Set[str]) -> Optional[Tuple[str, str]]:
         # the latest-filed DebtCurrent on *end* among *forms*, combinations too, else their latest ShortTermBorrowings
@@ -935,7 +1396,8 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
     stated: List[Dict[str, Any]] = []
     if view != _VINTAGE_VIEW:
         forms = _ANNUAL_FORMS if view == _ANNUAL_VIEW else _QUARTERLY_FORMS
-        held = {key for key, paper in papers.items() if holds(latest(key[1], forms), paper)}
+        held = {key for key, paper in papers.items() if holds(latest(key[1], forms), paper) or (latest(
+            key[1], forms) is None and key not in current and key not in borrowings and in_maturities(key, paper))}
     else:
         # each annual report in filing order, on each date it shows a paper or a short-term figure
         shows = {key for tag in short_term for key in _by_filing(us_gaap, tag)}
@@ -946,16 +1408,19 @@ def _current_debt_set_aside(us_gaap: Dict[str, Any], view: str,
         for end in sorted(dates):
             paper: Optional[float] = None  # the latest paper filed on the date
             source: Optional[Tuple[str, str]] = None  # and the latest short-term figure filed by then
+            paper_key: Optional[Tuple[str, str]] = None  # the filing that paper is from
             for accn in sorted(dates[end], key=lambda a: (filings[a][1], a)):
                 key = (accn, end)
                 source = key if key in shows else source
                 if key in papers:
                     if holds(source, papers[key]):
                         held.add(key)
-                    paper = papers[key]
+                    paper, paper_key = papers[key], key
                 elif key in shows and paper is not None and paper > 0:
                     stated.append({"accn": accn, "end": end, "form": filings[accn][0], "filed": filings[accn][1],
-                                   "val": 0.0 if holds(key, paper) else paper})
+                                   "val": 0.0 if holds(key, paper) else paper,
+                                   _PAPER_FROM: {"accn": paper_key[0], "filed": filings[paper_key[0]][1],
+                                                 "form": filings[paper_key[0]][0]} if paper_key else None})
     if not before and not held and not stated:
         return us_gaap
     kept = dict(us_gaap)
@@ -985,8 +1450,8 @@ _BORROWING_PARTS = ("CommercialPaper", "OtherShortTermBorrowings", "ShortTermBan
 #: Long-term debt reads it as a total of LongTermDebt's kind, less its current part (BUG-331).
 _OWN_TOTAL, _OWN_DEBT_AND_LEASES = "DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"
 #: Borrowings at most this much above the maturities are the maturities and a little more (IBM's FY2024 $5.089B
-#: beside $5.059B; the same figure tagged twice, APTV's); separate lines that happen to agree stay as filed (ATO's
-#: FY2018 $576M and $575M).
+#: beside $5.059B; the same figure tagged twice, APTV's), unless the current liabilities add up with the two apart
+#: (ATO's FY2018 $576M and $575M; ``_current_liabilities_identity``, BUG-413).
 _HOLD_MARGIN = 0.01
 #: The current liabilities a balance sheet shows as lines apart from its debt, which the current-liabilities bound
 #: reads beside the borrowings and the maturities: trade payables (the larger of these), accrued compensation and
@@ -996,6 +1461,11 @@ _TRADE_PAYABLES = ("AccountsPayableCurrent", "AccountsPayableTradeCurrent")
 _INCOME_TAXES = ("TaxesPayableCurrent", "AccruedIncomeTaxesCurrent")
 _EMPLOYEE_ACCRUALS = "EmployeeRelatedLiabilitiesCurrent"
 _PAYABLES_AND_ACCRUALS = "AccountsPayableAndAccruedLiabilitiesCurrent"
+#: The other accrued liabilities, a line beside the trade payables where the lines stay within the current liabilities
+#: with the maturities: CAH's FY2017 $1.988B, beside $17.906B of payables and the $1.327B line of current maturities
+#: and other borrowings that holds its $855M of paper (BUG-414). Over the cached filings beside a DebtCurrent they
+#: overflow the current liabilities with the trade payables on 20 of 2,467 dates (EL's).
+_OTHER_ACCRUALS = "OtherAccruedLiabilitiesCurrent"
 #: How far borrowings can fall short of the maturities they hold: a line rounded to a tenth of a million (BE's $1.4M
 #: of borrowings beside its $1.424M of maturities, 1.7% less).
 _MATURITIES_ROUNDING = 0.02
@@ -1008,21 +1478,41 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     LongTermDebtNoncurrent: the annual record and the quarterly checkpoints read their long-term and short-term debt
     from different filings (EXC's FY2023 10-K tags the total, its FY2024 10-K the borrowings and maturities; its 10-Qs'
     comparative LongTermDebtNoncurrent the annual record never reads; ADBE's 10-Q totals no annual record reads at all).
+    A quarter reads a LongTermDebtNoncurrent of any of its forms on the year end before the total, so a year end where
+    one tags it isn't kept for the quarterly checkpoints: EXC's 2023-12-31 quarter reads its 10-Qs' $39.692B beside its
+    $2.523B of borrowings and $1.403B of maturities, not the borrowings alone (BUG-382).
     A vintage reads its own filing alone, so no year end is kept there: XEL's FY2024 10-K's vintage read $29.114B as
-    known then and $28.011B once its FY2025 10-K had tagged the year end's noncurrent line as LongTermDebt (BUG-267)."""
+    known then and $28.011B once its FY2025 10-K had tagged the year end's noncurrent line as LongTermDebt (BUG-267).
+    A filing whose LongTermDebt on a date is, to the rounding, the noncurrent figure an earlier filing tags there beside
+    maturities above zero, nearer it than it and the maturities (DG's FY2020 10-K's $2.912B total is its FY2019 10-K's
+    $2.911B and $0.555M of maturities), tags its noncurrent line so, and none of its LongTermDebt is a total: XEL's
+    FY2025 10-K (2024's $27.316B, its FY2024 10-K's LongTermDebtAndCapitalLeaseObligations; FY2025's $31.832B beside
+    $1.550B of borrowings and $501M of maturities; BUG-413)."""
     ltdnc = _by_filing(us_gaap, "LongTermDebtNoncurrent")
+    read_forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS  # the forms the view's records read
     annual_ltdnc = {e["end"] for e in us_gaap.get("LongTermDebtNoncurrent", {}).get("units", {}).get("USD", [])
-                    if e.get("end") and not e.get("start") and e.get("form") in _ANNUAL_FORMS}
+                    if e.get("end") and not e.get("start") and e.get("form") in read_forms}
     noncurrent = _noncurrent_debt(us_gaap)
+    totals = [e for e in us_gaap.get(_DEBT_TOTAL, {}).get("units", {}).get("USD", []) if e.get("accn") and e.get(
+        "end") and not e.get("start") and isinstance(e.get("val"), (int, float))]
+    # the filings whose LongTermDebt is the noncurrent line an earlier filing tags beside its maturities (BUG-413)
+    maturities, filed = _maturities(us_gaap), {}
+    lines: Dict[str, List[Tuple[str, float, float]]] = defaultdict(list)
+    for tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT + (_DEBT_TOTAL,):
+        for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []):
+            filed[e.get("accn")] = e.get("filed") or ""
+            if tag != _DEBT_TOTAL and maturities.get((e.get("accn"), e.get("end")), 0) > 0 and not e.get("start"):
+                lines[e.get("end")].append((e.get("filed") or "", e.get("val"), maturities[(e["accn"], e["end"])]))
+    noncurrent_lines = {e["accn"] for e in totals if any(
+        on < filed[e["accn"]] and isinstance(v, (int, float)) and abs(v - e["val"]) <= _SUMS_TO * abs(e["val"])
+        and abs(v - e["val"]) < abs(v + m - e["val"]) for on, v, m in lines.get(e["end"], []))}
     keys: Set[Tuple[str, str]] = set()
     dates: Set[str] = set()
-    for e in us_gaap.get(_DEBT_TOTAL, {}).get("units", {}).get("USD", []):
-        if not e.get("accn") or not e.get("end") or e.get("start") or not isinstance(e.get("val"), (int, float)):
-            continue
+    for e in totals:
         key, form = (e["accn"], e["end"]), e.get("form") or ""
         if form not in _QUARTERLY_FORMS and form not in _ANNUAL_FORMS:
             continue  # (an 8-K's figures are no record's)
-        if key in ltdnc or (key in noncurrent and _agree(e["val"], noncurrent[key])):
+        if key in ltdnc or (key in noncurrent and _agree(e["val"], noncurrent[key])) or e["accn"] in noncurrent_lines:
             continue
         keys.add(key)
         if form in _ANNUAL_FORMS and e["end"] not in annual_ltdnc:
@@ -1032,15 +1522,17 @@ def _kept_totals(us_gaap: Dict[str, Any], view: str) -> Tuple[Set[Tuple[str, str
     return keys, dates
 
 
-def _beside_current_debt(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], Tuple[float, float]]:
+def _beside_current_debt(us_gaap: Dict[str, Any], others: Tuple[str, ...] = ()) -> Dict[
+        Tuple[str, str], Tuple[float, float]]:
     """``{(accn, end): (its LiabilitiesCurrent, the least its other lines come to)}`` on each filing date that tags its
     current liabilities: its trade payables, accrued compensation and income taxes, else its payables with accruals
     and income taxes, or those payables alone (``_TRADE_PAYABLES``). Lines of the balance sheet apart from its debt:
     over the cached filings they never exceed the current liabilities on any of the 52,124 dates that tag them, nor
     beside a DebtCurrent on the 11,520 such dates but CVX's and CSCO's 18 (a DebtCurrent before a refinancing,
-    BUG-142's, and a mis-tag). Lines above the current liabilities are no part of them (a tagging error)."""
+    BUG-142's, and a mis-tag). Lines above the current liabilities are no part of them (a tagging error). *others*
+    are lines too beside the trade payables (``_OTHER_ACCRUALS``)."""
     figures = {tag: _by_filing(us_gaap, tag)
-               for tag in _TRADE_PAYABLES + _INCOME_TAXES + (_EMPLOYEE_ACCRUALS, _PAYABLES_AND_ACCRUALS)}
+               for tag in _TRADE_PAYABLES + _INCOME_TAXES + (_EMPLOYEE_ACCRUALS, _PAYABLES_AND_ACCRUALS) + others}
 
     def line(tag: str, key: Tuple[str, str]) -> float:
         return max(figures[tag].get(key, 0.0), 0.0)
@@ -1048,10 +1540,58 @@ def _beside_current_debt(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], Tuple
     out: Dict[Tuple[str, str], Tuple[float, float]] = {}
     for key, current in _by_filing(us_gaap, "LiabilitiesCurrent").items():
         trade, taxes = max(line(t, key) for t in _TRADE_PAYABLES), max(line(t, key) for t in _INCOME_TAXES)
-        lines = max(trade + line(_EMPLOYEE_ACCRUALS, key) + taxes if trade
+        lines = max(trade + line(_EMPLOYEE_ACCRUALS, key) + taxes + sum(line(t, key) for t in others) if trade
                     else line(_PAYABLES_AND_ACCRUALS, key) + taxes, line(_PAYABLES_AND_ACCRUALS, key))
         if current > 0:
             out[key] = (current, lines if lines <= current else 0.0)
+    return out
+
+
+#: The other current liabilities the identity tries beside the payables with accruals: none, or one line of these
+#: (``_current_liabilities_identity``).
+_IDENTITY_LINES: Tuple[Tuple[str, ...], ...] = ((), _INCOME_TAXES, ("ContractWithCustomerLiabilityCurrent",),
+                                                ("OtherLiabilitiesCurrent",))
+#: The current debt issuance costs, which a filer's borrowings line can show its maturities net of (YUM's).
+_ISSUANCE_COSTS = "DeferredFinanceCostsCurrentNet"
+
+
+def _current_liabilities_identity(us_gaap: Dict[str, Any]) -> Dict[Tuple[str, str], bool]:
+    """``{(accn, end): whether the borrowings hold the maturities}`` where the filing's current liabilities add up, to
+    the dollar and in every balance-sheet column it shows, to its payables with accruals, at most one other line of
+    ``_IDENTITY_LINES`` tagged in each column, and its borrowings alone (they hold the maturities) or with its current
+    maturities (lines apart), one of the two. AMAT's FY2024 10-K: $8.468B = $4.820B + $2.849B of contract liabilities +
+    its $799M of short-term debt, which hold the $700M of maturities, and FY2023's $7.372B the same way; PEP's FY2010
+    10-K: $15.892B = $10.923B + $71M of income taxes + $4.898B of borrowings, and FY2009's (BUG-412). ATO's FY2018
+    10-K: $1.915B = $217M + $547M of other current liabilities + $576M of short-term debt + $575M of maturities, and
+    FY2017's: lines apart, though within ``_HOLD_MARGIN`` of each other (BUG-413). Two columns that add up by chance
+    under one set of lines are as unlikely as a filing's own total debt is unlikely to be wrong."""
+    current_liabilities = _by_filing(us_gaap, "LiabilitiesCurrent")
+    payables = _by_filing(us_gaap, _PAYABLES_AND_ACCRUALS)
+    borrowings = _by_filing(us_gaap, "ShortTermBorrowings")
+    mats = [_by_filing(us_gaap, tag) for tag in _MATURITIES]
+    others = {tag: _by_filing(us_gaap, tag) for lines in _IDENTITY_LINES for tag in lines}
+    columns: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+    for key in current_liabilities.keys() & payables.keys():
+        columns[key[0]].append(key)
+
+    def maturities(key: Tuple[str, str]) -> float:
+        return max(m.get(key, 0.0) for m in mats)
+
+    def foots(column: Tuple[str, str], lines: Tuple[str, ...], held: bool) -> bool:
+        other = max((others[tag].get(column, 0.0) for tag in lines), default=0.0)
+        debt = borrowings.get(column, 0.0) + (0.0 if held else maturities(column))
+        return abs(current_liabilities[column] - payables[column] - other - debt) < 0.5
+
+    out: Dict[Tuple[str, str], bool] = {}
+    for key in borrowings:
+        shown = columns.get(key[0], [])
+        if maturities(key) <= 0 or key not in shown or len(shown) < 2:
+            continue
+        verdicts = {held for lines in _IDENTITY_LINES if all(any(c in others[t] for t in lines) or not lines
+                                                             for c in shown)
+                    for held in (True, False) if all(foots(c, lines, held) for c in shown)}
+        if len(verdicts) == 1:
+            out[key] = verdicts.pop()
     return out
 
 
@@ -1066,7 +1606,13 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
     LongTermDebtCurrent). Every figure is read as filed: BUG-143 sets aside IBM's paper inside its borrowings.
 
     Not where the borrowings hold the maturities: the filer's own total debt is the noncurrent figure and the borrowings
-    alone (GL's); the current liabilities can't hold both lines beside the filing's other ones
+    alone (GL's); the current liabilities add up, in every column, with the borrowings alone
+    (``_current_liabilities_identity``: AMAT's FY2024, PEP's FY2010 10-K; with both lines, apart: ATO's FY2018);
+    the filing's LongTermDebt is its noncurrent figure and the borrowings above zero, to the rounding, nearer than with
+    the maturities or both (not OKE's 10-Q for 2014-06-30, a rounded $7.2B beside $0 of borrowings; GEHC's FY2025
+    $10.003B = $9.495B + $508M, beside $502M of maturities; BUG-412); the borrowings are the maturities less the current
+    issuance costs the filing tags (YUM's 2016-09-03 $48M = $55M - $7M); the current liabilities can't hold both lines
+    beside the filing's other ones
     (``_beside_current_debt``: COO's FY2016, PEP's and YUM's quarters, BUG-267), where they hold the borrowings beside
     them: other lines the borrowings alone overflow overlap (a payables line tagged AccountsPayableCurrent with its
     note's compensation and taxes inside it), and tell nothing (BUG-286); the borrowings are the maturities and
@@ -1102,6 +1648,9 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
     noncurrent = _noncurrent_debt(as_filed, ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT)
     beside = _beside_current_debt(as_filed)
     borrowings = _by_filing(as_filed, "ShortTermBorrowings")
+    long_term = _by_filing(as_filed, _DEBT_TOTAL)
+    issuance_costs = _by_filing(as_filed, _ISSUANCE_COSTS)
+    identity = _current_liabilities_identity(as_filed)
 
     def maturities(key: Tuple[str, str]) -> float:
         return max(m.get(key, 0.0) for m in mats)
@@ -1120,6 +1669,14 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
                 alone, both = abs(total - noncurrent[key] - b), abs(total - noncurrent[key] - b - m)
                 if min(alone, both) <= _AGREE * abs(total) and (both < alone or not both_only):
                     return alone < both
+        if key in identity:  # the current liabilities add up with the borrowings alone, or with the maturities
+            return identity[key]
+        if b > 0 and key in noncurrent and key in long_term:  # the long-term debt, its current part the borrowings
+            alone, beside_m, both = (abs(long_term[key] - noncurrent[key] - x) for x in (b, m, b + m))
+            if alone <= _SUMS_TO * abs(long_term[key]) and alone < min(beside_m, both):
+                return True
+        if issuance_costs.get(key, 0) > 0 and b + issuance_costs[key] == m:
+            return True  # the maturities less their issuance costs (BUG-412)
         if key in beside and b + m + beside[key][1] > beside[key][0] * (1 + _AGREE) >= b + beside[key][1]:
             return True  # the current liabilities can't hold both lines beside the filing's other ones, but hold one
         if parts[key] > 0 and _agree(b, parts[key]):
@@ -1166,7 +1723,7 @@ def _current_debt_combinations(as_filed: Dict[str, Any], view: str) -> Tuple[
         if held is None and e.get("form") not in _ANNUAL_FORMS:
             held = e["val"] >= maturities(key) * (1 - _MATURITIES_ROUNDING) and year_end_holds(key)
         if not held:
-            combined[key] = {**e, "val": value}
+            combined[key] = {**e, "val": value, _COMBINED: True}
     if view != _VINTAGE_VIEW:  # each date as the latest filing of the record's forms that tells it
         forms = _QUARTERLY_FORMS if view == _QUARTERLY_VIEW else _ANNUAL_FORMS
         latest: Dict[str, Tuple[str, str]] = {}
@@ -1218,6 +1775,52 @@ def _span_at_least_a_year(key: Tuple[str, str, str]) -> bool:
     """Whether a ``(accn, start, end)`` period is a year's (at least ``_FULL_YEAR_MIN_DAYS``), not a 10-Q's to date."""
     start, end = date.fromisoformat(key[1][:10]), date.fromisoformat(key[2][:10])
     return (end - start).days >= _FULL_YEAR_MIN_DAYS
+
+
+def _below_zero(entry: Dict[str, Any]) -> bool:
+    return isinstance(entry.get("val"), (int, float)) and entry["val"] < 0
+
+
+def _da_signs_read(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
+    """*us_gaap* with D&A's figures below zero (``canonical.py``'s tags) set aside, or read by magnitude where the
+    filing is shown to have tagged them with the sign flipped (BUG-439).
+
+    D&A is an add-back, above zero. A figure below it is no D&A: a total net of accretion (AES's 10-K of 2026 tags
+    FY2025's DepreciationAmortizationAndAccretionNet -$1.457B beside its cash flow statement's
+    DepreciationAndAmortization $1.457B; KKR's, WRB's and ALL's, their discounts' accretion beyond their D&A), a line
+    negated beside the total (WTW's FY2012 -$79M, its depreciation, beside $138M), a net line (PRU's FY2010 -$104M):
+    set aside, so the period's next tag is read, and with none it has no D&A. A filing whose figures under a tag are
+    all below zero, where a later filing gives the tag at least one of them above zero, the same but for rounding, and
+    none of them below, tagged its D&A with the sign flipped; outside a vintage (its own filing's view) its figures
+    are read by magnitude: the first XBRL 10-Ks of LLY, LUV, FFIV, GEN, CSGP and GPC, whose next 10-Ks give the two
+    later years above zero, and their earliest year only there (LLY's FY2007 $1.048B). Only filings filed by then are
+    read."""
+    tags = [tag for tag in _FIELDS["depreciation_amortization"].tags
+            if any(_below_zero(e) for e in us_gaap.get(tag, {}).get("units", {}).get("USD", []))]
+    if not tags:
+        return us_gaap
+    out = dict(us_gaap)
+    for tag in tags:
+        entries = us_gaap[tag]["units"]["USD"]
+        flipped: Set[str] = set()
+        if view != _VINTAGE_VIEW:
+            by_accn: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+            for e in entries:
+                if e.get("accn") and e.get("start") and isinstance(e.get("val"), (int, float)):
+                    by_accn[e["accn"]].append(e)
+            for accn, own in by_accn.items():
+                if not all(e["val"] < 0 for e in own):
+                    continue
+                filed = min(e.get("filed") or "" for e in own)
+                later = [(e, o) for e in own for o in entries if (o.get("filed") or "") > filed
+                         and (o.get("start"), o.get("end")) == (e["start"], e.get("end"))
+                         and isinstance(o.get("val"), (int, float))]
+                if any(_agree(o["val"], -e["val"]) for e, o in later) and not any(o["val"] < 0 for _, o in later):
+                    flipped.add(accn)
+        read = [e if not _below_zero(e) else {**e, "val": -e["val"]} for e in entries
+                if not _below_zero(e) or e.get("accn") in flipped]
+        out[tag] = {**us_gaap[tag], "units": {**us_gaap[tag]["units"], "USD": read}}
+    return out
 
 
 def _da_totals_displaced(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
@@ -1393,10 +1996,16 @@ def _depreciation_combined(us_gaap: Dict[str, Any]) -> Dict[str, Any]:
     none. A total at least as large as it is the filing's D&A and stays, as most are (DHR's FY2023 $2.166B, its $675M of
     depreciation and $1.491B of amortization). A total no larger can't hold it: it is the depreciation line under a
     total's tag (CME's $107.5M beside $223.4M of amortization; EME's, equal to its depreciation), and is set aside, so
-    another total of the filing that can hold it is read (MCK's), and with none the D&A is the depreciation, else that
-    line, plus the amortization. No other amortization joins: capitalized software's is inside the depreciation at one
-    filer (EXPE's) and apart at another (it enters only inside a line the filing shows to hold it,
-    ``_da_other_lines``). Each filing's periods are judged alone, so the annual record, the quarters
+    another total of the filing that can hold it is read (MCK's), and with none the D&A is the amortization plus the
+    first of these, in this order (``dep or lines[0] or low[0]``): the filing's
+    Depreciation fact, where it tags one, even where it is below the set-aside line (TTWO's FY2023: $90.3M beside a
+    $122.3M total, so $90.3M + $1,506.7M = $1,597.0M, not $1,629.0M); else the first line the filings show; else the
+    first total no larger than the amortization. The Depreciation fact is below the line in 40 annual periods at 8
+    filers (TTWO, BMY's 2013, GPN's FY2023-24 in its FY2025 10-K, ALL, CSGP, FIX, MSCI, NDSN): which of the two is the
+    cash flow statement's add-back isn't decided offline (code review 23, Minor 2; BUG-300). No other amortization
+    joins: capitalized software's is inside the depreciation at one filer (EXPE's) and apart at another (it enters
+    only inside a line the filing shows to hold it, ``_da_other_lines``). Each filing's periods are judged alone, so
+    the annual record, the quarters
     (the 10-Qs' figures to date) and each vintage read the same figures.
 
     Where both amortizations are tagged and no total exceeds the cash flow statement's, the intangibles' is the test:
@@ -1678,6 +2287,31 @@ def _current_part(figures: Dict[str, Dict[Tuple[str, str], float]], total: str, 
     return sum(found) if found else None
 
 
+def _narrower_debt_and_leases(us_gaap: Dict[str, Any], read: Dict[str, Dict[Tuple[str, str], Optional[float]]],
+                              view: str) -> Set[Tuple[str, str]]:
+    """The filing dates ``(accn, end)`` whose debt and lease obligations long-term debt doesn't read: where the filing
+    tags its long-term debt with the current maturities there too and that, as long-term debt reads it (*read*: the
+    totals less their current parts, ``_totals_beside_current_debt_set_aside``), is the larger, the debt and lease
+    obligations leave some of the debt out. MetLife's FY2014 10-K tags $17.373B of them at 2013-12-31, its debt
+    without the $1.455B of its consolidated securitization entities, beside the balance sheet's long-term debt,
+    $18.653B, and $175M of short-term debt (BUG-411). Outside a vintage the same figure on the date in another filing
+    goes with it (the FY2013 10-K's, which tags no long-term debt beside it); a vintage is its own filing's view, and
+    an as-of snapshot reads the facts known on its day."""
+    debt, with_maturities = _by_filing(us_gaap, _OWN_DEBT_AND_LEASES), _by_filing(us_gaap, _WITH_MATURITIES)
+
+    def long_term(total: str, figures: Dict[Tuple[str, str], float], key: Tuple[str, str]) -> Optional[float]:
+        return read[total][key] if key in read.get(total, {}) else figures[key]
+
+    shown = {key for key in debt.keys() & with_maturities.keys()
+             for own, other in ((long_term(_OWN_DEBT_AND_LEASES, debt, key),
+                                 long_term(_WITH_MATURITIES, with_maturities, key)),)
+             if own is not None and other is not None and own < other}
+    if view == _VINTAGE_VIEW or not shown:
+        return shown
+    figures = {(end, debt[(accn, end)]) for accn, end in shown}
+    return {(accn, end) for (accn, end), value in debt.items() if (end, value) in figures}
+
+
 def _totals_beside_current_debt_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, Any]:
     """*us_gaap* with a total with current debt (``_HELD_BY_TOTALS``) tagged on a date beside a current figure above
     zero the total holds read as the total less its current part the same filing tags there (``_current_part``; Q23):
@@ -1706,6 +2340,9 @@ def _totals_beside_current_debt_set_aside(us_gaap: Dict[str, Any], view: str) ->
             if keys:
                 aside[total] = {key: (None if part is None or part > value else value - part)
                                 for key, value in keys.items() for part in (_current_part(figures, total, key),)}
+    narrower = _narrower_debt_and_leases(us_gaap, aside, view)
+    if narrower:
+        aside[_OWN_DEBT_AND_LEASES] = {**aside.get(_OWN_DEBT_AND_LEASES, {}), **dict.fromkeys(narrower)}
     if not aside:
         return us_gaap
     out = dict(us_gaap)
@@ -1860,11 +2497,13 @@ def _debt_retagged_set_aside(us_gaap: Dict[str, Any], view: str) -> Dict[str, An
 
 def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None) -> Dict[str, Any]:
     """A filer's us-gaap facts as the extractions of *view* read them, in this order: its dollar filings' less the tags
-    its *sector* doesn't have read (``_sector_tags_set_aside``), with the direct cost lines a filing's income
-    statement shows beside its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
+    its *sector* doesn't have read (``_sector_tags_set_aside``), with the cost of goods and of services a filing's
+    income statement shows as its cost of revenue summed (``_cost_parts_summed``), the direct cost lines it shows beside
+    its cost of revenue in it (``_cost_lines_in_cost_of_revenue``), the non-controlling
     interests a filing gives only as the difference of its two equities (``_noncontrolling_interest_derived``), the
-    balance-sheet-only tags on their balance sheets' dates, the noncurrent debt lines a total proves side by side
-    summed (``_debt_lines_summed``), and long-term debt's on its filing's (where it tags its balance sheet,
+    balance-sheet-only tags on their balance sheets' dates, the current debt lines under concepts short-term debt
+    doesn't read placed as those it reads (``_current_debt_lines``), the noncurrent debt lines a total proves side by
+    side summed (``_debt_lines_summed``), and long-term debt's on its filing's (where it tags its balance sheet,
     ``_debt_on_balance_sheet_dates``), less the total with restricted cash where a filing's cash equivalents and
     restricted cash make it up, less Cash where it is a part of a total without restricted cash, net
     outflows as paid, a DebtCurrent that is the filing's total debt set aside (``_debt_current_totals_set_aside``),
@@ -1880,15 +2519,18 @@ def _filer_facts(facts: Dict[str, Any], view: str, sector: Optional[str] = None)
     beside the current figures they hold (``_totals_beside_current_debt_set_aside``). Outside a vintage, an annual
     report's LongTermDebt a later one re-tags as an instrument's beside its noncurrent debt is set aside first
     (``_debt_retagged_set_aside``)."""
-    totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_current_totals_set_aside(_net_outflows_as_paid(
+    totals = _debt_totals_set_aside(_debt_parts_set_aside(_debt_zeros_set_aside(_debt_current_totals_set_aside(
+        _net_outflows_as_paid(
         _cash_parts_set_aside(_cash_totals_set_aside(_debt_retagged_set_aside(_debt_on_balance_sheet_dates(
-            _debt_lines_summed(_on_balance_sheet_dates(_noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
-                _dollar_filings(_sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))),
-            view)))))))
+            _debt_lines_summed(_current_debt_lines(_on_balance_sheet_dates(
+                _noncontrolling_interest_derived(_cost_lines_in_cost_of_revenue(
+                _cost_parts_summed(_dollar_filings(
+                    _sector_tags_set_aside(facts.get("facts", {}).get("us-gaap", {}), sector))))))))),
+            view))))), view)), view)
     combined, held_by_totals = _current_debt_combinations(totals, view)
     return _totals_beside_current_debt_set_aside(_depreciation_combined(_da_other_lines(_da_totals_displaced(
-        _current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined, held_by_totals)))),
-        view)
+        _da_signs_read(_current_debt_combined(_current_debt_set_aside(totals, view, frozenset(combined)), combined,
+                                              held_by_totals), view)))), view)
 
 
 #: The quarterly reports, whose balance sheets are a quarter's: a 10-K's year end is the annual record's.
@@ -1932,7 +2574,12 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
     its DebtCurrent holds too on 2024-09-29. A year end the annual record has no long-term debt on carries no line.
     Lines that disagree on the date are no line, and the latest 10-Q whose line shows the date decides it (TGT's 10-Qs
     show the year-earlier quarter). A 10-Q whose line is under its own concept, which the company facts don't carry,
-    has none to read (TMUS's since 2024, CAT's)."""
+    has none to read (TMUS's since 2024, CAT's). The annual record's own figure is an annual report's too where it reads
+    a total less its current part (Q23): ILMN's FY2012, $0.842B less $0.037B, is its 10-Qs' ConvertibleDebtNoncurrent
+    $0.805406B at 2012-12-30 (BUG-420). A 10-Q with no such line can tag the year end's figure as several lines
+    (``_lines_making_up``): those lines, summed on the quarter's date, are its long-term debt, under the same guard
+    beside short-term debt (INCY's convertible and subordinated convertible notes, UDR's secured and unsecured debt,
+    MCHP's line of credit and two converts; BUG-420)."""
     # the figures the rule reads: debt concepts (long-term debt's own among them) and the current maturities
     read = [tag for tag in us_gaap if _line_concept(tag) or tag in _MATURITIES]
     columns: Dict[str, Dict[str, Dict[str, float]]] = defaultdict(dict)  # {accn: {end: {tag: figure}}}
@@ -1948,7 +2595,7 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             continue  # no line carries a year's debt that the annual record has none of (NVDA's FY2016, restated to 0)
         end, tag = period["period_end"], period["_source_tags"]["long_term_debt"]
         filed = [cols[end] for accn, cols in columns.items() if filings[accn][0] in _ANNUAL_FORMS and end in cols]
-        figures[end] = {col[tag] for col in filed if col.get(tag, 0) > 0}
+        figures[end] = {col[tag] for col in filed if col.get(tag, 0) > 0} | {period["long_term_debt"]}
         if tag in ("LongTermDebtNoncurrent",) + _DEBT_NONCURRENT and any(
                 col.get(m, 0) > 0 for col in filed for m in _MATURITIES):
             without_maturities.add(end)
@@ -1961,6 +2608,10 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             for tag, value in col.items():
                 if value in figures.get(end, ()) and _line_concept(tag):
                     lines[tag].add(end)
+        # the lines the 10-Q's latest year-end column shows making up the annual figure, where no one line is it
+        summed = next(((end, made_up) for end, made_up in (
+            (end, _lines_making_up(cols[end], figures[end])) for end in sorted(cols, reverse=True)
+            if end in figures and not any(end in ends for ends in lines.values())) if made_up), None)
         for end in cols.keys() & quarters.keys():
             col, quarter = cols[end], quarters[end]
             if quarter.get("long_term_debt") is not None:
@@ -1968,9 +2619,43 @@ def _long_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, A
             short_term = quarter.get("short_term_debt")
             tags = sorted(tag for tag, ends in lines.items() if tag in col and (
                 not short_term or _noncurrent_concept(tag) or ends & without_maturities))
-            if len({col[tag] for tag in tags}) == 1 and (filings[accn][1], accn) > found.get(end, (("", ""),))[0]:
-                found[end] = ((filings[accn][1], accn), col[tags[0]], tags[0])
+            filing = (filings[accn][1], accn)
+            if filing <= found.get(end, (("", ""),))[0]:
+                continue
+            if len({col[tag] for tag in tags}) == 1:
+                found[end] = (filing, col[tags[0]], tags[0])
+            elif summed is not None and all(tag in col for tag in summed[1][0]) and (
+                    not short_term or summed[0] in without_maturities
+                    or all(_noncurrent_concept(tag) for tag in summed[1][0] + summed[1][1])):
+                found[end] = (filing, sum(col.get(tag, 0.0) for tag in summed[1][0] + summed[1][1]), summed[1][0][0])
     return {end: (value, tag) for end, (_, value, tag) in found.items()}
+
+
+#: The most lines a 10-Q's year-end column is searched for that make up the annual figure (``_lines_making_up``).
+_MOST_LINES = 5
+
+
+def _lines_making_up(column: Dict[str, float],
+                     figures: Set[float]) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """The lines (``_line_concept``, figures above zero and all different, long-term debt's totals
+    (``_LONG_TERM_TOTALS``) not among them) of a 10-Q's year-end *column* that make up one of the year end's
+    *figures* to the rounding of the figures (``_SUMS_TO``), where one set alone does with no fewer of them; and the
+    lines it tags 0.0 there, which its balance sheet shows empty (EQT's credit facility at 2021-12-31), read beside them
+    where the quarter tags them. None where no set or several do."""
+    lines = [(tag, value) for tag, value in sorted(column.items())
+             if value > 0 and _line_concept(tag) and tag not in _LONG_TERM_TOTALS]
+    proven: List[Tuple[str, ...]] = []
+    for n in range(2, min(len(lines), _MOST_LINES) + 1):
+        for chosen in combinations(lines, n):
+            total = sum(value for _, value in chosen)
+            if len({value for _, value in chosen}) == n and any(
+                    abs(total - figure) <= _SUMS_TO * figure for figure in figures) and not any(
+                    set(fewer) <= {tag for tag, _ in chosen} for fewer in proven):
+                proven.append(tuple(tag for tag, _ in chosen))
+    if len(proven) != 1:
+        return None
+    return proven[0], tuple(tag for tag, value in sorted(column.items()) if value == 0 and _line_concept(tag)
+                            and tag not in _LONG_TERM_TOTALS)
 
 
 #: The totals with current debt long-term debt reads last (``_HELD_BY_TOTALS``): a quarter that reads one reads no
@@ -2047,7 +2732,7 @@ def _short_term_debt_lines(us_gaap: Dict[str, Any], annual: Dict[Any, Dict[str, 
 
     figures: Dict[str, Set[float]] = {}  # each year end's short-term debt as the annual reports filed it
     for period in annual.values():
-        tag = period.get("_source_tags", {}).get("short_term_debt")
+        tag = _real_tag(period.get("_source_tags", {}).get("short_term_debt") or "")
         if not period.get("short_term_debt") or not tag:
             continue
         end = period["period_end"]
@@ -2116,13 +2801,93 @@ def _filing_of(entry: Dict[str, Any]) -> Dict[str, str]:
 
 
 def _filed_ahead(entry: Dict[str, Any]) -> bool:
-    """Whether a flow figure was filed before its period ended: no figure of that period, which wasn't over (BUG-370).
+    """Whether a figure was filed before its date: no figure of that period, which wasn't over (BUG-370), nor a
+    balance at that day, which hadn't come (BUG-113, as a quarter's checkpoint, BUG-386).
     BAC's FY2010 10-K (filed 2011-02-25) tags a $0.01 dividend for 2011-01-01..2011-12-31, FAST's (2011-02-09) $0.50:
     under the higher-ranked tag, each outranked the year's own 10-K figure ($0.04, $0.65). The census of the cached
-    filings finds such figures at 49 filers, nearly all dividends declared for the period ahead, the rest misdated.
-    A fact without a filing day or a start decides nothing here; one filed on its last day is over."""
+    filings finds such flows at 49 filers, nearly all dividends declared for the period ahead, the rest misdated.
+    LLY's FY2013 10-K (filed 2014-02-19) tags short-term borrowings at 2014-03-31, which opened FY2014 with that
+    figure alone once its day had passed; 5 such balances at 4 of the 502 filers.
+    A fact without a filing day decides nothing here; one filed on its last day (or its day) is over."""
     filed, end = entry.get("filed"), entry.get("end")
-    return bool(entry.get("start") and filed and end and filed < end)
+    return bool(filed and end and filed < end)
+
+
+def _read_by(history: List[Tuple[int, str, Any]], day: str) -> Optional[Tuple[int, str, Any]]:
+    """A rung's figure as the filings by *day* give it, ``(rank, filed, value)``: the ladder's own choice, the
+    highest-ranked tag, then the latest filing, among the facts (*history*: ``(rank, filed, value)`` in the ladder's
+    order) filed then; None where none was, or where that tag's filings of that day give two figures (PPG's 10-Q of
+    2018-06-28 tags its first quarter's revenue for the year beside its 10-K/A's figure)."""
+    best: Optional[Tuple[int, str, Any]] = None
+    for rank, filed, val in history:
+        if filed <= day and (best is None or rank < best[0] or (rank == best[0] and filed >= best[1])):
+            best = (rank, filed, val)
+    if best is None or any(rank == best[0] and filed == best[1] and val != best[2] for rank, filed, val in history):
+        return None
+    return best
+
+
+def _on_one_vintage(history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]],
+                    chosen: Dict[Tuple[str, str], Tuple[int, str, Any]],
+                    earlier: Tuple[str, str], later: Tuple[str, str],
+                    ) -> Optional[Tuple[Tuple[str, str], float, str]]:
+    """The figure that puts two rungs of a year (*earlier*, *later*: ``(start, end)``) on one vintage
+    (BUG-430): ``(rung, figure, filed)`` where the rung last filed after the other reads otherwise as of that one's
+    last filing day *T*, else None. A year's figure restated in a later 10-K, less the nine months as first filed, made
+    a fourth quarter on two bases (HPQ's FY2014 revenue, $56.65B after its separation, less $83.05B: -$26.4B; CBRE's
+    FY2016, $17.37B after ASC 606, less $9.25B). The rung is read as the ladder would read it from the filings by *T*
+    where one of its filings is of that day; else as the last before *T* or the first after: the same where they
+    agree (no restatement between), else the one on the other's side of the restatement: the first after where the
+    other's figure changed since the last before (GE's nine months of 2014 recast on 2015-11-02 for GE Capital, beside
+    FY2014 recast on 2016-02-26), the last before where it didn't (INTU's nine months of FY2011, $494M in 2011 and
+    2012, beside FY2011's $654M of 2011, $638M of 2012 and $481M of 2013). The first after, too, where the last
+    before was a slip between two figures that agree (a quarter's figure under the period's dates, as NVDA's 10-K
+    of 2018 tags its half year). None where the figure read isn't under the other rung's tag (RSG's FY2017 net revenue
+    beside nine months of gross revenue), is zero (filed as 0 and then restated) or is one day's two figures, or where
+    the other rung wasn't filed by the last before (its side unknown: first tagged after the restatement). Every
+    figure read was filed by the rung's own latest filing, so no view reads a later filing."""
+    (_, day_a, value_a), (_, day_b, value_b) = chosen[earlier], chosen[later]
+    if day_a == day_b or not isinstance(value_a, (int, float)) or not isinstance(value_b, (int, float)) \
+            or not history.get(earlier) or not history.get(later):
+        return None
+    other, rung = (earlier, later) if day_a < day_b else (later, earlier)
+    day, filings = chosen[other][1], history[rung]
+    read = _read_by(filings, day)
+    if not any(filed == day for _, filed, _ in filings):  # else that day's filings give both
+        after = _read_by(filings, min(filed for _, filed, _ in filings if filed > day))
+        if read is None or after is None or not isinstance(read[2], (int, float)) \
+                or not isinstance(after[2], (int, float)) or _agree(read[2], after[2]):
+            read = after
+        elif any(filed < read[1] and isinstance(val, (int, float)) and _agree(val, after[2])
+                 for _, filed, val in filings):
+            read = after  # the figure then was a slip
+        else:  # a restatement between: the side of it the other rung's figure is on
+            other_then = _read_by(history[other], read[1])
+            if other_then is None or not isinstance(other_then[2], (int, float)):
+                return None  # the other rung wasn't filed by then: its side is unknown
+            if not _agree(other_then[2], chosen[other][2]):
+                read = after
+    if read is None or read[0] != chosen[other][0] or not isinstance(read[2], (int, float)) or not read[2] \
+            or _agree(read[2], chosen[rung][2]):
+        return None
+    return rung, float(read[2]), read[1]
+
+
+def _restated_on(history: List[Tuple[int, str, Any]], read: Tuple[int, str, float]) -> Optional[str]:
+    """The first filing day after a rung's figure *read* (``(rank, filed, value)``) on which the ladder reads the rung
+    otherwise (*history*: its figures, ``(rank, filed, value)``), or None."""
+    for day in sorted({filed for _, filed, _ in history if filed > read[1]}):
+        now = _read_by(history, day)
+        if now is None or now[0] != read[0] or not isinstance(now[2], (int, float)) or not _agree(now[2], read[2]):
+            return day
+    return None
+
+
+def _filed_before(history: List[Tuple[int, str, Any]], figure: Tuple[int, str, Any], day: str) -> bool:
+    """Whether the ladder read a rung's *figure* (``(rank, filed, value)``) from its filings before *day*."""
+    then = _read_by([fact for fact in history if fact[1] < day], day)
+    return then is not None and then[0] == figure[0] and isinstance(then[2], (int, float)) \
+        and isinstance(figure[2], (int, float)) and _agree(then[2], figure[2])
 
 
 def _same_period(end: Optional[str], year_end: Optional[str]) -> bool:
@@ -2257,7 +3022,9 @@ def _split_restatements(us_gaap: Dict[str, Any]) -> List[Tuple[str, str, float]]
     never alone: a restated EPS of a few cents can read as any simple fraction. A later filing
     that repeats a figure an earlier one gave for its period restated nothing
     (``_first_filed``): ISRG's FY2021 10-K tags its 2020 quarters' EPS as first filed, before
-    its 3:1 split, beside its 10-Q's restated third quarter, which read as a 1-for-3 after it.
+    its 3:1 split, beside its 10-Q's restated third quarter, which read as a 1-for-3 after it. Nor is an amendment
+    that repeats the figure before it the last filing on the old basis: a 10-K/A can be filed after the split
+    (BUG-381's), and a window starting on it would miss the split's day (BUG-451).
     """
     pairs: List[Tuple[str, str, float, bool]] = []
     for field in CANONICAL_FIELDS:
@@ -2265,15 +3032,18 @@ def _split_restatements(us_gaap: Dict[str, Any]) -> List[Tuple[str, str, float]]
             continue
         count = field.xbrl_unit == "shares"
         for tag in field.tags:
-            by_period: Dict[Tuple[Any, Any], Dict[str, float]] = defaultdict(dict)
+            by_period: Dict[Tuple[Any, Any], Dict[str, Tuple[float, bool]]] = defaultdict(dict)
             for entry in us_gaap.get(tag, {}).get("units", {}).get(field.xbrl_unit, []):
                 val, filed = entry.get("val"), entry.get("filed")
                 if entry.get("form", "") in _QUARTERLY_FORMS and filed and isinstance(val, (int, float)) \
                         and (val > 0 if count else val != 0):
-                    by_period[(entry.get("start"), entry.get("end"))].setdefault(filed, float(val))
+                    by_period[(entry.get("start"), entry.get("end"))].setdefault(
+                        filed, (float(val), entry.get("form", "").endswith("/A")))
             for by_filed in by_period.values():
                 history: List[Tuple[str, float]] = []
-                for filed, val in sorted(by_filed.items()):
+                for filed, (val, amended) in sorted(by_filed.items()):
+                    if history and amended and val == history[-1][1]:
+                        continue  # an amendment repeating its figure can be filed after the split (BUG-451)
                     # a figure an earlier filing gave, after another, is on that filing's basis: no restatement
                     if not history or val == history[-1][1] or all(val != seen for _, seen in history):
                         history.append((filed, val))
@@ -2508,15 +3278,15 @@ class XBRLParser:
 
     @staticmethod
     def _matches_kind(field: Any, entry: Dict[str, Any]) -> bool:
-        """A flow (duration) field needs a fact that covers a period, filed once it is over.
+        """A flow (duration) field needs a fact that covers a period, and any field one filed once its date came.
 
         ``_is_full_year`` accepts instant facts for the balance sheet, but under a
         duration tag an instant is a single event, not the year's value: BAC tags
         each quarterly dividend declaration that way, and the last one (0.24)
         outranked the full-year 0.92 filed under the fallback tag. A period filed
-        before its end wasn't over (``_filed_ahead``).
+        before its end wasn't over, and a balance filed before its day hadn't come (``_filed_ahead``).
         """
-        return field.kind != DURATION or (bool(entry.get("start")) and not _filed_ahead(entry))
+        return (field.kind != DURATION or bool(entry.get("start"))) and not _filed_ahead(entry)
 
     def _is_quarter(self, entry: Dict[str, Any]) -> bool:
         """True for instant facts and for duration facts spanning ~one quarter."""
@@ -2627,6 +3397,8 @@ class XBRLParser:
                         flow_ends.setdefault(period, {})[field.key] = entry.get("end")
 
         self._apply_calendar(data, period_frames, flow_ends)
+        _mark_summed_costs(us_gaap, data.values())
+        _mark_combined_debt(us_gaap, data.values())
         if not keep_year_end:
             for period_dict in data.values():
                 period_dict.pop("_year_end", None)  # the annual record's and the snapshots' alone
@@ -2646,6 +3418,7 @@ class XBRLParser:
         facts: Dict[str, Any],
         quarters_back: Optional[int] = None,
         sector: Optional[str] = None,
+        splits_found: Optional[List[Tuple[str, str, float]]] = None,
     ) -> Dict[str, Dict[str, Any]]:
         """
         Extract standardized **discrete** quarterly financials, keyed by period-end.
@@ -2666,6 +3439,9 @@ class XBRLParser:
             quarters_back: Number of quarters to keep (most recent first).
                 ``None`` (default) keeps all available history.
             sector: as :meth:`extract_annual_financials` reads it.
+            splits_found: a list the share splits the filer's own filings restated
+                (``_split_restatements``: last old-basis filing, first new-basis filing, ratio)
+                are added to, for the store's ``filing_splits`` (BUG-184).
 
         Returns:
             Dictionary organized by period end date.
@@ -2685,6 +3461,8 @@ class XBRLParser:
         # after. Each quarter's per-share figures and counts go onto their year's, and
         # its basis is kept in ``_split_levels`` for the trailing years (BUG-082).
         splits = _split_restatements(us_gaap)
+        if splits_found is not None:
+            splits_found.extend(splits)
         level: Optional[Callable[[str], float]] = (
             (lambda filed: math.prod(ratio for _, after, ratio in splits if after <= filed)) if splits else None)
 
@@ -2702,6 +3480,8 @@ class XBRLParser:
         if level is not None:
             self._instants_on_year_basis(periods, instants_filed, level)
         self._apply_quarter_calendar(periods, frames)
+        _mark_summed_costs(us_gaap, periods.values())  # a quarter read from its own summed figure (BUG-440)
+        _mark_combined_debt(us_gaap, periods.values())
 
         sorted_ends = sorted(periods.keys(), reverse=True)
         if quarters_back:
@@ -2978,7 +3758,12 @@ class XBRLParser:
         on two bases (*as_filed*, ``_da_bases``) has its quarters on the 10-K's, each naming the
         10-K that supplies the spread (*year_filings*) in its ``_source_filings`` (BUG-395), and
         the year after one so spread, with no 10-K yet, carries its difference
-        (``_da_carried``) (BUG-275).
+        (``_da_carried``) (BUG-275). A fourth quarter whose year and nine months were last filed in two vintages
+        (a year a later 10-K restated beside nine months filed before it) is differenced on one
+        (``_on_one_vintage``, BUG-430); a second or third quarter's rung is read so where a filing of that vintage
+        states the quarter and the rung's other neighbour stood beside it before it was restated
+        (``_rungs_on_one_vintage``, BUG-448), unless that moves the rung's other quarter off a figure a filing states
+        onto one none states (BUG-455).
         """
         oracle_rungs: Dict[str, Dict[Tuple[str, str], Any]] = {}  # net income's and EPS's, for the counts' scale
         # the years a 10-K closes, in any field (BUG-146): a 10-Q's span of a year is one only where a 10-K reports it
@@ -2993,6 +3778,8 @@ class XBRLParser:
             chosen: Dict[Tuple[str, str], Tuple[int, str, Any]] = {}
             picked: Dict[Tuple[str, str], Tuple[Dict[str, Any], str]] = {}  # each figure's fact and tag
             closed: Set[Tuple[str, str]] = set()  # the spans a 10-K reports: periods that are over
+            # every figure of each span the ladder could read, (rank, filed, value) in its order (BUG-430)
+            history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]] = defaultdict(list)
             for priority, tag in enumerate(field.tags):
                 for entry in us_gaap.get(tag, {}).get("units", {}).get(field.xbrl_unit, []):
                     if entry.get("form", "") not in _QUARTERLY_FORMS:
@@ -3014,6 +3801,7 @@ class XBRLParser:
                     key = (start, end)
                     if entry.get("form", "").startswith("10-K"):
                         closed.add(key)
+                    history[key].append((rank, filed, entry.get("val")))
                     cur = chosen.get(key)
                     if cur is not None and not (
                         rank < cur[0] or (rank == cur[0] and filed >= cur[1])
@@ -3062,6 +3850,12 @@ class XBRLParser:
             if shares:  # a count at or below zero (a filed zero) is no count, and no baseline
                 chosen = {key: rung for key, rung in chosen.items()
                           if not isinstance(rung[2], (int, float)) or rung[2] > 0}
+
+            # a second or third quarter's two rungs on one vintage, where a filing of it states the quarter and the
+            # rung read as then leaves its other quarter on one vintage too (BUG-448); the fourth quarter's are
+            # paired below (BUG-430)
+            if field.xbrl_unit not in _SPLIT_UNITS and field.key != "depreciation_amortization":
+                self._rungs_on_one_vintage(chosen, history, field.sign)
 
             # Group by fiscal-period start -> cumulative ladders.
             ladders: Dict[str, List[Tuple[str, Any]]] = defaultdict(list)
@@ -3159,6 +3953,21 @@ class XBRLParser:
                     elif isinstance(val, (int, float)) and inc_span is not None \
                             and _QUARTER_MIN_DAYS <= inc_span <= _QUARTER_MAX_DAYS:
                         prev = prev_val if isinstance(prev_val, (int, float)) else 0.0
+                        # the fourth quarter, the year less the nine months (the first three's rungs are read on
+                        # one vintage before, BUG-448). Not D&A: its rungs are read as the year's latest 10-K reads
+                        # the line (BUG-338), and its years on two bases are spread (BUG-275)
+                        paired = None if (prev_end == start or field.xbrl_unit in _SPLIT_UNITS
+                                          or field.key == "depreciation_amortization"
+                                          or (self._span(start, end) or 0) < _FULL_YEAR_MIN_DAYS) \
+                            else _on_one_vintage(history, chosen, (start, prev_end), (start, end))
+                        if paired is not None:  # the year and the nine months on one vintage (BUG-430)
+                            to, since = (paired[1], prev) if paired[0] == (start, end) else (val, paired[1])
+                            size = abs if field.sign == SIGN_ABS else (lambda x: x)
+                            # never where it would take a quarter below zero the latest figures keep at or above it:
+                            # the figure as then was the error a later filing corrected (HAS's FY2016 revenue $2.19B
+                            # beside nine months of $3.4B)
+                            if not size(to) - size(since) < 0 <= size(val) - size(prev):
+                                val, prev = to, since
                         if shares:
                             ytd_days, prev_days = self._span(start, end) or 0, self._span(start, prev_end) or 0
                             discrete = (val * ytd_days - prev * prev_days) / inc_span
@@ -3210,6 +4019,76 @@ class XBRLParser:
                     periods[end].setdefault("_source_tags", {})[field.key] = tag
                     if own_level is not None:
                         periods[end].setdefault("_split_levels", {})[field.key] = own_level
+
+    def _rungs_on_one_vintage(self, chosen: Dict[Tuple[str, str], Tuple[int, str, Any]],
+                              history: Dict[Tuple[str, str], List[Tuple[int, str, Any]]], sign: str) -> None:
+        """Reads a rung of a second or third quarter's step as of the other rung's last filing (``_on_one_vintage``),
+        in *chosen*, where a filing of that vintage states the quarter so and the rung's other neighbour, as kept, was
+        filed before the rung was restated (BUG-448). A rung is one figure in both its steps, so a year's quarters
+        still sum to a filing's view of it. GE's first quarter of 2009, $14.3B in its 10-K of 2011 (its goods alone),
+        beside the half year's $77.5B of its 10-Q of 2010, made a second
+        quarter of $63.3B: the first quarter as that 10-Q's year read it, $38.4B, gives the $39.1B the 10-Q states.
+        The quarter as then is the figure the re-read rung's filing or the other rung's tags for it, under their tag:
+        AEP's 10-Q of 2023-11-02 tags its nine months' net income as the half year's $916.5M, a third quarter of $0
+        no filing states. Not where the other neighbour was restated with the rung or first filed after: WY's half
+        year of 2015 as first filed, $2.86B, beside nine months restated with it for the cellulose fibers it sold
+        ($3.12B); OXY's nine months of 2019 as filed in 2019 beside its year as restated in 2021. Nor where the
+        rung's other quarter, at or above zero as last filed, would go below it; nor where that quarter, as last filed,
+        is a figure a filing states for it (under any of the field's tags) and the rung as then would make it one no
+        filing states: a neighbour filed before the rung was restated can be on the restated basis already. HWM's
+        nine months of 2021 interest expense, $201M in both years' 10-Qs, which state the third quarter as $63M both
+        times, beside a half year of $161M restated to $138M: the half year as then gave the $89M second quarter its
+        first 10-Q states, and a third quarter of $40M (BUG-455)."""
+        size: Callable[[float], float] = abs if sign == SIGN_ABS else (lambda x: x)
+        ladders: Dict[str, List[str]] = defaultdict(list)
+        for start, end in chosen:
+            ladders[start].append(end)
+        for start, ends in ladders.items():
+            keys = [(start, end) for end in sorted(ends)]
+
+            def step(rungs: Dict[Tuple[str, str], Tuple[int, str, Any]], to: int) -> Optional[float]:
+                top, bottom = rungs[keys[to]][2], rungs[keys[to - 1]][2] if to else 0.0
+                if not isinstance(top, (int, float)) or not isinstance(bottom, (int, float)):
+                    return None
+                return size(top) - size(bottom)
+            for i in range(1, len(keys)):
+                inc_span = self._span(keys[i - 1][1], keys[i][1])
+                if (self._span(start, keys[i][1]) or 0) >= _FULL_YEAR_MIN_DAYS or inc_span is None \
+                        or not _QUARTER_MIN_DAYS <= inc_span <= _QUARTER_MAX_DAYS:
+                    continue  # a fourth quarter's rungs are paired as it is differenced (BUG-430)
+                paired = _on_one_vintage(history, chosen, keys[i - 1], keys[i])
+                if paired is None:
+                    continue
+                rung, value, filed = paired
+                at = keys.index(rung)
+                other = chosen[keys[i - 1 if at == i else i]]
+                figure = (other[0], filed, value)
+                restated = _restated_on(history[rung], figure)
+                # the rung's other neighbour: the year's start (none), or a rung that must stand beside it as then
+                neighbour = at + 1 if at == i else at - 1
+                if restated is None or (0 <= neighbour < len(keys) and not _filed_before(
+                        history[keys[neighbour]], chosen[keys[neighbour]], restated)):
+                    continue
+                trial = dict(chosen)
+                trial[rung] = figure
+                quarter, stated = step(trial, i), (self._day_after(keys[i - 1][1]) or "", keys[i][1])
+                if quarter is None or not any(
+                        rank == figure[0] and day in (filed, other[1]) and isinstance(val, (int, float))
+                        and _agree(size(val), quarter) for rank, day, val in history.get(stated, [])):
+                    continue  # no filing of that vintage states the quarter so
+                # the rung's other quarter, which no filing need state: never below zero where it was at or above,
+                # nor off a figure a filing states for it as last filed onto one no filing states (BUG-455)
+                beside = at + 1 if at == i else at
+                now, was = (step(trial, beside), step(chosen, beside)) if beside < len(keys) else (0.0, 0.0)
+                if now is None or was is None or now < 0 <= was:
+                    continue
+                # (a first quarter as then is a figure its own filings state)
+                beside_stated = (self._day_after(keys[beside - 1][1]) or "", keys[beside][1]) \
+                    if 0 < beside < len(keys) else None
+                told = [size(val) for _, _, val in history.get(beside_stated, [])
+                        if isinstance(val, (int, float))] if beside_stated else []
+                if not any(_agree(val, was) for val in told) or any(_agree(val, now) for val in told):
+                    chosen[rung] = figure
 
     def _apply_quarter_calendar(
         self, periods: Dict[str, Dict[str, Any]], frames: Dict[str, set],
@@ -3410,6 +4289,8 @@ class XBRLParser:
         )
         self._restore_agreed_figures(us_gaap, data, key)
         self._read_together(us_gaap, data, key, aside)
+        _mark_summed_costs(us_gaap, data.values())
+        _mark_combined_debt(us_gaap, data.values())
         return data
 
     def _read_together(self, us_gaap: Dict[str, Any], data: Dict[Any, Dict[str, Any]], period_key_fn,

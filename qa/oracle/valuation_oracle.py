@@ -335,6 +335,38 @@ def with_filed_splits(db: sqlite3.Connection, ticker: str, splits: List[Tuple]) 
     return filed_splits(rows, splits)
 
 
+def with_filing_splits(db: sqlite3.Connection, ticker: str, events: List[Tuple]) -> List[Tuple[str, float]]:
+    """*events* (a split history, (day, ratio)) with each share split *ticker*'s 10-Qs and 10-Ks restated (the stored
+    ``filing_splits``: last filing on the old basis, first on the new, ratio) taken out of the Yahoo factor that holds
+    it (BUG-184: HON's 1:2 of 2026-06-29 inside Yahoo's 0.9535). The splits are the parser's reading, stored; the
+    window (after the old-basis filing, up to 92 days after the new-basis one), the guard (no simple ratio in it
+    already) and the nearest factor are the code's heuristic, taken as it is (probed on the real data first:
+    qa/evidence/bug184v-investigation.txt). A split with no such factor adds nothing."""
+    from datetime import date as _date
+    from datetime import timedelta as _days
+
+    def simple(x: float) -> bool:
+        return any(abs(v * d - round(v * d)) < 1e-9 * max(1.0, v * d) for v in (x, 1 / x) for d in (1, 2, 3, 4))
+
+    out = [(str(d)[:10], r) for d, r in events]
+    try:
+        filed = db.execute("SELECT old_basis_filed, new_basis_filed, ratio FROM filing_splits WHERE ticker = ? "
+                           "ORDER BY new_basis_filed, old_basis_filed", (ticker,)).fetchall()
+    except sqlite3.OperationalError:  # a database from before the filings' splits were kept
+        return sorted(out)
+    for d0, d1, split in filed:
+        if not split or split <= 0 or abs(split - 1) < 1e-9 or not simple(split):
+            continue
+        last = (_date.fromisoformat(str(d1)[:10]) + _days(days=92)).isoformat()
+        inside = [i for i, (d, x) in enumerate(out) if x and x > 0 and abs(x - 1) > 1e-9 and str(d0)[:10] < d <= last]
+        if not inside or any(simple(out[i][1]) for i in inside):
+            continue
+        i = min(inside, key=lambda j: abs(math.log(out[j][1] / split)))
+        day, factor = out.pop(i)
+        out += [(day, split), (day, factor / split)]
+    return sorted(out)
+
+
 class Inputs:
     """Raw-table lookups for one ticker."""
 
@@ -347,8 +379,8 @@ class Inputs:
         row = db.execute("select earnings_growth from analyst_snapshots where ticker=? order by collected_at desc "
                          "limit 1", (ticker,)).fetchone()
         self.analyst = row[0] if row else None
-        self.splits = with_filed_splits(db, ticker, db.execute(
-            "select date, ratio from split_events where ticker=? order by date", (ticker,)).fetchall())
+        self.splits = with_filing_splits(db, ticker, with_filed_splits(db, ticker, db.execute(
+            "select date, ratio from split_events where ticker=? order by date", (ticker,)).fetchall()))
         self.annual = db.execute("select fiscal_year, period_end, net_income, total_equity, shares_outstanding, "
                                  "weighted_avg_shares_diluted, eps_diluted from financials_annual where ticker=? "
                                  "order by fiscal_year", (ticker,)).fetchall()
@@ -458,7 +490,9 @@ class Inputs:
     def to_current_basis(self, shares: Optional[float], period_end: str,
                          filed: Optional[str] = None) -> Optional[float]:
         """Shares in today's split basis (declared splits after period_end, only if not yet restated).
-        *filed* is when the figure was last filed, if known."""
+        *filed* is when the figure was last filed, if known. A factor that isn't a simple ratio is a spin-off's or a
+        merger's price factor, which moves no share count and so no per-share figure (BUG-460: RTX's 1.589 of
+        2020-04-03, Carrier's and Otis's; its later 10-Ks repeat FY2019's $6.41)."""
         if not shares:
             return None
         factor, unrestated = 1.0, 1.0
@@ -468,8 +502,8 @@ class Inputs:
             # Share splits are at least 3-for-2 (or a reverse down to 2-for-3). Smaller ratios in Yahoo's split
             # history are spin-off price factors or stock dividends (HON 0.9535, SPGI 1.057; lead L12),
             # which don't change the share count.
-            if date > period_end and ratio and (ratio >= 1.5 or ratio <= 1 / 1.5):
-                if filed and simple_ratio(ratio):
+            if date > period_end and ratio and (ratio >= 1.5 or ratio <= 1 / 1.5) and simple_ratio(ratio):
+                if filed:
                     # A filing restates its figures for every share split made before it, so the figure's own
                     # filing says whether this split is in it. Today's count can't: a stock-paid merger or an IPO
                     # moves it too (BUG-059).
@@ -478,8 +512,8 @@ class Inputs:
                     continue
                 # A simple ratio dated after the latest filing is a share split no filing has restated yet
                 # (KLAC's 10:1): it applies whatever today's count says, since that count can lag a split
-                # (BUG-036). Spin-off and merger factors aren't simple (ABT 2.0842, DELL 1.806, RTX 1.589).
-                if self.last_filed and date[:10] > self.last_filed[:10] and simple_ratio(ratio):
+                # (BUG-036).
+                if self.last_filed and date[:10] > self.last_filed[:10]:
                     unrestated *= ratio
                 else:
                     factor *= ratio
@@ -631,7 +665,8 @@ def _day(s: str) -> datetime.date:
 def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
     """Q3 (decided 2026-11-02, option c): the part of each payment that is a one-off, by ex-date. A payment over 3x
     the median of the other payments in the year before it and over 3x that of the year after it (both must exist:
-    a payment with none after can be a raise, NVDA) is a one-off, unless in 2 of the 3 years before it a payment over
+    a payment with none after can be a raise, NVDA, so it is judged on the year before alone and only if it came under
+    2/3 of the median of the 8 intervals before after the payment before it, BUG-458: COST's $30) is a one-off, unless in 2 of the 3 years before it a payment over
     3x its lower side's median falls within 91 days of its anniversary (a recurring variable dividend: PGR, CME). If
     the payments either side of it are more than 1.5 median intervals apart it holds a regular payment too, and only
     its excess over the lower median is one-off. 3x is the decision's; the rest (the 365-day sides, 2 of 3 years,
@@ -644,6 +679,10 @@ def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
         lo, hi = days[i] - datetime.timedelta(days=365), days[i] + datetime.timedelta(days=365)
         before = [v for j, (_, v) in enumerate(events) if j != i and lo < days[j] <= days[i]]
         after = [v for j, (_, v) in enumerate(events) if j != i and days[i] < days[j] <= hi]
+        if before and not after:
+            spacing = [float((q - p).days) for p, q in zip(days[:i - 1], days[1:i])][-8:]
+            if spacing and (days[i] - days[i - 1]).days * 3 < 2 * median(spacing):
+                after = before
         if not before or not after or a <= 3 * max(median(before), median(after)):
             continue
         low = min(median(before), median(after))
@@ -656,6 +695,42 @@ def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
         slot = usual is not None and 0 < i < len(events) - 1 and (days[i + 1] - days[i - 1]).days > 1.5 * usual
         out[d[:10]] = out.get(d[:10], 0.0) + (a - low if slot else a)
     return out
+
+
+def season_shift(events: List[Tuple[str, float]], anchor: str) -> float:
+    """BUG-459: what a plain 365-day sum of *events* (one-offs out) misses or counts twice because an ex-date drifted
+    over its start. Each payment of the last two years is paired with the payment nearest its date less 365 days, if
+    that is within the slack: half the median interval, 91 days at most. An unpaired payment at or before the start,
+    within the slack, is still owed its successor (+); a paired one after it, within the slack, is in twice (-). Only
+    for a steady schedule: the payments between 0.5x and 3x the median, each interval within half the median interval
+    of it, the last no older than that interval and the slack. The slack and the bounds are the fix's own heuristics
+    (loop section 7)."""
+    end = _day(anchor)
+    recent = [(_day(d), a) for d, a in events if 0 <= (end - _day(d)).days < 730]
+    if not recent:
+        return 0.0
+    mid = median([a for _, a in recent])
+    steady = [(d, a) for d, a in recent if 0.5 * mid <= a <= 3 * mid]
+    gaps = [float((q[0] - p[0]).days) for p, q in zip(steady, steady[1:])]
+    if len(gaps) < 2:
+        return 0.0
+    usual = median(gaps)
+    slack = min(usual / 2, 91)
+    if max(gaps) > 1.5 * usual or min(gaps) < 0.5 * usual or (end - steady[-1][0]).days > usual + slack:
+        return 0.0
+    paired = set()
+    for d, _ in recent:
+        distance, earlier = min((abs((d - e).days - 365), e) for e, _ in recent)
+        if distance <= slack:
+            paired.add(earlier)
+    shift = 0.0
+    for d, a in steady:
+        age = (end - d).days
+        if 365 <= age <= 365 + slack and d not in paired:
+            shift += a
+        elif 365 - slack <= age < 365 and d in paired:
+            shift -= a
+    return shift
 
 
 def regular_beside(events: List[Tuple[str, float]], extra: Dict[str, float], start: str, end: str) -> int:
@@ -894,6 +969,7 @@ def level2(db: sqlite3.Connection, ticker: str, model: str, stored: Dict) -> Opt
         if incomplete:
             return {"na": "dividend history incomplete", "inputs": {"gap_years": incomplete}}
         ttm -= sum(v for d, v in extra.items() if ttm_start < d <= anchor[:10])
+        ttm += season_shift([(d, a - extra.get(d[:10], 0.0)) for d, a in events if a > extra.get(d[:10], 0.0)], anchor)
         if not ttm or ttm <= 0:
             return {"inputs": {"ttm_dps": ttm, "hist_cagr": hist, "cagr_years": span}}
         vals = [ddm_per_share(ttm, gi, ri) for gi, ri in scenarios(g, r, 0.10, False)]

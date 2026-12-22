@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from ..dividend_payments import distinct_payments
 from ..new_york import new_york_day_of
 from ..parsers.calculated_metrics import CalculatedMetrics
-from ..scores.fundamentals import no_debt
+from ..scores.fundamentals import debt_tagged, no_debt, unread_debt
 from .inputs import (
     DECLARED_SPLIT_TOLERANCE,
     MAX_SPLIT_RATIO,
@@ -108,8 +108,9 @@ class TTMPoint:
     ebitda: Optional[float] = None
     net_debt: Optional[float] = None
     ffo: Optional[float] = None
-    #: The quarter lacks the long-term debt its company's 10-Ks report (by the 10-K before it, Q22): no net debt,
-    #: so no enterprise value.
+    #: The quarter lacks the long-term debt its company's 10-Ks report (by the 10-K before it, Q22), or, for a company
+    #: whose 10-Ks never report any, tags no debt after a 10-K whose debt is unknown (BUG-375): no net debt, so no
+    #: enterprise value.
     debt_missing: bool = False
     #: A trailing year from a reverse merger's accounting acquirer's first year on whose count isn't the other
     #: company's (it moved more than PREDECESSOR_MOVE from the other company's last, or the other company has no
@@ -516,19 +517,28 @@ def load_history_inputs(conn: sqlite3.Connection, ticker: str) -> HistoryInputs:
             if r["period_end"]:
                 year_filed.append((str(r["period_end"])[:10], str(r["filed"])[:10]))
     spread = _spread_quarters(conn, ticker, sorted(year_filed))
-    annual = _rows(conn, "SELECT a.period_end, a.long_term_debt, a.short_term_debt, a.commercial_paper, "
-                   "a.interest_expense, m.total_debt FROM financials_annual a LEFT JOIN metrics_annual m "
+    annual = _rows(conn, "SELECT a.fiscal_year, a.period_end, a.long_term_debt, a.short_term_debt, "
+                   "a.commercial_paper, a.interest_expense, a.revenue, a.debt_issued, a.debt_repaid, m.total_debt "
+                   "FROM financials_annual a LEFT JOIN metrics_annual m "
                    "ON m.ticker = a.ticker AND m.fiscal_year = a.fiscal_year WHERE a.ticker = ? "
                    "AND a.period_end IS NOT NULL ORDER BY a.period_end", (ticker,))
     year_ends = [d for d in (_day(r["period_end"]) for r in annual) if d is not None]
     # A company whose 10-Ks report long-term debt but whose 10-Q lacks it (TMUS's $81B in 2026's Q1 and Q2)
     # would read a net debt short by all of it: unknown, then, rather than wrong. Unless the latest 10-K at or
     # before it (the first, for a quarter before any) reads as without debt, as the scores read a year (no debt
-    # tagged and no interest paid, outside banks and insurers; ``no_debt``): the company had none to tag then
-    # (AXON's FY2016-21, before its notes of December 2022; Q22, BUG-293). A 10-K with some debt tagged but no
-    # long-term debt may hold debt the mapping doesn't read (BUG-294), so its quarters stay unknown.
+    # tagged, no interest and no long-term debt issued that proves a debt, outside banks and insurers; ``no_debt``):
+    # the company had none to tag then (AXON's FY2016-21, before its notes of December 2022; Q22, BUG-293). A 10-K
+    # with some debt tagged but no long-term debt may hold debt the mapping doesn't read (BUG-294), so its quarters
+    # stay unknown. A company whose 10-Ks never report long-term debt follows the scores' read of the 10-K: a quarter
+    # with no debt tagged after one whose debt is unknown (``unread_debt``: interest or issuance proving a debt no
+    # tag holds) is unknown too (BUG-375: AES, PCAR, whose debt is tagged only with dimensions).
     files_long_term_debt = any((r["long_term_debt"] or 0) > 0 for r in annual)
-    debt_by_year_end = [(str(r["period_end"])[:10], not no_debt(r, x.sector_class)) for r in annual]
+    long_term_debt_by_year = {r["fiscal_year"]: r["long_term_debt"] for r in annual}
+    debt_by_year_end = [(str(r["period_end"])[:10],
+                         not no_debt(r, x.sector_class, long_term_debt_by_year.get((r["fiscal_year"] or 0) - 1)))
+                        for r in annual]
+    # (Such a company has no long-term debt the year before any 10-K to prove its interest.)
+    unread_by_year_end = [(str(r["period_end"])[:10], unread_debt(r, x.sector_class) is not None) for r in annual]
     by_end = {str(q["period_end"])[:10]: q for q in quarters}
     calc = CalculatedMetrics()
     point_years: List[Optional[int]] = []
@@ -552,8 +562,10 @@ def load_history_inputs(conn: sqlite3.Connection, ticker: str) -> HistoryInputs:
         fiscal_year = row.get("fiscal_year") or quarter.get("fiscal_year")
         metrics = calc.calculate_all(row, sector=x.sector_class)
         equity = row.get("total_equity")
-        debt_missing = (files_long_term_debt and row.get("long_term_debt") is None
-                        and _debt_before(debt_by_year_end, end))
+        if files_long_term_debt:
+            debt_missing = row.get("long_term_debt") is None and _debt_before(debt_by_year_end, end)
+        else:
+            debt_missing = not debt_tagged(row) and _debt_before(unread_by_year_end, end)
         x.points.append(TTMPoint(
             period_end=end,
             known_on=known_on(end, fiscal_quarter,

@@ -411,3 +411,19 @@ def test_a_noncurrent_figure_the_line_makes_up_to_the_total_but_for_rounding_sti
                                               "LongTermDebt": 91.315e9}))
     quarter = XBRLParser().extract_quarterly_financials(facts)["2025-08-31"]
     assert quarter.get("short_term_debt") is None
+
+
+def test_a_combined_short_term_debt_gives_a_10qs_line_the_same_as_a_tagged_one():
+    # BUG-268: the annual record names a combined figure "derived:debt_combined", which the quarters' line search reads
+    # as DebtCurrent's own (the 10-K's borrowings and maturities, $1.000B and $6.271B, are ORCL's $7.271B).
+    facts = _filings(
+        ("10-K", "2025-06-18", "2025-05-31", {**_BS, "ShortTermBorrowings": 1.0e9, "LongTermDebtCurrent": 6.271e9,
+                                              "NotesPayableCurrent": 7.271e9, "LongTermNotesPayable": 85.297e9}),
+        ("10-Q", "2025-09-10", "2025-05-31", {**_BS, "NotesPayableCurrent": 7.271e9}),
+        ("10-Q", "2025-09-10", "2025-08-31", {**_BS, "NotesPayableCurrent": 9.079e9,
+                                              "LongTermNotesPayable": 82.236e9}))
+    parser = XBRLParser()
+    year = parser.extract_annual_financials(facts)["2025"]
+    assert _read(year, "short_term_debt") == (pytest.approx(7.271e9), "derived:debt_combined")
+    assert _read(parser.extract_quarterly_financials(facts)["2025-08-31"], "short_term_debt") == (
+        9.079e9, "NotesPayableCurrent")

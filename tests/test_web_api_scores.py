@@ -80,7 +80,7 @@ def test_the_endpoint_gives_the_scores_the_ranks_the_growth_and_the_signs(client
     assert body["predictability"] == {"stars": 4.5, "r2": {"revenue": 0.93, "ebitda": 0.88}, "na_reason": None,
                                       "note": None}
     assert body["magic_formula"] == {"rank": 4, "earnings_yield": 0.05, "return_on_capital": 0.4,
-                                     "na_reason": None}
+                                     "na_reason": None, "note": None}
     assert (body["ncav_per_share"], body["momentum"]) == (-12.0, 0.12)
     growth = {g["key"]: g for g in body["growth"]}
     assert list(growth) == ["rev_ps", "eps", "ebitda_ps", "fcf_ps", "book_ps"]

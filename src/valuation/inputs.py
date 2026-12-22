@@ -580,11 +580,40 @@ def _with_restated_splits(declared: Sequence[Tuple[str, float]],
     return sorted(events, key=lambda e: e[0])
 
 
+def _with_filing_splits(events: Sequence[Tuple[str, float]],
+                        filed: Sequence[Tuple[str, str, float]]) -> List[Tuple[str, float]]:
+    """*events* (a split history, as (date, ratio)) with each share split in *filed* (``filing_splits``: the splits
+    the filer's 10-Qs and 10-Ks restated, as (last filing on the old basis, first on the new, ratio)) taken out of the
+    Yahoo factor that holds it. HON's 1:2 of 2026-06-29 is inside Yahoo's 0.9535 (the split times a spin-off's
+    1.907), and its 10-Qs restated 2025's counts by half months before a 10-K could (BUG-184). Where the window
+    (after the old-basis filing, up to RESTATED_SPLIT_SLACK_DAYS after the new-basis one, as
+    ``_with_restated_splits`` reads it) holds no share split already (Yahoo's own, or one the 10-K vintages put in),
+    the factor in it that isn't a share split nearest the split's ratio becomes the two. A split with no such factor
+    adds nothing: the filings alone don't date it, and a reverse merger's restated counts read as one (KDP's 2018:
+    1:29 and 13:3). Sorted by date."""
+    history = [(str(when)[:10], ratio) for when, ratio in events]
+    for since, day, ratio in filed:
+        if not is_share_split(ratio):
+            continue
+        until = (date.fromisoformat(str(day)[:10]) + timedelta(days=RESTATED_SPLIT_SLACK_DAYS)).isoformat()
+        inside = [k for k, (when, factor) in enumerate(history)
+                  if factor and factor > 0 and abs(factor - 1.0) > 1e-9 and str(since)[:10] < when <= until]
+        if not inside or any(is_share_split(history[k][1]) for k in inside):
+            continue
+        k = min(inside, key=lambda h: abs(math.log(history[h][1] / ratio)))
+        when, factor = history[k]
+        history[k:k + 1] = [(when, ratio), (when, factor / ratio)]  # a factor that isn't a share split is no split's
+    return sorted(history, key=lambda e: e[0])
+
+
 def split_history(conn: sqlite3.Connection, ticker: str) -> List[Tuple[str, float]]:
     """*ticker*'s split history as (date, ratio), oldest first: Yahoo's (``split_events``), with the share splits
-    its filings record and Yahoo's history lacks put in (``_restated_splits``, ``_with_restated_splits``; BUG-262).
-    The fiscal years (``load_inputs``) and the quarters (``history_inputs.load_history_inputs``) read the same one,
-    their seams, prices and payments alike. A database from before the vintages were kept has Yahoo's alone."""
+    its filings record and Yahoo's history lacks put in (``_restated_splits``, ``_with_restated_splits``; BUG-262),
+    and the splits its 10-Qs restated taken out of Yahoo's combined factors (``filing_splits``,
+    ``_with_filing_splits``; BUG-184). The fiscal years (``load_inputs``), the quarters
+    (``history_inputs.load_history_inputs``) and the gurus' 13F changes (``ownership.portfolio.load_splits``) read
+    the same one, their seams, prices and payments alike. A database from before the vintages were kept has Yahoo's
+    alone; one from before ``filing_splits``, no 10-Q splits."""
     declared = [(str(r[0])[:10], r[1]) for r in conn.execute(
         "SELECT date, ratio FROM split_events WHERE ticker = ? ORDER BY date", (ticker,)).fetchall()]
     try:
@@ -593,7 +622,14 @@ def split_history(conn: sqlite3.Connection, ticker: str) -> List[Tuple[str, floa
             "FROM financials_annual_vintages WHERE ticker = ?", (ticker,)).fetchall()]
     except sqlite3.OperationalError:  # a database from before the vintages were kept
         return declared
-    return _with_restated_splits(declared, _restated_splits(vintages, declared))
+    events = _with_restated_splits(declared, _restated_splits(vintages, declared))
+    try:
+        filed = [(str(r[0])[:10], str(r[1])[:10], float(r[2])) for r in conn.execute(
+            "SELECT old_basis_filed, new_basis_filed, ratio FROM filing_splits WHERE ticker = ? "
+            "ORDER BY new_basis_filed, old_basis_filed", (ticker,)).fetchall()]
+    except sqlite3.OperationalError:  # a database from before the filings' splits were kept
+        return events
+    return _with_filing_splits(events, filed)
 
 
 def _moved(ratio: float) -> bool:

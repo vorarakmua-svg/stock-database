@@ -38,15 +38,18 @@ def test_nopat_uses_effective_tax_rate(calc, sample_financials):
     assert m["nopat"] == pytest.approx(150.0)
 
 
-def test_ebitda_fallback_from_net_income(calc):
-    """No Operating Income -> EBITDA = NI + D&A + interest + taxes."""
+def test_ebitda_fallback_from_pretax_income(calc):
+    """No Operating Income -> EBITDA = pretax income + interest + D&A, EBIT's basis (BUG-433)."""
     financials = {
         "net_income": 100.0,
+        "pretax_income": 130.0,
         "depreciation_amortization": 40.0,
         "interest_expense": 20.0,
         "income_tax_expense": 30.0,
     }
     assert calc._calculate_ebitda(financials) == pytest.approx(190.0)
+    # Neither operating nor pretax income: no EBIT, and EBITDA keeps the net-income fallback (100 + 20 + 30 + 40).
+    assert calc._calculate_ebitda({k: v for k, v in financials.items() if k != "pretax_income"}) == pytest.approx(190.0)
 
 
 def test_ebitda_yahoo_fallback(calc):

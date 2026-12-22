@@ -212,7 +212,8 @@ def test_a_bank_or_an_insurer_without_debt_tags_keeps_its_debt_unknown():
 
 def test_each_year_reads_its_own_debt(tmp_path):
     conn = _db(tmp_path)  # AAA tags no debt and no interest
-    conn.execute("UPDATE financials_annual SET interest_expense = 5e6 WHERE fiscal_year = 2024")
+    # Interest above 0.2% of the year's revenue (BUG-431's R1): a debt the mapping doesn't read.
+    conn.execute("UPDATE financials_annual SET interest_expense = 50e6 WHERE fiscal_year = 2024")
     conn.commit()
     by_year = {r.fiscal_year: r for r in load_fundamentals(conn, "AAA").rows}
     assert by_year[2025].figures["total_debt"] == 0.0 and not by_year[2025].debt_unknown
