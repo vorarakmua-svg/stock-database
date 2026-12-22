@@ -4,7 +4,7 @@ Severity: **P0** wrong numbers shown as fact, data loss/corruption, crash on a m
 **P1** feature broken or misleading for some tickers/sectors, wrong data matching · **P2** degraded UX, missing
 validation, inconsistent formatting, misleading docs, slowness · **P3** cosmetic or wording.
 
-**Open:** P0 0 · P1 0 · P2 0 · P3 3 · NEEDS-USER 0 · Decided: 11 · Verified: 451
+**Open:** P0 0 · P1 0 · P2 0 · P3 3 · NEEDS-USER 0 · Decided: 11 · Verified: 453
 
 Valuation severity calibration (iteration 4): P0 = systematic error beyond tolerance across many tickers; P1 = large errors for some tickers; P2 = small systematic or scenario-only errors.
 
@@ -3096,6 +3096,21 @@ Found: code review 50 (N3; BUG-452's rule uncovers BUG-141's existing limit) | F
 Repro: constructed: a filing tags a long-term debt line 0 beside a LongTermDebt total that includes current maturities and a positive noncurrent line; BUG-452 sets the zero aside and the total is read beside short-term debt. No real BUG-452 move shows it; not censused.
 Expected: census the shape; the total set aside or the maturities not added twice.   Actual: unknown at real filers.
 Fix (iteration 315, `qa/evidence/rev50fix-investigation.txt`, `qa/evidence/rev50f-verify-mine.txt`): census of 504 filers (annual, quarterly, vintage): no real case of the shape (90 records reading a LongTermDebt total on a date with a zero: the zero itself, VTR FY2009 with no current debt beside, BIIB FY2014/2017 with no unread noncurrent line). A guarding test, README and docstring notes; no code change (adding ConvertibleDebtNoncurrent to _DEBT_LINES moves two other debt rules; keeping the zero trades a +100M double count for a -500M zero).
+### BUG-458 [P2][VAL] DDM counts a special dividend as regular while it is the latest payment (COST's $30)
+Status: VERIFIED (iteration 316; fixed at the user's request, 2026-12-22)
+Found: the live re-collection of 2026-12-22 | Fixed: 2026-12-22 | Regression tests: tests/test_valuation_ddm_specials.py (`test_the_latest_payment_*`, `test_a_latest_payment_ahead_of_schedule_that_recurs_stays`)
+Repro: COST paid $30 on 2026-11-24, 25 days after its quarterly $1.47: ttm_dps 35.71, DDM 126.12 -> 808.42, median 303.50 -> 426.79.
+Expected: the special out of the trailing year (Q3).   Actual: in, until the next regular payment.
+Root cause: `one_off_dividends` never judged a payment with none after it, as it can be a raise (NVDA's 25x), and size can't tell the two (COST's is 20x).
+Fix: such a payment is a one-off when it came sooner than 2/3 of the usual interval after the payment before it, and doesn't recur. Over the stored payments: 61 of 117 one-offs came so soon, 5 of 91 raises. Residual: a special on its schedule, or served in one amount with the quarter's payment, still counts until the next payment.
+
+### BUG-459 [P2][VAL] DDM's 365 days hold 3 or 5 of a quarterly payer's payments when an ex-date drifts
+Status: VERIFIED (iteration 316; fixed at the user's request, 2026-12-22)
+Found: the live re-collection of 2026-12-22 | Fixed: 2026-12-22 | Regression tests: tests/test_valuation_ddm_specials.py (BUG-459's section), tests/test_valuation_oracle_seam.py::test_the_oracles_trailing_year_holds_a_year_of_the_schedule
+Repro: as of 2026-12-22 PKG's year held 3 payments (4.25 for 5.50), LUV's 5 (0.90 for 0.72); also APH, SKYD, VST, FDX, CINF, SCCO (3) and FERG (5).
+Expected: a year of the schedule.   Actual: the DDM a quarter low or high for days or weeks.
+Fix: `trailing_dividend_slip`: the payment just before the window counts while its successor is due, the one just inside it leaves once its successor is paid, for a steady schedule only (UDR's change to monthly payments isn't touched). Weekly over two years for every payer: jumps over 15% in the trailing dividend 1,311 -> 177. The oracle's own version agrees on 41,195 company-days. Residual: a large annual variable dividend (PGR's each January) that comes later than the year before still leaves the year for those days.
+
 ### Q23 [DATA] NEEDS-USER: read a debt total that includes current debt as the total less the current part (KVUE, TRV)?
 Status: VERIFIED (iteration 236; applied at the user's decision, 2026-11-26)
 Found: the debt1 worker (iteration 234; BUG-291, BUG-133's TRV) | Fixed: | Regression test:

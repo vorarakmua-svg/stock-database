@@ -378,3 +378,19 @@ def test_the_oracles_ddm_ends_the_schedule_on_its_anchor():
                     if f"{y}-{m}" <= "2025-06"])
     o = oracle.level2(db, "AAA", "ddm", {"ttm_anchor": "2026-08-04"})
     assert o["na"] == "dividend history incomplete" and o["inputs"]["gap_years"] == [2025]
+
+
+@pytest.mark.parametrize("last, shift", [
+    ([], 1.25),  # PKG: December's payment is due, the one of a year ago 372 days old
+    ([("2026-12-15", 1.5)], 0.0),
+    ([("2026-12-15", 0.01)], 0.0),  # a cut is still that season's payment
+])
+def test_the_oracles_trailing_year_holds_a_year_of_the_schedule(last, shift):
+    events = [(f"{year}-{month}-15", 1.25) for year in (2024, 2025, 2026) for month in ("03", "06", "09", "12")][:-1]
+    assert oracle.season_shift(events + last, "2026-12-22") == pytest.approx(shift)
+
+
+def test_the_oracle_takes_out_a_latest_payment_ahead_of_its_schedule():
+    events = [(f"{year}-{month}-15", 0.25) for year in (2023, 2024, 2025) for month in ("03", "06", "09", "12")]
+    assert oracle.one_offs(events + [("2025-12-28", 5.0)]) == {"2025-12-28": 5.0}
+    assert oracle.one_offs(events[:-1] + [("2025-12-15", 5.0)]) == {}

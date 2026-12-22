@@ -663,7 +663,8 @@ def _day(s: str) -> datetime.date:
 def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
     """Q3 (decided 2026-11-02, option c): the part of each payment that is a one-off, by ex-date. A payment over 3x
     the median of the other payments in the year before it and over 3x that of the year after it (both must exist:
-    a payment with none after can be a raise, NVDA) is a one-off, unless in 2 of the 3 years before it a payment over
+    a payment with none after can be a raise, NVDA, so it is judged on the year before alone and only if it came under
+    2/3 of the median of the 8 intervals before after the payment before it, BUG-458: COST's $30) is a one-off, unless in 2 of the 3 years before it a payment over
     3x its lower side's median falls within 91 days of its anniversary (a recurring variable dividend: PGR, CME). If
     the payments either side of it are more than 1.5 median intervals apart it holds a regular payment too, and only
     its excess over the lower median is one-off. 3x is the decision's; the rest (the 365-day sides, 2 of 3 years,
@@ -676,6 +677,10 @@ def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
         lo, hi = days[i] - datetime.timedelta(days=365), days[i] + datetime.timedelta(days=365)
         before = [v for j, (_, v) in enumerate(events) if j != i and lo < days[j] <= days[i]]
         after = [v for j, (_, v) in enumerate(events) if j != i and days[i] < days[j] <= hi]
+        if before and not after:
+            spacing = [float((q - p).days) for p, q in zip(days[:i - 1], days[1:i])][-8:]
+            if spacing and (days[i] - days[i - 1]).days * 3 < 2 * median(spacing):
+                after = before
         if not before or not after or a <= 3 * max(median(before), median(after)):
             continue
         low = min(median(before), median(after))
@@ -688,6 +693,42 @@ def one_offs(events: List[Tuple[str, float]]) -> Dict[str, float]:
         slot = usual is not None and 0 < i < len(events) - 1 and (days[i + 1] - days[i - 1]).days > 1.5 * usual
         out[d[:10]] = out.get(d[:10], 0.0) + (a - low if slot else a)
     return out
+
+
+def season_shift(events: List[Tuple[str, float]], anchor: str) -> float:
+    """BUG-459: what a plain 365-day sum of *events* (one-offs out) misses or counts twice because an ex-date drifted
+    over its start. Each payment of the last two years is paired with the payment nearest its date less 365 days, if
+    that is within the slack: half the median interval, 91 days at most. An unpaired payment at or before the start,
+    within the slack, is still owed its successor (+); a paired one after it, within the slack, is in twice (-). Only
+    for a steady schedule: the payments between 0.5x and 3x the median, each interval within half the median interval
+    of it, the last no older than that interval and the slack. The slack and the bounds are the fix's own heuristics
+    (loop section 7)."""
+    end = _day(anchor)
+    recent = [(_day(d), a) for d, a in events if 0 <= (end - _day(d)).days < 730]
+    if not recent:
+        return 0.0
+    mid = median([a for _, a in recent])
+    steady = [(d, a) for d, a in recent if 0.5 * mid <= a <= 3 * mid]
+    gaps = [float((q[0] - p[0]).days) for p, q in zip(steady, steady[1:])]
+    if len(gaps) < 2:
+        return 0.0
+    usual = median(gaps)
+    slack = min(usual / 2, 91)
+    if max(gaps) > 1.5 * usual or min(gaps) < 0.5 * usual or (end - steady[-1][0]).days > usual + slack:
+        return 0.0
+    paired = set()
+    for d, _ in recent:
+        distance, earlier = min((abs((d - e).days - 365), e) for e, _ in recent)
+        if distance <= slack:
+            paired.add(earlier)
+    shift = 0.0
+    for d, a in steady:
+        age = (end - d).days
+        if 365 <= age <= 365 + slack and d not in paired:
+            shift += a
+        elif 365 - slack <= age < 365 and d in paired:
+            shift -= a
+    return shift
 
 
 def regular_beside(events: List[Tuple[str, float]], extra: Dict[str, float], start: str, end: str) -> int:
@@ -926,6 +967,7 @@ def level2(db: sqlite3.Connection, ticker: str, model: str, stored: Dict) -> Opt
         if incomplete:
             return {"na": "dividend history incomplete", "inputs": {"gap_years": incomplete}}
         ttm -= sum(v for d, v in extra.items() if ttm_start < d <= anchor[:10])
+        ttm += season_shift([(d, a - extra.get(d[:10], 0.0)) for d, a in events if a > extra.get(d[:10], 0.0)], anchor)
         if not ttm or ttm <= 0:
             return {"inputs": {"ttm_dps": ttm, "hist_cagr": hist, "cagr_years": span}}
         vals = [ddm_per_share(ttm, gi, ri) for gi, ri in scenarios(g, r, 0.10, False)]

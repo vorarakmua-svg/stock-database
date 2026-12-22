@@ -88,8 +88,17 @@ def _slipped(sec: float, own: Sequence[float], sides: Sequence[Sequence[float]])
 #: Q3 (decided): a payment more than this many times the regular payments on each side of it (the median of the
 #: other payments ex-dated in the year before it, and in the year after it) is outside the regular schedule: a
 #: special (COST's $15 of 2023 beside $1.02 a quarter, PSA's $13.15), unless it recurs (ONE_OFF_RECURS_IN). A
-#: payment with no payment after it is never one: it can be a raise (NVDA's $0.25 after $0.01 a quarter).
+#: payment with no payment after it can be a raise (NVDA's $0.25 after $0.01 a quarter), which no size tells from a
+#: special, so it is one only ahead of its schedule (ONE_OFF_EARLY_SHARE).
 ONE_OFF_MULTIPLE = 3.0
+
+#: BUG-458: a payment over ONE_OFF_MULTIPLE times the level before it, with none after it yet, is a one-off when it
+#: comes sooner after the payment before it than this share of the usual interval (the median of the
+#: ONE_OFF_USUAL_INTERVALS before that: two years of quarters): COST's $30 of 2026-11-24, 25 days after its quarterly
+#: $1.47. A raise comes when a payment is due. Over the payments of the 502 companies stored on 2026-12-22, 61 of the
+#: 117 that turned out one-offs came so soon, and 5 of the 91 raises; one on its schedule waits for the next payment.
+ONE_OFF_EARLY_SHARE = 2 / 3
+ONE_OFF_USUAL_INTERVALS = 8
 
 #: A large payment recurs, and so stays (PGR's annual variable dividend each January, CME's each December, PCAR's
 #: extra), when a payment over ONE_OFF_MULTIPLE times its regular level falls within ONE_OFF_SEASON_DAYS of its
@@ -107,6 +116,13 @@ ONE_OFF_SEASON_DAYS = 91
 ONE_OFF_SLOT_INTERVALS = 1.5
 
 
+def _ahead_of_schedule(intervals: Sequence[int]) -> bool:
+    """Whether the last of *intervals* (days between payments, oldest first) is under ONE_OFF_EARLY_SHARE of the usual
+    one before it."""
+    earlier = intervals[:-1][-ONE_OFF_USUAL_INTERVALS:]
+    return bool(earlier) and intervals[-1] < ONE_OFF_EARLY_SHARE * statistics.median(earlier)
+
+
 def one_off_dividends(dividends: Sequence[Tuple[str, float]]) -> List[Tuple[str, float]]:
     """The one-off part of each payment in *dividends* (``(ex_date, amount)``, oldest first) that is outside the
     regular schedule (Q3: ONE_OFF_MULTIPLE, ONE_OFF_RECURS_IN, ONE_OFF_SLOT_INTERVALS), as ``(ex_date, amount)``.
@@ -114,7 +130,8 @@ def one_off_dividends(dividends: Sequence[Tuple[str, float]]) -> List[Tuple[str,
     The regular level on each side is the median of the other payments in the 365 days before the payment, and
     in the 365 days after it; the payment is a one-off when it exceeds ONE_OFF_MULTIPLE times the higher of the
     two (a raise has its new level after it) and doesn't recur. Its regular part, where it took a regular
-    payment's place, is the lower of the two levels.
+    payment's place, is the lower of the two levels. A payment with none after it is judged on the level before
+    it, and only when it came ahead of its schedule (ONE_OFF_EARLY_SHARE, BUG-458).
     """
     days = [date.fromisoformat(day[:10]) for day, _ in dividends]
     amounts = [amount for _, amount in dividends]
@@ -124,9 +141,9 @@ def one_off_dividends(dividends: Sequence[Tuple[str, float]]) -> List[Tuple[str,
     for i, (day, amount) in enumerate(zip(days, amounts)):
         before = [amounts[j] for j in range(len(days)) if j != i and day - timedelta(days=365) < days[j] <= day]
         after = [amounts[j] for j in range(len(days)) if j != i and day < days[j] <= day + timedelta(days=365)]
-        if not before or not after:
+        if not before or not (after or _ahead_of_schedule(intervals[:i])):
             continue
-        levels = (statistics.median(before), statistics.median(after))
+        levels = (statistics.median(before), statistics.median(after or before))
         if amount <= ONE_OFF_MULTIPLE * max(levels):
             continue
         regular = min(levels)
@@ -141,6 +158,60 @@ def one_off_dividends(dividends: Sequence[Tuple[str, float]]) -> List[Tuple[str,
                 and (days[i + 1] - days[i - 1]).days > ONE_OFF_SLOT_INTERVALS * usual)
         one_offs.append((dividends[i][0][:10], amount - regular if slot else amount))
     return one_offs
+
+
+#: BUG-459: an ex-date drifts by days from one year to the next, so 365 days can hold three or five of a quarterly
+#: payer's payments (PKG 3 as of 2026-12-22, its December payment not in yet; LUV 5, 2025-12-26 and 2026-12-17). A
+#: payment and the one a year later are the same one of the schedule when they are within TTM_DRIFT_SHARE of the usual
+#: interval of a year apart, a quarter at most (ONE_OFF_SEASON_DAYS), and no other payment is nearer that date (WMT's
+#: 2025-03-21 follows 2024-03-14, not 2024-05-09); the trailing year holds one of the two. The later one counts at
+#: any size: a cut or a raise is still that season's payment.
+#: The schedule is read from the regular payments (over REGULAR_PAYMENT_SHARE of the median and up to
+#: ONE_OFF_MULTIPLE times it) of the TTM_SCHEDULE_DAYS before the anchor, and only a steady one is: every interval
+#: within TTM_DRIFT_SHARE of the usual one (UDR's went from quarterly to monthly), the last payment no later than that.
+TTM_DRIFT_SHARE = 0.5
+TTM_SCHEDULE_DAYS = 730
+
+
+def trailing_dividend_slip(dividends: Sequence[Tuple[str, float]], anchor: date
+                           ) -> Tuple[Optional[Tuple[str, float]], Optional[Tuple[str, float]]]:
+    """The payment just before the 365 days up to *anchor* that is still the schedule's latest of its season (its
+    successor is due), and the one just inside them whose successor is already paid (BUG-459, TTM_DRIFT_SHARE), each
+    None where there is none. *dividends* are ``(ex_date, amount)``, oldest first, without one-offs (Q3)."""
+    paid = [(date.fromisoformat(day[:10]), amount) for day, amount in dividends]
+    paid = [(day, amount) for day, amount in paid if anchor - timedelta(days=TTM_SCHEDULE_DAYS) < day <= anchor]
+    if not paid:
+        return None, None
+    level = statistics.median(amount for _, amount in paid)
+    regular = [(day, amount) for day, amount in paid
+               if REGULAR_PAYMENT_SHARE * level <= amount <= ONE_OFF_MULTIPLE * level]
+    intervals = [(later - earlier).days for (earlier, _), (later, _) in zip(regular, regular[1:])]
+    if len(intervals) < 2:
+        return None, None
+    usual = statistics.median(intervals)
+    room = TTM_DRIFT_SHARE * usual
+    if any(abs(interval - usual) > room for interval in intervals):
+        return None, None
+    drift = min(room, ONE_OFF_SEASON_DAYS)
+    if (anchor - regular[-1][0]).days > usual + drift:
+        return None, None
+    year = timedelta(days=365)
+
+    def nearest(target: date) -> date:
+        return min((day for day, _ in paid), key=lambda day: abs((day - target).days))
+
+    due: Optional[Tuple[str, float]] = None
+    repeated: Optional[Tuple[str, float]] = None
+    for day, amount in regular:
+        from_start = (day - (anchor - year)).days
+        if abs(from_start) > drift:
+            continue
+        followed = any(abs((later - year - day).days) <= drift and day == nearest(later - year) for later, _ in paid)
+        if from_start <= 0 and not followed:
+            due = (day.isoformat(), amount)
+        elif from_start > 0 and followed:
+            repeated = (day.isoformat(), amount)
+    return due, repeated
 
 
 @dataclass
@@ -464,6 +535,11 @@ def value_ddm(inputs: ValuationInputs) -> ValuationResult:
     # variable dividend (PGR's) stays.
     in_ttm = [(day, amount) for day, amount in one_offs if cutoff < day <= anchor.isoformat()]
     ttm = sum(a for d, a in inputs.dividends if cutoff < d[:10] <= anchor.isoformat()) - sum(a for _, a in in_ttm)
+    taken = dict(one_offs)
+    due, repeated = trailing_dividend_slip(
+        [(day, amount - taken.get(day[:10], 0.0)) for day, amount in inputs.dividends
+         if amount > taken.get(day[:10], 0.0)], anchor)
+    ttm += (due[1] if due else 0.0) - (repeated[1] if repeated else 0.0)
     if ttm <= 0:
         return _na("ddm", "no dividends in trailing 12 months")
     amounts = [entry.amount for entry in years]
@@ -487,6 +563,10 @@ def value_ddm(inputs: ValuationInputs) -> ValuationResult:
     })
     if in_ttm:
         assumptions["ttm_one_offs"] = [[day, amount] for day, amount in in_ttm]
+    if due:
+        assumptions["ttm_due"] = [list(due)]
+    if repeated:
+        assumptions["ttm_repeated"] = [list(repeated)]
     removed = [[entry.year, entry.amount - amount] for entry, amount in zip(years, amounts)
                if entry.amount is not None and amount is not None and amount != entry.amount]
     if removed:

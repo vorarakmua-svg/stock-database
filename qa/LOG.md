@@ -4577,3 +4577,15 @@ Result: BUG-455, 456, 457 VERIFIED.
 Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest 5466 passed, 2 skipped
 Commit: (this commit) fix(parser): a quarter its filings state keeps that figure; review 50's mutants held (BUG-455..457)
 Since review 50: 2 units.
+
+## Iteration 316: 2026-12-22: fix (BUG-458, BUG-459, DDM's trailing dividend)
+Picked: found checking the live re-collection of 2026-12-22 (502 of 502, 0 errors); the user asked for both fixes.
+Did: a latest payment over 3x the level before it is a one-off when it came sooner than 2/3 of the usual interval (COST's $30); the trailing year holds a year of a steady schedule when an ex-date drifts across its start (PKG 3 payments, LUV 5).
+- RED: 6 tests failed on HEAD's src, then 3 more from real cases (a successor at another size; the nearest date a year before); GREEN.
+- Moves over the 502 (DB copy): DDM at 10 companies; medians COST 426.79 -> 303.50, PKG 99.53 -> 122.51, LUV 15.27 -> 13.81, SKYD 1.38 -> 1.84; 0 other models, scores, indicators, ranges or warnings.
+- Weekly over two years: trailing-dividend jumps over 15% 1,311 -> 177. Oracle's own version: 0 disagreements in 41,195 company-days; level 1 0 beyond, level 2 only RTX Lynch (hist_cagr 2.85% against -2.31%; there before this fix, not investigated).
+- Mutants: not run.
+Result: BUG-458, BUG-459 VERIFIED.
+Gates: ruff All checks passed; mypy Success: no issues found in 85 source files; pytest passed (4 shards, all exit 0)
+Commit: (this commit) fix(valuation): DDM leaves out an early special and holds a full year of payments (BUG-458, BUG-459)
+Since review 50: 3 units.
