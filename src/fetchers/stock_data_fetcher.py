@@ -46,6 +46,8 @@ NO_QUARTERLY_FINANCIALS = "SEC EDGAR: no quarterly financials"
 #: How it begins for a report the SEC's submissions list, which its companyfacts lack (BUG-251, BUG-280): the record
 #: stops before it (or lacks it, when they carry a later one), or the run read it from the filing's own XBRL (Q17).
 REPORT_WITHOUT_FACTS = "SEC EDGAR: the companyfacts lack"
+#: The sources that give a company's own data; FRED's market-wide rate doesn't count.
+_COMPANY_SOURCES = frozenset({"yahoo_finance", "sec_edgar"})
 #: The tickers a collection's worker has submitted at most: one fetching and one waiting its turn, so the workers go
 #: on while the calling thread exports a batch, and the finished companies it hasn't taken yet stay few.
 IN_FLIGHT_PER_WORKER = 2
@@ -82,6 +84,8 @@ class _Tally:
         self.requested = requested
         self.batch_size = batch_size
         self.fetched = self.successful = self.with_warnings = self.with_errors = 0
+        #: The tickers Yahoo Finance or SEC EDGAR gave data for, errors or not: none means the run got nothing.
+        self.with_data = 0
         self.batches = self.exported = self.stored = 0
         self.not_stored: Dict[str, str] = {}
         self.sqlite_errors: List[str] = []
@@ -95,6 +99,7 @@ class _Tally:
         self.successful += 0 if stock.errors else 1
         self.with_warnings += 1 if stock.warnings else 0
         self.with_errors += 1 if stock.errors else 0
+        self.with_data += 1 if _COMPANY_SOURCES.intersection(stock.data_sources) else 0
 
     def exported_batch(self, count: int, paths: Dict[str, List[Path]], stored: Optional[StoreResult]) -> None:
         self.batches += 1
@@ -116,6 +121,7 @@ class _Tally:
             "successful": self.successful,
             "with_warnings": self.with_warnings,
             "with_errors": self.with_errors,
+            "with_data": self.with_data,
             "batch_size": self.batch_size,
             "batches": self.batches,
             "exported": self.exported,

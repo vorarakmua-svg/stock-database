@@ -2,6 +2,8 @@
 
 import json
 import logging
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -17,6 +19,21 @@ _BOOKKEEPING = frozenset({"collection_history", "first_collected_at", "price_his
                           "section_collected_at"})
 #: The SEC record's sections a run that can't read the predecessor's filings only fills (BUG-179, BUG-278).
 _FILLED_SECTIONS = ("financials_annual", "financials_quarterly", "financials_ttm")
+
+
+def _write_atomically(filepath: Path, data: Any) -> None:
+    """Write *data* as JSON to a temporary file of its own beside *filepath*, flushed to disk, and swap it in, so a
+    failure mid-write, a crash or another writer of the same file leaves a whole file, never a cut or mixed one."""
+    fd, name = tempfile.mkstemp(dir=filepath.parent, prefix=filepath.name + ".", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, default=str, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, filepath)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _is_empty(value: Any) -> bool:
@@ -98,19 +115,22 @@ class JSONExporter:
             # Convert to dict
             new_data = stock.to_dict()
 
-            # Merge with existing data if merge_mode is enabled
+            # Merge with existing data if merge_mode is enabled. The file holds every earlier run (lead L16): one that
+            # doesn't parse, or whose record the merge can't take (a section of another shape), is kept aside and this
+            # run's data written alone, so the history stays and the export doesn't freeze; a failed read (OSError)
+            # leaves it as it is and fails this export.
             if self.merge_mode and filepath.exists():
-                try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        existing_data = json.load(f)
-                    new_data = self._merge_data(self._without_absent(existing_data, stock), new_data,
-                                                fill_only=bool(stock.predecessor_error))
-                    self.logger.info(f"Merged new data with existing {stock.ticker} data")
-                except Exception as e:
-                    self.logger.warning(f"Could not load existing data for merge: {e}")
+                existing_data = self._read_existing(filepath)
+                if existing_data is not None:
+                    try:
+                        new_data = self._merge_data(self._without_absent(existing_data, stock), new_data,
+                                                    fill_only=bool(stock.predecessor_error))
+                    except (AttributeError, KeyError, TypeError, ValueError) as e:
+                        self._keep_aside(filepath, f"could not merge with it ({type(e).__name__}: {e})")
+                    else:
+                        self.logger.info(f"Merged new data with existing {stock.ticker} data")
 
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(new_data, f, indent=2, default=str, ensure_ascii=False)
+            _write_atomically(filepath, new_data)
 
             self.logger.info(f"Exported {stock.ticker} to {filepath}")
             return filepath
@@ -118,6 +138,31 @@ class JSONExporter:
         except Exception as e:
             self.logger.error(f"Error exporting {stock.ticker} to JSON: {e}")
             return None
+
+    def _read_existing(self, filepath: Path) -> Optional[Dict[str, Any]]:
+        """The earlier export's record, or None when it doesn't parse as one: then the file is kept aside
+        (``_keep_aside``) and this run's data is written alone. A file saved with a byte-order mark (a Windows editor)
+        reads as any other. A read that fails otherwise (``OSError``) propagates, the file left as it is."""
+        try:
+            with open(filepath, 'r', encoding='utf-8-sig') as f:
+                existing = json.load(f)
+            if not isinstance(existing, dict):
+                raise ValueError(f"not a JSON object but {type(existing).__name__}")
+            return existing
+        except (UnicodeDecodeError, ValueError) as e:  # json.JSONDecodeError is a ValueError
+            self._keep_aside(filepath, f"could not read it ({e})")
+            return None
+
+    def _keep_aside(self, filepath: Path, why: str) -> None:
+        """Move *filepath* to ``<TICKER>.unreadable-<stamp>.json`` (a count added if that name is taken, as the CSVs
+        do, BUG-027), with a warning that says *why*, so the history it holds stays when this run writes its own."""
+        stamp = f"{filepath.stem}.unreadable-{datetime.now():%Y%m%d-%H%M%S}"
+        kept, n = filepath.with_name(stamp + filepath.suffix), 1
+        while kept.exists():
+            n += 1
+            kept = filepath.with_name(f"{stamp}-{n}{filepath.suffix}")
+        filepath.replace(kept)
+        self.logger.warning(f"Kept the existing {filepath.name} as {kept.name}: {why}; wrote this run's data only")
 
     @staticmethod
     def _without_absent(existing: Dict[str, Any], stock: StockData) -> Dict[str, Any]:
@@ -364,8 +409,7 @@ class JSONExporter:
                 }
             }
 
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(combined, f, indent=2, default=str, ensure_ascii=False)
+            _write_atomically(filepath, combined)
 
             self.logger.info(f"Exported {len(data)} stocks to {filepath}")
             return filepath

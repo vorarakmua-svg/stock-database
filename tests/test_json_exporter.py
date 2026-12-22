@@ -1,6 +1,7 @@
 """Tests for JSONExporter — merge semantics and history bookkeeping."""
 
 import json
+from pathlib import Path
 
 from src.exporters.json_exporter import JSONExporter
 from src.models.stock_data import StockData
@@ -123,3 +124,114 @@ def test_a_complete_run_carries_no_report_an_earlier_run_lacked(tmp_path, sample
         data = json.load(f)
     assert data.get("missing_report") is None
 
+
+
+# Lead L16: the per-ticker JSON holds every earlier run, so an export may never silently replace it.
+
+def test_an_unreadable_json_is_kept_aside_not_overwritten(tmp_path, sample_stock_data, caplog):
+    exporter = JSONExporter(output_dir=tmp_path)
+    (tmp_path / "TEST.json").write_text('{"collection_history": [', encoding="utf-8")  # cut short mid-write
+
+    assert len(exporter.export(sample_stock_data)) == 1
+
+    kept = list(tmp_path.glob("TEST.unreadable-*.json"))
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == '{"collection_history": ['
+    assert json.loads((tmp_path / "TEST.json").read_text(encoding="utf-8"))["ticker"] == "TEST"
+    assert "Kept the existing TEST.json as TEST.unreadable-" in caplog.text
+
+
+def test_a_json_that_is_not_an_object_is_kept_aside(tmp_path, sample_stock_data):
+    exporter = JSONExporter(output_dir=tmp_path)
+    (tmp_path / "TEST.json").write_text("[1, 2]", encoding="utf-8")
+
+    exporter.export(sample_stock_data)
+
+    assert [p.read_text(encoding="utf-8") for p in tmp_path.glob("TEST.unreadable-*.json")] == ["[1, 2]"]
+
+
+def test_two_unreadable_files_in_the_same_second_keep_both(tmp_path, sample_stock_data):
+    exporter = JSONExporter(output_dir=tmp_path)
+    for text in ("{bad one", "{bad two"):
+        (tmp_path / "TEST.json").write_text(text, encoding="utf-8")
+        exporter.export(sample_stock_data)
+
+    kept = sorted(p.read_text(encoding="utf-8") for p in tmp_path.glob("TEST.unreadable-*.json"))
+    assert kept == ["{bad one", "{bad two"]
+
+
+def test_a_json_saved_with_a_byte_order_mark_is_merged_not_kept_aside(tmp_path, sample_stock_data):
+    # A Windows editor's save adds a BOM; json.load rejects it under 'utf-8', so the history went aside.
+    exporter = JSONExporter(output_dir=tmp_path)
+    exporter.export(sample_stock_data)
+    path = tmp_path / "TEST.json"
+    path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    exporter.export(sample_stock_data)
+
+    assert list(tmp_path.glob("TEST.unreadable-*.json")) == []
+    assert len(json.loads(path.read_text(encoding="utf-8"))["collection_history"]) == 1  # the merge ran
+
+
+def test_a_record_the_merge_cannot_take_is_kept_aside_and_the_export_goes_on(tmp_path, sample_stock_data, caplog):
+    # A section of another shape (hand-edited, or an older version's) made the merge raise on every run, so the
+    # ticker's JSON stopped updating with nothing in the run's exit code to show it.
+    exporter = JSONExporter(output_dir=tmp_path)
+    old = '{"ticker": "TEST", "collection_history": {}}'
+    (tmp_path / "TEST.json").write_text(old, encoding="utf-8")
+
+    assert len(exporter.export(sample_stock_data)) == 1
+
+    assert [p.read_text(encoding="utf-8") for p in tmp_path.glob("TEST.unreadable-*.json")] == [old]
+    assert json.loads((tmp_path / "TEST.json").read_text(encoding="utf-8"))["ticker"] == "TEST"
+    assert "could not merge with it (AttributeError" in caplog.text
+
+
+def test_each_write_uses_a_temporary_file_of_its_own(tmp_path, sample_stock_data, monkeypatch):
+    # A fixed "<file>.tmp" let two writers of one ticker (the CLI and the web app) write into the same file.
+    import src.exporters.json_exporter as json_exporter
+
+    names = []
+    replace = json_exporter.os.replace
+
+    def recording(src_path, dst_path):
+        names.append(Path(src_path).name)
+        replace(src_path, dst_path)
+
+    monkeypatch.setattr(json_exporter.os, "replace", recording)
+    exporter = JSONExporter(output_dir=tmp_path, merge_mode=False)
+    exporter.export(sample_stock_data)
+    exporter.export(sample_stock_data)
+
+    assert len(set(names)) == 2 and all(n.startswith("TEST.json.") and n.endswith(".tmp") for n in names)
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_a_merge_that_fails_leaves_the_earlier_file_as_it_was(tmp_path, sample_stock_data, monkeypatch):
+    exporter = JSONExporter(output_dir=tmp_path)
+    exporter.export(sample_stock_data)
+    before = (tmp_path / "TEST.json").read_text(encoding="utf-8")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("merge bug")
+
+    monkeypatch.setattr(exporter, "_merge_data", broken)
+    assert exporter.export(sample_stock_data) == []
+    assert (tmp_path / "TEST.json").read_text(encoding="utf-8") == before
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_a_write_that_fails_leaves_the_earlier_file_whole(tmp_path, sample_stock_data, monkeypatch):
+    import src.exporters.json_exporter as json_exporter
+
+    exporter = JSONExporter(output_dir=tmp_path)
+    exporter.export(sample_stock_data)
+    before = (tmp_path / "TEST.json").read_text(encoding="utf-8")
+
+    def failing_dump(data, f, **kwargs):
+        f.write('{"partial": ')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(json_exporter.json, "dump", failing_dump)
+    assert exporter.export(sample_stock_data) == []
+    assert (tmp_path / "TEST.json").read_text(encoding="utf-8") == before
+    assert list(tmp_path.glob("*.tmp")) == []

@@ -1651,7 +1651,7 @@ def test_a_ticker_list_isnt_dispatched(monkeypatch, tmp_path):
 
         def fetch_and_export(self, tickers, **kwargs):
             runs.append(list(tickers))
-            return {"tickers_requested": 1, "successful": 1, "with_warnings": 0, "with_errors": 0,
+            return {"tickers_requested": 1, "successful": 1, "with_data": 1, "with_warnings": 0, "with_errors": 0,
                     "duration_seconds": 0.0, "export_paths": {}}
 
     monkeypatch.setattr(src.main, "StockDataFetcher", FakeFetcher)

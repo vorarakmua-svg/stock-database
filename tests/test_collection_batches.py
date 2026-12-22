@@ -118,6 +118,7 @@ def test_each_batch_is_exported_stored_and_valued_as_it_fills_and_the_rest_at_th
     assert (summary["batch_size"], summary["batches"], summary["exported"], summary["stored"]) == (3, 3, 7, 7)
     assert (summary["not_stored"], summary["sqlite_errors"], summary["interrupted"]) == ({}, [], False)
     assert (summary["tickers_requested"], summary["tickers_fetched"], summary["successful"]) == (7, 7, 7)
+    assert summary["with_data"] == 7
     assert _stored(fetcher.config.storage.database_path) == TICKERS[:7] == _json(tmp_path)
     assert sorted(p.stem for p in summary["export_paths"]["json"]) == TICKERS[:7]
     assert [p.name for p in summary["export_paths"]["csv"]] == ["summary.csv", "financial_history.csv"]
@@ -439,7 +440,8 @@ def configs(monkeypatch):
 
         def fetch_and_export(self, tickers, include_yahoo, include_sec, years_back, formats):
             return {"tickers_requested": len(tickers), "tickers_fetched": len(tickers), "successful": len(tickers),
-                    "with_warnings": 0, "with_errors": 0, "duration_seconds": 0.0, "export_paths": {}, "stored": 0,
+                    "with_data": len(tickers), "with_warnings": 0, "with_errors": 0, "duration_seconds": 0.0,
+                    "export_paths": {}, "stored": 0,
                     "not_stored": {}, "sqlite_errors": []}
 
     monkeypatch.setattr(src.main, "StockDataFetcher", FakeFetcher)

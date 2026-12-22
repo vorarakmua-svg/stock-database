@@ -34,8 +34,8 @@ def runs(monkeypatch):
 
         def fetch_and_export(self, tickers, include_yahoo, include_sec, years_back, formats):
             runs.append({"tickers": list(tickers), "config": self.config})
-            return {"tickers_requested": len(tickers), "successful": len(tickers), "with_warnings": 0,
-                    "with_errors": 0, "duration_seconds": 0.0, "export_paths": {}}
+            return {"tickers_requested": len(tickers), "successful": len(tickers), "with_data": len(tickers),
+                    "with_warnings": 0, "with_errors": 0, "duration_seconds": 0.0, "export_paths": {}}
 
     monkeypatch.setattr(src.main, "StockDataFetcher", FakeFetcher)
     return runs
@@ -286,8 +286,9 @@ def test_stored_ciks_opens_the_database_read_only(tmp_path, monkeypatch):
     assert len(opened) == 1 and opened[0][0].endswith("?mode=ro") and opened[0][1] is True
 
 
-def _fetcher_returning(monkeypatch, successful, with_errors):
-    """A fake fetcher whose run reports *successful* tickers fetched without errors and *with_errors* with them."""
+def _fetcher_returning(monkeypatch, successful, with_errors, with_data):
+    """A fake fetcher whose run reports *successful* tickers fetched without errors, *with_errors* with them, and
+    *with_data* that Yahoo Finance or SEC EDGAR gave data for."""
     class FakeFetcher:
         def __init__(self, config, logger):
             pass
@@ -300,22 +301,30 @@ def _fetcher_returning(monkeypatch, successful, with_errors):
 
         def fetch_and_export(self, tickers, include_yahoo, include_sec, years_back, formats):
             return {"tickers_requested": len(tickers), "tickers_fetched": len(tickers), "successful": successful,
-                    "with_warnings": 0, "with_errors": with_errors, "duration_seconds": 0.0, "export_paths": {},
-                    "stored": 0, "not_stored": {}, "sqlite_errors": []}
+                    "with_warnings": 0, "with_errors": with_errors, "with_data": with_data, "duration_seconds": 0.0,
+                    "export_paths": {}, "stored": 0, "not_stored": {}, "sqlite_errors": []}
 
     monkeypatch.setattr(src.main, "StockDataFetcher", FakeFetcher)
 
 
 def test_a_run_where_every_ticker_failed_exits_1(monkeypatch, tmp_path, caplog):
     # CLI-01 / lead L18: "Successfully fetched: 0" used to exit 0, so a scheduler saw success.
-    _fetcher_returning(monkeypatch, successful=0, with_errors=2)
+    _fetcher_returning(monkeypatch, successful=0, with_errors=2, with_data=0)
     with caplog.at_level(logging.ERROR):
         assert main(["AAPL", "MSFT", "--output-dir", str(tmp_path), "--formats", "json"]) == 1
-    assert "Every ticker failed: 0 of 2 fetched without errors" in caplog.text
+    assert "Every ticker failed: neither Yahoo Finance nor SEC EDGAR gave data for any of 2" in caplog.text
 
 
 def test_a_partly_failed_run_still_exits_0(monkeypatch, tmp_path, caplog):
-    _fetcher_returning(monkeypatch, successful=1, with_errors=1)
+    _fetcher_returning(monkeypatch, successful=1, with_errors=1, with_data=1)
     with caplog.at_level(logging.ERROR):
         assert main(["AAPL", "ZZZZ", "--output-dir", str(tmp_path), "--formats", "json"]) == 0
+    assert "Every ticker failed" not in caplog.text
+
+
+def test_a_run_whose_every_ticker_has_an_error_but_data_exits_0(monkeypatch, tmp_path, caplog):
+    # An ETF has no CIK, so SEC EDGAR adds an error, but Yahoo Finance's data is stored: not a run that got nothing.
+    _fetcher_returning(monkeypatch, successful=0, with_errors=1, with_data=1)
+    with caplog.at_level(logging.ERROR):
+        assert main(["SPY", "--output-dir", str(tmp_path), "--formats", "json"]) == 0
     assert "Every ticker failed" not in caplog.text

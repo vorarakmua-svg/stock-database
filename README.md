@@ -189,8 +189,8 @@ rows of the two CSVs (merged with the rows already there) and its companies in t
 savepoint, then the batch is valued and every stored company ranked (but a delisted one). A company whose database write fails is rolled
 back alone, and a run stopped part way keeps the batches it stored. The summary says `Stored in the database: N of M`.
 The exit code is 0 when the database took every company fetched, 1 when it didn't (each one is named in the log with
-why, such as a value SQLite can't write or a locked database) or when every ticker failed (`Successfully fetched: 0`),
-and 130 after Ctrl+C, which cancels the tickers not
+why, such as a value SQLite can't write or a locked database) or when no ticker got data from Yahoo Finance or SEC EDGAR
+(a ticker with an error but data from one source, such as an ETF without a CIK, counts as fetched), and 130 after Ctrl+C, which cancels the tickers not
 started and leaves out the companies fetched since the last batch. Running the command again collects the rest; with
 `--skip-existing`, only the companies the database doesn't hold yet.
 
@@ -1689,8 +1689,8 @@ stock-data NVDA --tickers-file my-watchlist.txt --tickers-file universe/core.txt
   on.
 - A list is stored 25 companies at a time as they arrive (`--batch-size`, see [Output](#output)), so stopping a long run
   (Ctrl+C, exit 130) or one company's failed write keeps what was stored, and the same command with `--skip-existing`
-  collects the rest. The run exits 1 when the database didn't store every company it fetched, naming each in the log, or when every
-  ticker failed;
+  collects the rest. The run exits 1 when the database didn't store every company it fetched, naming each in the log, or when no
+  ticker got data from Yahoo Finance or SEC EDGAR;
   check `Stored in the database: N of M` in its summary.
 
 Adding the S&P 500's members is a long run: earlier collections took about 6 seconds a ticker with a warm SEC cache (127

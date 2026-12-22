@@ -114,12 +114,14 @@ def _store_failures(summary: Dict[str, Any], logger: logging.Logger) -> bool:
 
 
 def _every_ticker_failed(summary: Dict[str, Any], logger: logging.Logger) -> bool:
-    """True, with an error logged, when tickers were asked for and none was fetched without errors (CLI-01, lead
-    L18): the run's exit 1, so a scheduler sees a collection that got nothing. A partial failure stays exit 0; each
-    failed ticker is named in the log and counted in the summary's ``With errors``."""
+    """True, with an error logged, when tickers were asked for and neither Yahoo Finance nor SEC EDGAR gave data for
+    any (CLI-01, lead L18): the run's exit 1, so a scheduler sees a collection that got nothing. A ticker with an
+    error but data from one source (an ETF without a CIK, a source down for the whole run) counts as fetched, and a
+    partial failure stays exit 0; each failed ticker is named in the log and counted in the summary's ``With
+    errors``."""
     requested = summary.get("tickers_requested") or 0
-    if requested and not summary.get("successful"):
-        logger.error(f"Every ticker failed: 0 of {requested} fetched without errors")
+    if requested and not summary.get("with_data"):
+        logger.error(f"Every ticker failed: neither Yahoo Finance nor SEC EDGAR gave data for any of {requested}")
         return True
     return False
 
